@@ -66,10 +66,22 @@ While it runs, the app saves your viewer counts (every 30 seconds while you're l
 Three ways to ask, all reading the same files:
 
 1. **Ask AI window.** Run `npm install` once, click **Ask AI**, paste your [Anthropic API key](https://console.anthropic.com/settings/keys) and ask. The key goes in your computer's password store (or set `ANTHROPIC_API_KEY`), never in a file here.
-2. **`!ask` in chat.** Turn it on under Ask AI → *!ask in chat*. Viewers type `!ask what's the peak today?` and the answer appears in the chat window and the overlay. On Twitch it's also posted in chat as a reply once you reconnect Twitch (Predictions → Connect Twitch) so the app may post. You choose who can ask (everyone, subs and up, or mods), a wait per viewer, and a limit per hour so the API bill stays predictable. Viewers can only ask about the stream. The AI has read-only tools and can't change anything.
-3. **Any AI app, over MCP.** Claude Desktop, Claude Code or any MCP client gets the same read-only tools, with no API key needed in this app:
+2. **`!ask` in chat.** Turn it on under Ask AI → *!ask in chat*. Viewers type `!ask what's the peak today?` and the answer appears in the chat window and the overlay. On Twitch it's also posted in chat, by the same account that answers chat commands. You choose who can ask (everyone, subs and up, or mods), a wait per viewer, and a limit per hour so the API bill stays predictable. Viewers can only ask about the stream; they can't change anything.
+3. **Any AI app, over MCP.** Claude Desktop, Claude Code or any MCP client gets the same tools, including building (below), with no API key needed in this app:
    - While the app runs: `claude mcp add --transport http zerozero-bot http://127.0.0.1:4777/mcp`
    - Even when it's closed (reads the files directly): `node src/mcp-stdio.ts` as the server command. Ask AI → *Connect AI apps* shows the exact Claude Desktop config for your computer.
+
+#### It can build things too
+
+Ask in plain words and it makes the chat command or timed message for you. It shows up in the Commands window like one you made yourself:
+
+- "I want a link to my YouTube channel" → `!youtube` (and `!yt`) replying `Watch the YouTube channel: https://www.youtube.com/@yourhandle`
+- "Make !discord say https://discord.gg/… and post it every 20 minutes while I'm live"
+- "Rename !dc to !discord", "only mods can use !so", "delete !oldlink"
+
+Links to your own Twitch and YouTube come from your Channels settings. For any other link it uses only the URL you give it, and asks if you didn't give one; it never makes one up. Every change is listed under Ask AI → *What the AI built*, each with an **Undo** button.
+
+Who can have it build: you in the Ask AI window, AI apps over MCP (you can turn this off), and in chat through `!ask` only you and your mods (or only you, or nobody; your choice). Regular viewers can't. Over MCP while the app is closed, building waits until the app is running, so the app and the AI never edit the same files at once.
 
 Scripts can use the plain HTTP version: `GET /api/stats` lists the tools, and `GET /api/stats/get_viewer_stats?from=this%20hour` runs one.
 
@@ -82,6 +94,10 @@ Scripts can use the plain HTTP version: `GET /api/stats` lists the tools, and `G
 | `get_chat_stats` | Messages, unique chatters, top chatters, busiest 5 minutes, Super Chats, bits and subs |
 | `search_chat` | Messages by words and/or by viewer |
 | `get_viewer_activity` | One viewer's first and last visit, messages and streams attended |
+| `get_channel_info` | Your own Twitch and YouTube links, from your settings |
+| `list_commands` | Every chat command and timed message |
+| `create_command` / `update_command` / `delete_command` | Build or change a chat command (logged, undoable) |
+| `create_timed_message` / `update_timed_message` / `delete_timed_message` | Build or change a timed message (logged, undoable) |
 
 Times can be written as `2026-12-05T21:00`, `2026-12-05`, `now`, `today`, `yesterday`, `this hour`, `this week`, `2h ago` and similar, in your computer's time zone. Data exists only for times the app was running. Turn off chat saving under *!ask in chat* if you'd rather not keep it.
 

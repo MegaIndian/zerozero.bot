@@ -3,7 +3,9 @@
 //   - stdio:  node src/mcp-stdio.ts        (works even when the app isn't running)
 //   - HTTP:   http://127.0.0.1:4777/mcp    (while the app is running; live counts are exact)
 // Tools are read-only (see ai-tools.ts). No dependencies: MCP is JSON-RPC 2.0.
-import { AI_TOOLS, runTool } from './ai-tools.ts';
+import { AI_TOOLS, runTool, type AiTool } from './ai-tools.ts';
+import { buildTools, CHANGING_TOOLS } from './ai-build.ts';
+import { aiSettings } from './ask.ts';
 import { timeZone } from './stats.ts';
 
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -12,9 +14,23 @@ const INSTRUCTIONS =
   'Answers questions about this streamer\'s Twitch and YouTube streams from files saved on their computer: ' +
   'viewer counts every 30 seconds while live, and every chat message. ' +
   `Times are in the streamer's time zone (${timeZone()}). Call get_live_now first for the current time. ` +
-  'Data exists only for times the zerozero.bot app was running.';
+  'Data exists only for times the zerozero.bot app was running. ' +
+  'Unless the streamer turned it off, it can also build chat commands (e.g. !youtube with their channel link) and timed messages; ' +
+  'every change is logged and can be undone in the app\'s Ask AI window. Use get_channel_info for the streamer\'s links and never invent a URL.';
 
-interface Request {
+/** Tools that need the running app's live command list (stdio passes these to it). */
+export const APP_ONLY_TOOLS = new Set([...CHANGING_TOOLS, 'list_commands']);
+
+function tools(): AiTool[] {
+  return aiSettings().mcpCanBuild ? [...AI_TOOLS, ...buildTools(() => 'an AI app (MCP)')] : AI_TOOLS;
+}
+
+export interface McpOptions {
+  /** stdio mode: sends calls that need the running app to it. */
+  forward?: (req: Request) => Promise<object>;
+}
+
+export interface Request {
   jsonrpc: '2.0';
   id?: string | number | null;
   method: string;
@@ -24,7 +40,7 @@ interface Request {
 const ok = (id: Request['id'], result: unknown) => ({ jsonrpc: '2.0' as const, id, result });
 const fail = (id: Request['id'], code: number, message: string) => ({ jsonrpc: '2.0' as const, id: id ?? null, error: { code, message } });
 
-async function handleOne(req: Request): Promise<object | null> {
+async function handleOne(req: Request, opts: McpOptions): Promise<object | null> {
   if (!req || req.jsonrpc !== '2.0' || typeof req.method !== 'string') return fail(null, -32600, 'Invalid request');
   const isNotification = req.id === undefined;
   switch (req.method) {
@@ -41,16 +57,19 @@ async function handleOne(req: Request): Promise<object | null> {
       return ok(req.id, {});
     case 'tools/list':
       return ok(req.id, {
-        tools: AI_TOOLS.map((t) => ({
+        tools: tools().map((t) => ({
           name: t.name,
           description: t.description,
           inputSchema: t.inputSchema,
-          annotations: { readOnlyHint: true, openWorldHint: false },
+          annotations: CHANGING_TOOLS.has(t.name)
+            ? { readOnlyHint: false, destructiveHint: t.name.startsWith('delete_'), openWorldHint: false }
+            : { readOnlyHint: true, openWorldHint: false },
         })),
       });
     case 'tools/call': {
       const name = String(req.params?.name ?? '');
-      const { ok: success, text } = await runTool(name, req.params?.arguments ?? {});
+      if (APP_ONLY_TOOLS.has(name) && opts.forward) return opts.forward(req);
+      const { ok: success, text } = await runTool(name, req.params?.arguments ?? {}, tools());
       if (!success && text.startsWith('Unknown tool')) return fail(req.id, -32602, text);
       return ok(req.id, { content: [{ type: 'text', text }], isError: !success });
     }
@@ -61,10 +80,10 @@ async function handleOne(req: Request): Promise<object | null> {
 }
 
 /** Handles one JSON-RPC message (or a batch). Returns null when there's nothing to send back. */
-export async function handleMcp(message: unknown): Promise<object | null> {
+export async function handleMcp(message: unknown, opts: McpOptions = {}): Promise<object | null> {
   if (Array.isArray(message)) {
-    const out = (await Promise.all(message.map((m) => handleOne(m)))).filter(Boolean);
+    const out = (await Promise.all(message.map((m) => handleOne(m, opts)))).filter(Boolean);
     return out.length ? out : null;
   }
-  return handleOne(message as Request);
+  return handleOne(message as Request, opts);
 }

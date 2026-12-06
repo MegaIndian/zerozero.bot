@@ -3,7 +3,9 @@
 //   GET  /api/stats/<tool>?a=b      run one read-only stats tool (same tools as MCP)
 //   POST /mcp                       MCP over HTTP (JSON responses, no sessions)
 //   GET  /api/ai                    Ask AI status (never returns the key)
-//   POST /api/ai/ask                {question} -> {answer}
+//   POST /api/ai/ask                {question} -> {answer, changes}
+//   GET  /api/ai/changes            what the AI built or changed, newest first
+//   POST /api/ai/undo               {id} puts one change back
 //   POST /api/ai/settings           change Ask AI settings
 //   POST /api/ai/key                {key} saves the Anthropic key to the password store
 //   POST /api/ai/key/remove         forgets it
@@ -12,6 +14,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { AI_TOOLS, runTool } from './ai-tools.ts';
 import { handleMcp } from './mcp.ts';
+import { listChanges, undoChange } from './ai-build.ts';
 import { aiStatus, ask, removeApiKey, saveAiSettings, saveApiKey } from './ask.ts';
 
 interface Helpers {
@@ -68,6 +71,11 @@ export async function handleAiRoutes(req: IncomingMessage, res: ServerResponse, 
     return true;
   }
 
+  if (path === '/api/ai/changes' && req.method === 'GET') {
+    h.sendJson(res, 200, { changes: await listChanges() });
+    return true;
+  }
+
   if (path === '/api/ai' && req.method === 'GET') {
     // How to connect an MCP client (shown in Ask AI → Connect AI apps).
     const mcp = {
@@ -88,7 +96,10 @@ export async function handleAiRoutes(req: IncomingMessage, res: ServerResponse, 
     try {
       switch (path) {
         case '/api/ai/ask':
-          h.sendJson(res, 200, { answer: await ask(String(body.question ?? '')) });
+          h.sendJson(res, 200, await ask(String(body.question ?? '')));
+          return true;
+        case '/api/ai/undo':
+          h.sendJson(res, 200, { change: await undoChange(String(body.id ?? '')) });
           return true;
         case '/api/ai/settings':
           await saveAiSettings(body);

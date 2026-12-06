@@ -69,6 +69,7 @@
     'What was my peak today, and when?',
     'How did my last stream compare to the one before?',
     'Who chatted the most last stream?',
+    'Make a !youtube command with my channel link',
   ];
   const dlg = el('dialog', { id: 'ask-ai', className: 'wide' });
   dlg.innerHTML = `
@@ -77,6 +78,12 @@
     <form class="ask-form"><input name="q" maxlength="500" autocomplete="off" placeholder="What was my viewer count at 9 PM?"><button class="primary">Ask</button></form>
     <div class="chips"></div>
     <div class="answer" hidden></div>
+    <div class="built" hidden></div>
+    <details data-changes>
+      <summary>What the AI built</summary>
+      <p class="hint">Commands and timed messages the AI made or changed, newest first. They also show in the Commands window.</p>
+      <div class="change-list"></div>
+    </details>
     <details data-key>
       <summary>Anthropic API key</summary>
       <p class="hint">Ask AI uses Claude with your own key from <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. It is kept in your computer's password store, never in a file, and this page never sees it again.</p>
@@ -96,6 +103,8 @@
         <label class="check"><input type="checkbox" name="replyInTwitchChat"> Also post answers in Twitch chat</label>
         <p class="status" data-twitch-status></p>
         <label class="check"><input type="checkbox" name="saveChat"> Save chat on this computer (needed for chat questions)</label>
+        <label>Who can have it build commands from chat<select name="chatBuilders"><option value="streamer">Only me</option><option value="mods">Me and my mods</option><option value="nobody">Nobody (only in this window)</option></select></label>
+        <label class="check"><input type="checkbox" name="mcpCanBuild"> Let AI apps (MCP) build commands too</label>
         <label>Claude model<input name="model" maxlength="80"></label>
         <p class="hint">Answers to YouTube questions show here and on the overlay; posting in YouTube chat isn't supported yet.</p>
         <div class="row"><button class="primary">Save settings</button></div>
@@ -117,6 +126,39 @@
   const askForm = $('.ask-form');
   const answer = $('.answer');
   const settingsForm = $('.settings');
+  const built = $('.built');
+
+  // A change the AI made, with an Undo button.
+  function changeRow(c) {
+    const row = el('div', { className: `change${c.undone ? ' undone' : ''}` });
+    const text = el('span', { textContent: c.summary });
+    row.append(text);
+    if (c.by) row.append(el('small', { textContent: ` · ${c.by} · ${new Date(c.time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` }));
+    if (c.undone) {
+      row.append(el('small', { className: 'tag', textContent: 'undone' }));
+    } else {
+      const undo = el('button', { type: 'button', textContent: 'Undo' });
+      undo.onclick = async () => {
+        undo.disabled = true;
+        try {
+          await post('/api/ai/undo', { id: c.id });
+          row.classList.add('undone');
+          undo.replaceWith(el('small', { className: 'tag', textContent: 'undone' }));
+          loadChanges();
+        } catch (err) {
+          undo.disabled = false;
+          text.textContent = `${c.summary} (${err.message})`;
+        }
+      };
+      row.append(undo);
+    }
+    return row;
+  }
+  async function loadChanges() {
+    const { changes } = await (await fetch('/api/ai/changes')).json();
+    const list = $('.change-list');
+    list.replaceChildren(...(changes.length ? changes.map(changeRow) : [el('p', { className: 'hint', textContent: 'Nothing yet.' })]));
+  }
 
   for (const q of EXAMPLES) {
     const chip = el('button', { type: 'button', className: 'chip', textContent: q });
@@ -132,8 +174,8 @@
     $('[data-remove-key]').hidden = s.keySource !== 'password store';
     $('details[data-key]').open = !s.hasKey;
     const f = settingsForm;
-    for (const k of ['chatCommand', 'replyInTwitchChat', 'saveChat']) f[k].checked = !!s.settings[k];
-    for (const k of ['command', 'whoCanAsk', 'userCooldownSec', 'maxPerHour', 'model']) f[k].value = s.settings[k];
+    for (const k of ['chatCommand', 'replyInTwitchChat', 'saveChat', 'mcpCanBuild']) f[k].checked = !!s.settings[k];
+    for (const k of ['command', 'whoCanAsk', 'userCooldownSec', 'maxPerHour', 'model', 'chatBuilders']) f[k].value = s.settings[k];
     const tw = $('[data-twitch-status]');
     tw.textContent = s.twitchReply === 'ready' ? 'Twitch is ready to post answers.' : s.twitchReply;
     tw.className = `status${s.twitchReply === 'ready' ? ' good' : ''}`;
@@ -159,13 +201,19 @@
       answer.textContent = 'Add your Anthropic API key below first.';
       return;
     }
+    built.hidden = true;
     answer.className = 'answer thinking';
     answer.textContent = 'Looking through your stream history…';
     askForm.querySelector('button').disabled = true;
     try {
-      const { answer: text } = await post('/api/ai/ask', { question: q });
+      const { answer: text, changes } = await post('/api/ai/ask', { question: q });
       answer.className = 'answer';
       answer.textContent = text;
+      if (changes?.length) {
+        built.replaceChildren(...changes.map((c) => changeRow(c)));
+        built.hidden = false;
+        loadChanges().catch(() => {});
+      }
     } catch (err) {
       answer.className = 'answer error';
       answer.textContent = err.message;
@@ -197,6 +245,8 @@
           chatCommand: f.chatCommand.checked,
           replyInTwitchChat: f.replyInTwitchChat.checked,
           saveChat: f.saveChat.checked,
+          mcpCanBuild: f.mcpCanBuild.checked,
+          chatBuilders: f.chatBuilders.value,
           command: f.command.value,
           whoCanAsk: f.whoCanAsk.value,
           userCooldownSec: Number(f.userCooldownSec.value),
@@ -215,6 +265,7 @@
   $('[data-close]').onclick = () => dlg.close();
   openBtn.onclick = () => {
     load().catch(() => {});
+    loadChanges().catch(() => {});
     dlg.showModal();
     askForm.q.focus();
   };

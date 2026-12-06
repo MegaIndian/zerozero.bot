@@ -133,11 +133,13 @@ export const AI_TOOLS: AiTool[] = [
   },
 ];
 
-export const toolByName = (name: string) => AI_TOOLS.find((t) => t.name === name);
-
-/** Runs a tool and returns its JSON answer, or a readable error. */
-export async function runTool(name: string, args: Record<string, unknown> = {}): Promise<{ ok: boolean; text: string }> {
-  const tool = toolByName(name);
+/** Runs a tool (from the stats tools, or the list given) and returns its JSON answer, or a readable error. */
+export async function runTool(
+  name: string,
+  args: Record<string, unknown> = {},
+  tools: AiTool[] = AI_TOOLS,
+): Promise<{ ok: boolean; text: string }> {
+  const tool = tools.find((t) => t.name === name);
   if (!tool) return { ok: false, text: `Unknown tool "${name}".` };
   try {
     return { ok: true, text: JSON.stringify(await tool.run(args ?? {}), null, 1) };

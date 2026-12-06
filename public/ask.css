@@ -36,6 +36,16 @@
 #ask-ai .key-row { display: flex; gap: 8px; align-items: flex-end; }
 #ask-ai .key-row label { flex: 1; margin-bottom: 0; }
 
+#ask-ai .built { margin: -6px 0 14px; }
+#ask-ai .change {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; padding: 6px 0;
+  border-bottom: 1px solid var(--border, var(--line, #262933));
+}
+#ask-ai .change > span { flex: 1 1 220px; }
+#ask-ai .change small { color: var(--muted-foreground, #8b8f9c); }
+#ask-ai .change.undone > span { text-decoration: line-through; color: var(--muted-foreground, #8b8f9c); }
+#ask-ai .change .tag { border: 1px solid var(--border, var(--line, #262933)); border-radius: 4px; padding: 0 5px; }
+
 /* Questions viewers ask with !ask, shown in the chat list (and the overlay). */
 .msg.ask-row { border-left-color: var(--primary, #346bf1); }
 .msg.ask-row .src { background: var(--primary, #346bf1); }

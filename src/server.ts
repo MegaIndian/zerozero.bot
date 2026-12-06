@@ -12,10 +12,9 @@ import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
 import { authState, bot, cancelLogin, initAuth, signOut, startLogin } from './twitch-auth.ts';
 import { handleAiRoutes } from './ai-routes.ts';
-import { aiSettings, initAi, onChat, setTwitchChannel } from './ask.ts';
+import { aiSettings, initAi, onChat } from './ask.ts';
 import { logChat } from './chat-log.ts';
 import { setLiveSource } from './stats.ts';
-import { normalizeTwitchChannel } from './twitch.ts';
 import {
   currentPrediction,
   endPrediction,
@@ -85,7 +84,6 @@ function restartSources() {
 // Ask AI, the stats API and MCP (ai-routes.ts) read live counts and the channel from here.
 await initAi(emit);
 setLiveSource(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
-setTwitchChannel(() => normalizeTwitchChannel(settings.twitchChannel));
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
