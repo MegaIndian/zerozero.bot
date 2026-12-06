@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { dataDir } from './settings.ts';
+import { profileDataDir } from './settings.ts';
 import { loadSamples } from './viewer-history.ts';
 import { loadChat } from './chat-log.ts';
 import type { ChatMessage, Platform, StreamEventType } from './types.ts';
@@ -74,7 +74,7 @@ export interface Alert {
 
 let textBoxes: TextBox[] = [];
 let alerts: Alert[] = [];
-const file = () => join(dataDir(), 'onstream.json');
+const file = () => join(profileDataDir(), 'onstream.json');
 
 // ---------- checking input ----------
 
@@ -149,8 +149,14 @@ async function load() {
   }
 }
 
+/** Loads the text boxes and alerts of the profile in use (after a profile switch). */
+export async function reloadOnStream() {
+  await load();
+  broadcast({ type: 'setup', textBoxes, alerts });
+}
+
 async function save() {
-  await mkdir(dataDir(), { recursive: true });
+  await mkdir(profileDataDir(), { recursive: true });
   await writeFile(file(), JSON.stringify({ version: 1, textBoxes, alerts }, null, 2), 'utf8');
   broadcast({ type: 'setup', textBoxes, alerts });
 }

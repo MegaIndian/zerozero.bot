@@ -38,7 +38,7 @@ import { handleAiRoutes } from './ai-routes.ts';
 import { aiSettings, initAi, loadAiSettings, onChat } from './ask.ts';
 import { logChat } from './chat-log.ts';
 import { setLiveSource } from './stats.ts';
-import { handleOnStreamRoutes, initOnStream, onChatForStage } from './onstream.ts';
+import { handleOnStreamRoutes, initOnStream, onChatForStage, reloadOnStream } from './onstream.ts';
 import {
   currentPrediction,
   endPrediction,
@@ -201,7 +201,7 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream()]);
     resetChangeLog();
     history.length = 0;
     restartSources();
@@ -262,6 +262,8 @@ const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/timers', 'commands'],
   ['/api/viewers/history', 'viewerGraph'],
   ['/api/ai/', 'ai'],
+  ['/api/onstream/', 'onstream'],
+  ['/api/activity', 'activity'],
 ];
 
 function sendJson(res: ServerResponse, status: number, body: unknown) {

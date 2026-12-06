@@ -27,6 +27,8 @@
     commands: '#open-commands',
     viewerGraph: '#open-graph',
     ai: '#open-ask',
+    onstream: '#open-onstream',
+    activity: '#open-activity',
   };
 
   function apply(s) {

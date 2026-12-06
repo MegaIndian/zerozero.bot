@@ -1,9 +1,9 @@
 // Profiles, like OBS profiles: one app, and a Profile menu to switch between setups.
 //
-// A profile holds its own channels, chat commands, timed messages, Ask AI settings and
-// feature switches. Switching swaps all of that in place; the app keeps running.
-// Sign-ins (Twitch, bot account, YouTube, API key), viewer history and saved chat belong
-// to the app and are the same in every profile.
+// A profile holds its own channels, chat commands, timed messages, Ask AI settings,
+// on-stream text and alerts, and feature switches. Switching swaps all of that in place; the app keeps running.
+// Sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat and the
+// activity log belong to the app and are the same in every profile.
 //
 // Two come ready-made: Stream (only features marked ready; can't be deleted) and Test
 // (new features on). Make, copy, rename and delete as many more as you like in the app.
@@ -60,6 +60,7 @@ export const PROFILE_FILES = [
   'timers.json',
   'ai-settings.json',
   'ai-changes.json',
+  'onstream.json',
 ];
 
 // ---- The list --------------------------------------------------------------------------
@@ -235,6 +236,8 @@ export const FEATURES = {
   commands: { label: 'Chat commands and timed messages', stage: 'ready' },
   viewerGraph: { label: 'Viewer graph', stage: 'ready' },
   ai: { label: 'Ask AI and !ask', stage: 'ready' },
+  onstream: { label: 'On-stream text and alerts', stage: 'ready' },
+  activity: { label: 'Activity window', stage: 'ready' },
 } satisfies Record<string, Feature>;
 
 export type FeatureId = keyof typeof FEATURES;
