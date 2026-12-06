@@ -10,6 +10,7 @@
   },
   "scripts": {
     "start": "node src/server.ts",
+    "test": "node scripts/smoke-test.ts",
     "setup": "node scripts/setup.ts",
     "check-privacy": "node scripts/hooks/pre-commit.ts --all",
     "mcp": "node src/mcp-stdio.ts"
