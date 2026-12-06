@@ -1,7 +1,8 @@
 // Side panels: every big window (class "wide") opens docked to the right of chat
 // instead of as a popup. Chat stays visible. Clicking another menu item swaps the
 // panel, clicking the open one again (or Chat, or Esc) closes it. The last panel
-// is reopened when the app starts. Small forms (Channels, profile name) stay popups.
+// is reopened when the app starts. Channels and Overlays dock too; only the
+// small profile forms stay popups.
 (() => {
   if (new URLSearchParams(location.search).has('overlay')) return;
 
@@ -88,6 +89,18 @@
     if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     closeCurrent();
   });
+
+  // Overlays: the Overlays page shown inside a panel instead of replacing the app.
+  const ovBtn = document.getElementById('open-overlays');
+  const ovDlg = document.getElementById('overlays-dlg');
+  const ovFrame = document.getElementById('overlays-frame');
+  if (ovBtn && ovDlg && ovFrame) {
+    ovBtn.addEventListener('click', () => {
+      if (!ovFrame.getAttribute('src')) ovFrame.src = '/overlays.html?embed=1';
+      ovDlg.showModal();
+    });
+    ovDlg.querySelector('[data-close]')?.addEventListener('click', () => ovDlg.close());
+  }
 
   // Reopen the last panel once its menu item exists (some are added after start).
   const want = store.get();

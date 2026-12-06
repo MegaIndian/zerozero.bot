@@ -1,5 +1,8 @@
 /* Overlays page: preview, look settings and copy link for each OBS Browser Source. */
 body.studio { overflow: auto; display: block; }
+/* Shown inside the app's Overlays panel: the panel has its own title and close. */
+body.studio.embedded { background: transparent; }
+body.embedded .studio-bar { display: none; }
 .studio-bar { display: flex; align-items: center; padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--border); }
 .studio-bar-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .page-title { font-size: 15px; margin: 0 4px; }

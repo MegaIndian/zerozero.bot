@@ -9,6 +9,11 @@
   display: flex; flex-direction: column; overflow-y: auto;
   border: 0; border-radius: 0; box-shadow: none; background: transparent;
 }
+/* Channels: keep the form a readable width. */
+#dock > #settings[open] > form { max-width: 520px; }
+/* Overlays: the page fills the panel. */
+#dock > .overlays-dlg[open] { overflow: hidden; }
+#dock > .overlays-dlg[open] > iframe { flex: 1 1 auto; min-height: 0; width: 100%; border: 0; background: transparent; }
 /* The whole panel scrolls; inner scroll boxes may grow. */
 #dock > dialog[open] > * { flex-shrink: 0; }
 .nav-item.panel-open { background: var(--active); color: var(--foreground); box-shadow: inset 2px 0 0 var(--primary); }

@@ -243,7 +243,7 @@ async function openSettings() {
 }
 
 document.getElementById('open-settings').addEventListener('click', openSettings);
-document.getElementById('cancel-settings').addEventListener('click', () => dialog.close());
+for (const b of dialog.querySelectorAll('#cancel-settings, [data-close]')) b.addEventListener('click', () => dialog.close());
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   await fetch('/api/settings', {

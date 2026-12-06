@@ -32,7 +32,7 @@
         <button type="button" class="nav-item active" aria-current="page"><span class="ico" aria-hidden="true">#</span>Chat</button>
         <button id="open-predictions" type="button" class="nav-item"><span class="ico" aria-hidden="true">%</span>Predictions <span id="prediction-live" class="live-tag" hidden>LIVE</span></button>
         <button id="open-graph" type="button" class="nav-item"><span class="ico" aria-hidden="true">~</span>Viewer graph</button>
-        <a href="/overlays.html" class="nav-item"><span class="ico" aria-hidden="true">▣</span>Overlays</a>
+        <button id="open-overlays" type="button" class="nav-item"><span class="ico" aria-hidden="true">▣</span>Overlays</button>
         <button id="open-settings" type="button" class="nav-item"><span class="ico" aria-hidden="true">⚙</span>Channels</button>
       </nav>
 
@@ -63,9 +63,12 @@
   </div>
   <button id="resume" type="button" hidden>New messages ↓</button>
 
-  <dialog id="settings">
+  <dialog id="settings" class="wide">
     <form method="dialog" id="settings-form">
-      <h2>Channels to read</h2>
+      <div class="dlg-head">
+        <h2>Channels to read</h2>
+        <button type="button" data-close aria-label="Close">✕</button>
+      </div>
       <label>Twitch channel
         <input name="twitchChannel" placeholder="channel name or twitch.tv link" autocomplete="off">
       </label>
@@ -78,6 +81,14 @@
         <button value="save" class="primary">Save and connect</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="overlays-dlg" class="wide overlays-dlg" aria-labelledby="overlays-title">
+    <div class="dlg-head">
+      <h2 id="overlays-title">Overlays</h2>
+      <button type="button" data-close aria-label="Close">✕</button>
+    </div>
+    <iframe id="overlays-frame" title="Overlays"></iframe>
   </dialog>
 
   <dialog id="predictions" class="wide">
