@@ -94,9 +94,12 @@
   });
 
   refresh();
+  // A local request, so cheap: every 2 s while something is moving, every 10 s
+  // otherwise (a background check can start a download at any time).
+  let ticks = 0;
   setInterval(() => {
-    // Faster while something is moving, slow otherwise.
-    if (status && (status.state === 'downloading' || status.state === 'checking')) refresh();
+    ticks++;
+    const moving = status && (status.state === 'downloading' || status.state === 'checking');
+    if (moving || ticks % 5 === 0) refresh();
   }, 2000);
-  setInterval(refresh, 60000);
 })();

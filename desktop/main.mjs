@@ -254,7 +254,10 @@ async function checkForUpdates(manual = false) {
         updater.on('update-downloaded', (i) => setUpdate({ state: 'ready', version: i.version }));
         updater.on('error', (err) => setUpdate({ state: 'error', detail: err?.message }));
       }
-      await updater.checkForUpdates();
+      const result = await updater.checkForUpdates();
+      // The background download reports failure through the 'error' event;
+      // catch its promise too so it isn't logged as unhandled.
+      result?.downloadPromise?.catch(() => {});
     }
   } catch (err) {
     setUpdate({ state: 'error', detail: err?.message });
