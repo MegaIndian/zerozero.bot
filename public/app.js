@@ -96,6 +96,30 @@ function platformBadge(platform) {
   return span;
 }
 
+// Small icons for roles the platform sends without a picture. Coloured in style.css
+// (.role-icon.Mod etc.); the role name is the tooltip and what screen readers say.
+const STAR = '<path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/>';
+const ROLE_ICON = {
+  Streamer: '<path d="M2.5 7A2 2 0 0 1 4.5 5h9.5a2 2 0 0 1 2 2v2.2l5.5-3.4v12.4L16 14.8V17a2 2 0 0 1-2 2H4.5a2 2 0 0 1-2-2z"/>',
+  Mod: '<path d="M21.7 17.6l-8.4-8.4c.8-2.1.4-4.6-1.4-6.3C10 1.1 7.3.7 5.1 1.7l4 4-2.8 2.8-4-4C1.2 6.7 1.7 9.4 3.5 11.3c1.8 1.8 4.2 2.2 6.3 1.4l8.4 8.4c.4.4 1 .4 1.3 0l2.1-2.1c.5-.4.5-1 .1-1.4z"/>',
+  Verified: '<circle cx="12" cy="12" r="10"/><path d="M7 12.3l3.4 3.4L17.2 9" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  VIP: '<path d="M7 3h10l5 6-10 12L2 9z"/>',
+  Member: STAR,
+  Sub: STAR,
+  Founder: STAR,
+};
+function roleIcon(role) {
+  const svg = ROLE_ICON[role];
+  if (!svg) return null;
+  const span = document.createElement('span');
+  span.className = `role-icon ${role}`;
+  span.setAttribute('role', 'img');
+  span.setAttribute('aria-label', role);
+  span.title = role;
+  span.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">${svg}</svg>`;
+  return span;
+}
+
 function renderMessage(msg) {
   const row = document.createElement('div');
   row.className = `msg ${msg.platform}${msg.kind === 'highlight' ? ' highlight' : ''}`;
@@ -106,14 +130,21 @@ function renderMessage(msg) {
   row.dataset.user = msg.user;
   if ((msg.badges || []).includes('Streamer')) row.dataset.streamer = '1';
 
+  // Everything before the message sits in one centred strip (.head), so the logo,
+  // badges, name and amount line up with each other and with the first line of text.
+  const head = document.createElement('span');
+  head.className = 'head';
+  row.appendChild(head);
+
   const time = document.createElement('span');
   time.className = 'time';
   time.textContent = new Date(msg.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  row.appendChild(time);
+  head.appendChild(time);
 
-  row.appendChild(platformBadge(msg.platform));
+  head.appendChild(platformBadge(msg.platform));
 
-  // Badge pictures from the platform; a text label only for roles without one.
+  // Badge pictures from the platform, then a small icon for any role without one
+  // (YouTube owner, mod and verified only come as names). No text labels.
   const icons = msg.badgeIcons || [];
   for (const b of icons) {
     const img = document.createElement('img');
@@ -122,29 +153,27 @@ function renderMessage(msg) {
     img.alt = b.title;
     img.title = b.title;
     img.referrerPolicy = 'no-referrer';
-    row.appendChild(img);
+    head.appendChild(img);
   }
   const shown = new Set(icons.map((b) => b.id));
   for (const b of msg.badges || []) {
     if (shown.has(BADGE_SET[b]) || (b === 'Mod' && shown.has('lead_moderator'))) continue;
-    const badge = document.createElement('span');
-    badge.className = `badge ${b}`;
-    badge.textContent = b;
-    row.appendChild(badge);
-  }
-
-  if (msg.amount) {
-    const amt = document.createElement('span');
-    amt.className = 'amount';
-    amt.textContent = msg.amount;
-    row.appendChild(amt);
+    const icon = roleIcon(b);
+    if (icon) head.appendChild(icon);
   }
 
   const user = document.createElement('span');
   user.className = 'user';
   user.textContent = msg.user;
   user.style.color = nameColor(msg);
-  row.appendChild(user);
+  head.appendChild(user);
+
+  if (msg.amount) {
+    const amt = document.createElement('span');
+    amt.className = 'amount';
+    amt.textContent = msg.amount;
+    head.appendChild(amt);
+  }
   row.appendChild(document.createTextNode(': '));
 
   for (const part of msg.parts || []) {
