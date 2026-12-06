@@ -76,6 +76,7 @@ async function start() {
   await waitForServer();
 
   makeTray();
+  startUpdateChecks();
   // Started with the computer: stay in the tray until clicked.
   const atLogin = process.argv.includes('--hidden') || app.getLoginItemSettings().wasOpenedAsHidden;
   if (!atLogin) showWindow();
@@ -171,10 +172,106 @@ function makeTray() {
         },
       },
       { type: 'separator' },
+      ...updateMenuItems(),
       { label: 'Quit zerozero.bot', click: () => { quitting = true; app.quit(); } },
     ]);
+  rebuildTray = () => tray.setContextMenu(build());
   tray.setContextMenu(build());
   if (process.platform !== 'darwin') tray.on('click', showWindow);
+}
+
+// --- Updates -----------------------------------------------------------------
+// Windows and Linux: new versions download in the background from GitHub
+// Releases and install when the app quits (never in the middle of a stream);
+// the tray offers "Restart to update" once one is ready.
+// Mac: the app isn't signed, so macOS won't let it replace itself; the tray
+// offers "Download" instead, which opens the release page.
+// The only thing sent is the request for the latest release; nothing about the
+// user, their channels or their computer.
+const RELEASES = 'https://github.com/MegaIndian/zerozero.bot/releases/latest';
+const SIX_HOURS = 6 * 60 * 60 * 1000;
+let rebuildTray = () => {};
+let update = { state: 'idle' }; // idle | checking | none | available | ready | error
+
+function setUpdate(next) {
+  update = next;
+  rebuildTray();
+}
+
+function newer(a, b) {
+  const pa = a.replace(/^v/, '').split(/[.-]/).map(Number);
+  const pb = b.replace(/^v/, '').split(/[.-]/).map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  }
+  return false;
+}
+
+let updater = null;
+async function checkForUpdates(manual = false) {
+  if (!app.isPackaged || process.env.ZZ_SNAPSHOT) return;
+  setUpdate({ state: 'checking' });
+  try {
+    if (process.platform === 'darwin') {
+      const res = await fetch('https://api.github.com/repos/MegaIndian/zerozero.bot/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'zerozero.bot-updater' },
+      });
+      if (res.status === 404) return setUpdate({ state: 'none' });
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      const { tag_name: tag, html_url: url } = await res.json();
+      if (tag && newer(tag, app.getVersion())) setUpdate({ state: 'available', version: tag.replace(/^v/, ''), url });
+      else setUpdate({ state: 'none' });
+    } else {
+      if (!updater) {
+        ({ autoUpdater: updater } = (await import('electron-updater')).default);
+        updater.autoDownload = true;
+        updater.autoInstallOnAppQuit = true;
+        updater.on('update-available', (i) => setUpdate({ state: 'downloading', version: i.version }));
+        updater.on('update-not-available', () => setUpdate({ state: 'none' }));
+        updater.on('update-downloaded', (i) => setUpdate({ state: 'ready', version: i.version }));
+        updater.on('error', (err) => setUpdate({ state: 'error', detail: err?.message }));
+      }
+      await updater.checkForUpdates();
+    }
+  } catch (err) {
+    setUpdate({ state: 'error', detail: err?.message });
+  }
+  if (!manual) return;
+  if (update.state === 'none') {
+    dialog.showMessageBox({ message: `zerozero.bot ${app.getVersion()} is the newest version.`, buttons: ['OK'] });
+  } else if (update.state === 'error') {
+    dialog.showMessageBox({
+      message: 'Couldn\'t check for updates.',
+      detail: `${update.detail || 'No answer from GitHub.'}\n\nYou can always get the newest version from ${RELEASES}`,
+      buttons: ['OK'],
+    });
+  }
+}
+
+function startUpdateChecks() {
+  setTimeout(() => checkForUpdates(), 15000);
+  setInterval(() => checkForUpdates(), SIX_HOURS);
+}
+
+function updateMenuItems() {
+  if (!app.isPackaged) return [];
+  const items = [];
+  if (update.state === 'ready') {
+    items.push({
+      label: `Restart to update to ${update.version}`,
+      click: () => { quitting = true; updater.quitAndInstall(); },
+    });
+  } else if (update.state === 'available') {
+    items.push({ label: `Download zerozero.bot ${update.version}`, click: () => shell.openExternal(update.url || RELEASES) });
+  } else if (update.state === 'downloading') {
+    items.push({ label: `Downloading update ${update.version}…`, enabled: false });
+  } else if (update.state === 'checking') {
+    items.push({ label: 'Checking for updates…', enabled: false });
+  } else {
+    items.push({ label: 'Check for updates', click: () => checkForUpdates(true) });
+  }
+  items.push({ label: `Version ${app.getVersion()}`, enabled: false }, { type: 'separator' });
+  return items;
 }
 
 app.on('before-quit', () => { quitting = true; });
