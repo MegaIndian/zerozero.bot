@@ -3,7 +3,7 @@
 // (like other open-source chat readers do). This avoids the official API's
 // Google Cloud project setup and its 10,000-unit daily quota. If YouTube
 // changes its website, this file is the one place to fix.
-import { VIEWER_POLL_MS, type ChatSource, type Emit, type MessagePart } from './types.ts';
+import { VIEWER_POLL_MS, type ChatSource, type BadgeIcon, type Emit, type MessagePart } from './types.ts';
 
 const HEADERS = {
   'User-Agent':
@@ -124,6 +124,17 @@ function badges(item: any): string[] {
   return out;
 }
 
+/** Channel membership badge pictures (owner, mod and verified are plain icons, shown as labels). */
+function badgeIcons(item: any): BadgeIcon[] {
+  const out: BadgeIcon[] = [];
+  for (const b of item.authorBadges ?? []) {
+    const r = b.liveChatAuthorBadgeRenderer;
+    const url = r?.customThumbnail?.thumbnails?.at(-1)?.url;
+    if (url) out.push({ id: 'member', title: r.tooltip || r.accessibility?.accessibilityData?.label || 'Member', url });
+  }
+  return out;
+}
+
 export function startYouTube(input: string, emit: Emit): ChatSource {
   const liveUrl = youtubeLiveUrl(input);
   let stopped = false;
@@ -180,6 +191,7 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
       id: r.id,
       user: simple(r.authorName).replace(/^@/, '') || 'YouTube',
       badges: badges(r),
+      badgeIcons: badgeIcons(r),
       parts,
       time: r.timestampUsec ? Math.floor(Number(r.timestampUsec) / 1000) : Date.now(),
       kind: text ? 'message' : 'highlight',

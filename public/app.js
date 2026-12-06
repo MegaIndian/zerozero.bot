@@ -55,6 +55,9 @@ function nameColor(msg) {
   return YT_NAME_COLORS[h % YT_NAME_COLORS.length];
 }
 
+// Which badge picture stands for each role label.
+const BADGE_SET = { Streamer: 'broadcaster', Mod: 'moderator', VIP: 'vip', Sub: 'subscriber', Founder: 'founder', Verified: 'partner', Member: 'member' };
+
 function renderMessage(msg) {
   const row = document.createElement('div');
   row.className = `msg ${msg.platform}${msg.kind === 'highlight' ? ' highlight' : ''}`;
@@ -70,7 +73,20 @@ function renderMessage(msg) {
   src.title = msg.platform === 'twitch' ? 'Twitch' : 'YouTube';
   row.appendChild(src);
 
+  // Badge pictures from the platform; a text label only for roles without one.
+  const icons = msg.badgeIcons || [];
+  for (const b of icons) {
+    const img = document.createElement('img');
+    img.className = 'badge-img';
+    img.src = b.url;
+    img.alt = b.title;
+    img.title = b.title;
+    img.referrerPolicy = 'no-referrer';
+    row.appendChild(img);
+  }
+  const shown = new Set(icons.map((b) => b.id));
   for (const b of msg.badges || []) {
+    if (shown.has(BADGE_SET[b])) continue;
     const badge = document.createElement('span');
     badge.className = `badge ${b}`;
     badge.textContent = b;

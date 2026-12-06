@@ -176,15 +176,16 @@ button.confirming { background: var(--warning); color: #000; border-color: var(-
 .msg .time { color: var(--muted-foreground); font: 11px var(--font-mono); margin-right: 8px; display: none; }
 body.show-time .msg .time { display: inline; }
 .msg .src {
-  display: inline-block; width: 16px; height: 16px; border-radius: 4px;
-  font: 700 10px/16px var(--font-mono); text-align: center;
-  margin-right: 6px; vertical-align: -2px;
+  display: inline-block; width: 18px; height: 18px; border-radius: 4px;
+  font: 700 11px/18px var(--font-mono); text-align: center;
+  margin-right: 4px; vertical-align: middle; position: relative; top: -1px;
 }
 .msg.twitch .src { background: color-mix(in srgb, var(--twitch) 18%, transparent); color: var(--twitch); }
 .msg.youtube .src { background: color-mix(in srgb, var(--youtube) 18%, transparent); color: var(--youtube); }
 .badge {
   font: 600 10px var(--font-mono); text-transform: uppercase; letter-spacing: .02em;
-  padding: 1px 5px; border-radius: 4px; margin-right: 4px; vertical-align: 1px;
+  display: inline-block; height: 18px; line-height: 16px; box-sizing: border-box;
+  padding: 0 5px; border-radius: 4px; margin-right: 4px; vertical-align: middle; position: relative; top: -1px;
   border: 1px solid var(--border); color: var(--muted-foreground);
 }
 .badge.Streamer { color: var(--destructive); border-color: color-mix(in srgb, var(--destructive) 40%, transparent); }
@@ -192,6 +193,7 @@ body.show-time .msg .time { display: inline; }
 .badge.Member, .badge.Sub, .badge.Founder { color: var(--twitch); border-color: color-mix(in srgb, var(--twitch) 40%, transparent); }
 .amount { font: 700 13px var(--font-mono); color: var(--warning); margin-right: 6px; }
 .user { font-weight: 600; }
+.msg img.badge-img { width: 18px; height: 18px; vertical-align: middle; position: relative; top: -1px; margin-right: 4px; border-radius: 4px; }
 .msg img.emote { height: 1.6em; vertical-align: middle; margin: -0.3em 1px; }
 
 .empty { color: var(--muted-foreground); text-align: center; padding: 64px 20px; font-size: 13px; }

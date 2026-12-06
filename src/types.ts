@@ -4,13 +4,25 @@ export type MessagePart =
   | { type: 'text'; text: string }
   | { type: 'emote'; url: string; alt: string };
 
+/** A badge picture shown before a name, e.g. a Twitch sub badge or a YouTube member badge. */
+export interface BadgeIcon {
+  /** Platform's badge set, e.g. "subscriber", "moderator", "member" */
+  id: string;
+  /** Tooltip, e.g. "1-Year Subscriber (14 months)" */
+  title: string;
+  url: string;
+}
+
 export interface ChatMessage {
   type: 'chat';
   platform: Platform;
   id: string;
   user: string;
   color?: string;
+  /** Role names used for permissions, e.g. ["Mod", "Sub"]. */
   badges: string[];
+  /** Badge pictures to show, in the platform's own order. */
+  badgeIcons?: BadgeIcon[];
   parts: MessagePart[];
   time: number;
   /** 'message' for normal chat, 'highlight' for Super Chats, memberships, cheers and similar */

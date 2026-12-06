@@ -3,6 +3,7 @@
 // Sending messages will need a login later (EventSub + Send Chat Message API).
 import { VIEWER_POLL_MS, type ChatSource, type Emit, type MessagePart } from './types.ts';
 import { helix, signedInUser } from './twitch-auth.ts';
+import { loadTwitchBadges, twitchBadgeIcons } from './twitch-badges.ts';
 
 const CHAT_URL = 'wss://irc-ws.chat.twitch.tv:443';
 
@@ -130,6 +131,8 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
     if (command === 'JOIN') {
       retryDelay = 2000;
       status('connected', `#${channel}`);
+      // Badge pictures for this channel (sub lengths, bits); chat still works if this fails.
+      loadTwitchBadges(channel).catch((err) => console.warn(`Twitch badges: ${err.message}`));
     } else if (command === 'PRIVMSG') {
       let text = body;
       // /me messages arrive wrapped in \x01ACTION ... \x01
@@ -142,6 +145,7 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         user: tags['display-name'] || nick,
         color: tags.color || undefined,
         badges: badgeNames(tags.badges),
+        badgeIcons: twitchBadgeIcons(channel, tags.badges, tags['badge-info']),
         parts: buildParts(text, tags.emotes),
         time: Number(tags['tmi-sent-ts']) || Date.now(),
         kind: bits > 0 ? 'highlight' : 'message',
@@ -160,6 +164,7 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         user: tags['display-name'] || tags.login || 'Twitch',
         color: tags.color || undefined,
         badges: badgeNames(tags.badges),
+        badgeIcons: twitchBadgeIcons(channel, tags.badges, tags['badge-info']),
         parts,
         time: Number(tags['tmi-sent-ts']) || Date.now(),
         kind: 'highlight',
