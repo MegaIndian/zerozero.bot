@@ -9,6 +9,9 @@
   const menu = $('pf-menu');
   let state = null;
   let removeArmed = null;
+  // Set while this page switches profiles itself, so the server's "profile changed" event
+  // doesn't reload the page halfway through (that can cut off Remove's second request).
+  let leaving = false;
 
   function el(tag, props = {}, ...kids) {
     const n = Object.assign(document.createElement(tag), props);
@@ -100,7 +103,9 @@
   }
   button.onclick = () => (menu.hidden ? openMenu() : closeMenu());
   document.addEventListener('click', (e) => {
-    if (!menu.hidden && !e.target.closest('.pf-switch')) closeMenu();
+    // composedPath, not target.closest: Remove re-renders the menu while the click is still
+    // on its way, so the clicked button is no longer in the page by the time it gets here.
+    if (!menu.hidden && !e.composedPath().some((n) => n.classList?.contains('pf-switch'))) closeMenu();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !menu.hidden) closeMenu();
@@ -128,11 +133,13 @@
       return;
     }
     const id = state.active;
+    leaving = true;
     try {
       await call('/api/profiles/switch', { id: 'stream' });
       await call('/api/profiles/delete', { id });
       location.reload();
     } catch (e) {
+      leaving = false;
       closeMenu();
       alertInline(e.message);
     }
@@ -234,7 +241,7 @@
   // Another window switched or changed profiles: follow it.
   window.addEventListener('zzb-event', (e) => {
     const ev = e.detail;
-    if (ev.type !== 'profile') return;
+    if (ev.type !== 'profile' || leaving) return;
     if (state && ev.active !== state.active) location.reload();
     else apply(ev);
   });

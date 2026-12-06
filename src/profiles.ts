@@ -122,6 +122,7 @@ function slug(label: string): string {
   let s = label
     .toLowerCase()
     .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 24)
@@ -188,7 +189,16 @@ export function deleteProfile(id: string): string | null {
     const bin = join(baseDir(), 'profiles', '_deleted');
     mkdirSync(bin, { recursive: true });
     keptAt = join(bin, `${id}-${stamp}`);
-    renameSync(dir, keptAt);
+    try {
+      renameSync(dir, keptAt);
+    } catch (err) {
+      // Windows won't move a folder while another program has a file in it open.
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') {
+        throw new Error(`Couldn't remove ${find(id)!.label}: a file in ${dir} is open in another program. Close it and try again.`);
+      }
+      throw err;
+    }
   }
   reg.profiles = reg.profiles.filter((p) => p.id !== id);
   writeRegistry(reg);

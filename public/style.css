@@ -267,6 +267,7 @@ dialog.wide { width: min(560px, 94vw); }
   #sidebar {
     width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px;
     border-right: 0; border-bottom: 1px solid var(--border); padding: 8px 10px;
+    overflow: visible; /* or the Profile menu is cut off at the bottom of this strip */
   }
   .brand { padding: 0 6px 0 2px; }
   .version, .section-label, #bar { display: none; }
@@ -376,4 +377,5 @@ body[data-profile="other"] #sidebar { box-shadow: inset 3px 0 0 var(--warning); 
 .profile-badge {
   font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 6px; border-radius: 4px;
   color: var(--warning); background: var(--warning-surface); border: 1px solid var(--warning);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 110px;
 }

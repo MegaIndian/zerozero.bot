@@ -44,13 +44,11 @@
     );
     if (nearBottom || overlay) chat.scrollTop = chat.scrollHeight;
   }
-  const events = new EventSource('/events');
-  events.onmessage = (e) => {
-    try {
-      const ev = JSON.parse(e.data);
-      if (ev.type === 'ask') showAsk(ev);
-    } catch { /* not for us */ }
-  };
+  // Uses app.js's event stream: a second EventSource per page uses up the browser's
+  // 6 connections per host with three windows open, and then every request hangs.
+  window.addEventListener('zzb-event', (e) => {
+    if (e.detail?.type === 'ask') showAsk(e.detail);
+  });
   if (overlay) return; // the overlay only shows answers, no buttons
 
   // ---------- the button ----------
