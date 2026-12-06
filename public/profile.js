@@ -30,6 +30,7 @@
     onstream: '#open-onstream',
     activity: '#open-activity',
     tts: '#open-tts',
+    obs: '#open-obs',
   };
 
   function apply(s) {

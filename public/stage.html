@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>zerozero.bot · On stream</title>
-  <!-- OBS Browser Source: 1920 x 1080. ?only=alerts or ?only=text shows just one kind;
+  <!-- OBS Browser Source: 1920 x 1080. ?only=alerts or ?only=text shows just one kind; ?mic=0 never shows MIC MUTED;
        ?box=<name> shows one text box. Transparent everywhere except the graphics. -->
   <style>
     /* Same light/dark as the app, or Chrome paints the preview frame white. */
@@ -42,11 +42,23 @@
     @keyframes slide-in { from { opacity: 0; transform: translate(-50%, -160%); } to { opacity: 1; transform: translate(-50%, 0); } }
     @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
     @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+
+    /* MIC MUTED: shown while the mic picked in the app's OBS window is muted. */
+    #mic {
+      position: fixed; left: 50%; bottom: 7%; transform: translateX(-50%);
+      padding: 18px 42px; border-radius: 16px; background: #d0021b; color: #fff;
+      font-size: 64px; font-weight: 900; letter-spacing: .06em; white-space: nowrap;
+      border: 6px solid #fff; box-shadow: 0 0 40px rgba(208, 2, 27, .9);
+      animation: mic-pulse 1.6s ease-in-out infinite;
+    }
+    #mic[hidden] { display: none; }
+    @keyframes mic-pulse { 50% { box-shadow: 0 0 10px rgba(208, 2, 27, .5); } }
   </style>
 </head>
 <body>
   <div id="grid"></div>
   <div id="alert"><div class="emoji"></div><div class="text"></div></div>
+  <div id="mic" role="status" hidden>🎙 MIC MUTED</div>
   <script src="/stage.js"></script>
 </body>
 </html>

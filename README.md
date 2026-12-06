@@ -155,6 +155,8 @@ Scripts can use the plain HTTP version: `GET /api/stats` lists the tools, and `G
 | `create_overlay_text` / `update_overlay_text` / `delete_overlay_text` | Build or change on-stream text (logged, undoable) |
 | `create_alert` / `update_alert` / `delete_alert` | Build or change an alert (logged, undoable) |
 | `test_alert` | Play an alert on stream with made-up details |
+| `get_obs_state` | OBS: the live scene, every scene's sources, audio and mute, streaming or recording |
+| `switch_obs_scene` / `set_obs_source_visible` / `toggle_obs_mute` | Switch scene, show or hide a source, mute or unmute (OBS switched on in the profile) |
 
 Times can be written as `2026-12-05T21:00`, `2026-12-05`, `now`, `today`, `yesterday`, `this hour`, `this week`, `2h ago` and similar, in your computer's time zone. Data exists only for times the app was running. Turn off chat saving under *!ask in chat* if you'd rather not keep it.
 
@@ -181,11 +183,30 @@ Add one Browser Source in OBS: `http://127.0.0.1:4777/stage.html`, 1920 × 1080.
 
 Twitch follows aren't available yet (they need a different Twitch connection).
 
+### OBS: scenes, sources, mute and hotkeys
+
+Click **OBS** in the sidebar. It works with the scenes and sources you made in OBS: switch scenes, show or hide sources, mute or unmute audio. It never adds, renames or deletes anything in OBS. (A new feature: on in the Test profile, or switch it on under Profile → Features.)
+
+- **Connect:** in OBS, open **Tools → WebSocket Server Settings**, tick **Enable WebSocket server**, and press **Show Connect Info**. Copy the Server Port (usually 4455) and Server Password into the app; the address is `127.0.0.1` when OBS runs on the same computer. The password goes in your computer's password store and is never shown again. The app reconnects by itself every 5 seconds while OBS is closed.
+- **Scenes:** one button per scene, the live one in red. Click one to go live with it.
+- **Sources:** the sources of the live scene (or pick another scene), each with an eye to show or hide it.
+- **Audio:** every source with sound, with **Mute** / **Unmute** and a red **MUTED** tag that follows OBS live, even when you mute in OBS itself.
+- **Hotkeys:** click the key box, press a combo (say `Ctrl+Alt+M`), pick **Switch to scene** or **Mute / unmute**, and **Add hotkey**. Mute is one key that flips it, never separate mute and unmute keys. The keys work while a game has focus:
+  - **Windows** (`npm start` or the desktop app): yes. With `npm start`, a small PowerShell helper registers the keys with Windows; nothing to install.
+  - **Mac and Linux:** only in the desktop app. Started with `npm start`, hotkeys are saved but don't work outside the app.
+  - If another program already has a combo, the window says so next to it.
+  - **Keys OBS already uses:** the app reads OBS's own hotkeys (the scene collection and profile in use) and warns you, for example *Ctrl+Alt+1 is taken: OBS: Switch to scene Starting Soon*. Tick **Use it anyway** to save it regardless; then both OBS and the app react to it.
+  - Hotkeys are saved per profile (`hotkeys.json` in the profile's folder).
+- **MIC MUTED on stream:** switch it on and pick your mic. While it's muted, the On stream Browser Source (`stage.html`) shows a big red **MIC MUTED** box. Off by default, saved per profile. `stage.html?mic=0` never shows it.
+- **Stream Deck:** every scene, audio source and source has a link with a **Copy** button, for example `http://127.0.0.1:4777/deck/<secret>/scene?name=2%20Gameplay`, `…/mute?input=Mic` (flips mute) and `…/source?scene=…&name=…` (flips it; add `&visible=show` or `hide`). In the Stream Deck app, use the **Website** action and tick **GET request in background**. Each link holds a secret saved in the app folder (`streamdeck.json`); **make new links** if one gets out. Links are refused when a web page in a browser sends them.
+- **Ask AI and MCP** can do the same (`get_obs_state`, `switch_obs_scene`, `set_obs_source_visible`, `toggle_obs_mute`) when OBS is switched on in the profile, and only for whoever may build things. Viewers using `!ask` never can.
+- The connection (address and port) is the same in every profile (`obs.json` in the app folder).
+
 ### Profiles
 
 Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to switch between setups. Make as many as you like.
 
-- **What a profile holds:** your channels, chat commands, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
+- **What a profile holds:** your channels, chat commands, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, OBS hotkeys and the MIC MUTED box, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
 - **What every profile shares:** your sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat and the activity log.
 - **The menu:** pick a profile (✓ marks the one in use), **New…** (starts empty), **Duplicate…** (a copy of the one in use), **Rename…**, **Remove** (asks twice) and **Features…** (switch parts of the app on or off for this profile).
 - Two come ready-made: **Stream** (only features marked ready; can't be removed) and **Test** (new features switched on as they arrive). Any profile but Stream shows its name in orange so you always know where you are.

@@ -491,7 +491,10 @@ export const CHANGING_TOOLS = new Set([
   'create_alert',
   'update_alert',
   'delete_alert',
+  'switch_obs_scene',
+  'set_obs_source_visible',
+  'toggle_obs_mute',
 ]);
 
 /** Tools that need the running app's live state; MCP over stdio passes these to it. */
-export const APP_ONLY_TOOLS = new Set([...CHANGING_TOOLS, 'list_commands', 'list_overlays', 'test_alert']);
+export const APP_ONLY_TOOLS = new Set([...CHANGING_TOOLS, 'list_commands', 'list_overlays', 'test_alert', 'get_obs_state']);

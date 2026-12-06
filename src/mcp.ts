@@ -8,6 +8,8 @@ import { AI_TOOLS, runTool, type AiTool } from './ai-tools.ts';
 import { APP_ONLY_TOOLS, buildTools, CHANGING_TOOLS } from './ai-build.ts';
 import { aiSettings } from './ask.ts';
 import { timeZone } from './stats.ts';
+import { obsTools } from './obs-tools.ts';
+import { featureOn } from './settings.ts';
 
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -17,10 +19,12 @@ const INSTRUCTIONS =
   `Times are in the streamer's time zone (${timeZone()}). Call get_live_now first for the current time. ` +
   'Data exists only for times the zerozero.bot app was running. ' +
   'Unless the streamer turned it off, it can also build chat commands (e.g. !youtube with their channel link), timed messages, on-stream text and alerts; ' +
-  'every change is logged and can be undone in the app\'s Ask AI window. Use get_channel_info for the streamer\'s links and never invent a URL.';
+  'every change is logged and can be undone in the app\'s Ask AI window. Use get_channel_info for the streamer\'s links and never invent a URL. ' +
+  'When OBS is switched on in the app, it can also switch the streamer\'s OBS scenes, show or hide sources and toggle mute (get_obs_state first); it never creates, renames or deletes anything in OBS.';
 
 function tools(): AiTool[] {
-  return aiSettings().mcpCanBuild ? [...AI_TOOLS, ...buildTools(() => 'an AI app (MCP)')] : AI_TOOLS;
+  if (!aiSettings().mcpCanBuild) return AI_TOOLS;
+  return [...AI_TOOLS, ...buildTools(() => 'an AI app (MCP)'), ...(featureOn('obs') ? obsTools() : [])];
 }
 
 export interface McpOptions {

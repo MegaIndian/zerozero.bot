@@ -81,6 +81,10 @@ import {
   ttsState,
   updateSettings as updateTts,
 } from './tts.ts';
+import { initObs, obsProfileChanged, obsState } from './obs.ts';
+import { applyHotkeys, hotkeyStatus, initHotkeys, listHotkeys, reloadHotkeys } from './hotkeys.ts';
+import { initMicBox, reloadMicBox, updateMicBox } from './obs-stage.ts';
+import { handleObsRoutes } from './obs-routes.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
@@ -123,9 +127,11 @@ function emit(event: BotEvent) {
     event.type === 'activity-feed' ||
     event.type === 'profile' ||
     event.type === 'tts' ||
-    event.type === 'tts-log'
+    event.type === 'tts-log' ||
+    event.type === 'obs' ||
+    event.type === 'obs-hotkeys'
   ) {
-    /* replayed from authState() / feedState() / ttsState(); activity and the TTS log are loaded by their windows */
+    /* replayed from authState() / feedState() / ttsState() / obsState(); activity and the TTS log are loaded by their windows */
   } else {
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
@@ -161,6 +167,10 @@ await initAi(emit);
 setLiveSource(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
 // On-stream text and alerts (onstream.ts), shown at /stage.html.
 await initOnStream(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
+// OBS: scenes, sources and mute (obs.ts), hotkeys (hotkeys.ts) and MIC MUTED on stage (obs-stage.ts).
+await initObs(emit, () => featureOn('obs'));
+await initMicBox(() => featureOn('obs'));
+await initHotkeys(emit, () => featureOn('obs'));
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -227,7 +237,8 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox()]);
+    obsProfileChanged();
     resetChangeLog();
     history.length = 0;
     restartSources();
@@ -268,6 +279,11 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         if (!isFeatureId(f) || typeof body.on !== 'boolean') throw new Error('Unknown feature.');
         await setFeature(f, body.on);
         if (f === 'tts' && !body.on) ttsStopAll();
+        if (f === 'obs') {
+          obsProfileChanged();
+          applyHotkeys();
+          updateMicBox();
+        }
         break;
       }
       default:
@@ -292,6 +308,8 @@ const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/onstream/', 'onstream'],
   ['/api/activity', 'activity'],
   ['/api/tts', 'tts'],
+  ['/api/obs', 'obs'],
+  ['/deck/', 'obs'],
 ];
 
 function sendJson(res: ServerResponse, status: number, body: unknown) {
@@ -320,6 +338,8 @@ const server = createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify(currentPolls())}\n\n`);
       res.write(`data: ${JSON.stringify(feedState())}\n\n`);
       res.write(`data: ${JSON.stringify(ttsState())}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'obs', ...obsState() })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'obs-hotkeys', hotkeys: listHotkeys(), status: hotkeyStatus() })}\n\n`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
       for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
@@ -558,6 +578,7 @@ const server = createServer(async (req, res) => {
       }
     }
 
+    if (await handleObsRoutes(req, res, url, { allowedChange: allowedChange(req), readBody: () => readBody(req), sendJson })) return;
     if (await handleOnStreamRoutes(req, res, url, { allowedChange: allowedChange(req), readBody: () => readBody(req), sendJson })) return;
     if (await handleAiRoutes(req, res, url, { allowedChange: allowedChange(req), sameOrigin: sameOrigin(req), readBody: () => readBody(req), sendJson })) return;
 

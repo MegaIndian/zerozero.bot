@@ -1,0 +1,58 @@
+/* OBS window. Uses the app's colour tokens, with fallbacks for the older stylesheet. */
+#obs h3 { font-size: 14px; margin: 18px 0 6px; display: flex; align-items: center; gap: 8px; }
+#obs h3 small { font-weight: 400; }
+#obs h3 select { margin: 0; width: auto; font-size: 13px; }
+#obs .conn { border: 1px solid var(--border, var(--line, #262933)); border-radius: var(--radius, 10px); padding: 8px 12px; margin: 8px 0; }
+#obs .conn summary { cursor: pointer; font-weight: 600; }
+#obs .conn form { margin-top: 8px; }
+#obs .conn label { display: block; font-size: 13px; margin-bottom: 6px; }
+#obs .conn .row { display: flex; gap: 8px; }
+#obs .conn .row label { flex: 1; }
+#obs .conn .row label.port { flex: 0 0 110px; }
+#obs .conn .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+#obs .obs-status::before { content: '●'; margin-right: 6px; color: var(--muted-foreground, #8b8f9c); }
+#obs .obs-status[data-state='connected']::before { color: #2ecc71; }
+#obs .obs-status[data-state='connecting']::before { color: #f5b041; }
+#obs .obs-status[data-state='error']::before { color: var(--destructive, var(--bad, #ff5c5c)); }
+#obs .obs-live { margin-left: 8px; padding: 1px 6px; border-radius: 4px; background: #e11d2e; color: #fff; font-size: 11px; font-weight: 700; }
+#obs .error { color: var(--destructive, var(--bad, #ff5c5c)); font-size: 13px; }
+#obs [data-body].offline .scenes, #obs [data-body].offline [data-sources], #obs [data-body].offline [data-audio] { opacity: .5; pointer-events: none; }
+
+#obs .scenes { display: flex; flex-wrap: wrap; gap: 6px; }
+#obs .scene { padding: 8px 12px; border-radius: 8px; }
+#obs .scene.live { background: #e11d2e; border-color: #e11d2e; color: #fff; font-weight: 700; }
+#obs .scene.live::before { content: '● LIVE  '; font-size: 11px; }
+#obs .scene.preview:not(.live) { outline: 2px solid #2ecc71; }
+
+#obs .item {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 0;
+  border-bottom: 1px solid var(--border, var(--line, #262933)); font-size: 13px;
+}
+#obs .item .what { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+#obs .item small { color: var(--muted-foreground, #8b8f9c); }
+#obs .item.off .what { opacity: .5; }
+#obs .eye { width: 36px; padding: 4px 0; }
+#obs .eye.off { opacity: .6; }
+#obs .mute { min-width: 72px; }
+#obs .audio .muted-tag { font-size: 11px; font-weight: 700; color: var(--muted-foreground, #8b8f9c); min-width: 52px; text-align: center; }
+#obs .audio.is-muted .muted-tag { background: #e11d2e; color: #fff; border-radius: 4px; padding: 2px 6px; }
+#obs .audio.is-muted .what { color: #ff6b76; font-weight: 600; }
+
+#obs kbd {
+  font: 12px/1.4 var(--font-mono, ui-monospace, Menlo, monospace); padding: 2px 8px; border-radius: 5px;
+  border: 1px solid var(--border, var(--line, #262933)); background: var(--background, var(--bg, #0f1014));
+}
+#obs .item.failed kbd { border-color: #e11d2e; }
+#obs .hint.warn { color: #f5b041; }
+#obs .hk-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+#obs .hk-form select { margin: 0; width: auto; max-width: 220px; }
+#obs .hk-record { min-width: 210px; font-family: var(--font-mono, ui-monospace, Menlo, monospace); }
+#obs .hk-record.recording { outline: 2px solid #f5b041; }
+#obs .hk-warn { flex-basis: 100%; font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border, var(--line, #262933)); }
+#obs .hk-warn.bad { border-color: #e11d2e; color: #ff8a93; }
+#obs .hk-warn label { margin-top: 6px; color: inherit; }
+#obs select[data-mic-input] { width: auto; margin: 6px 0; }
+#obs .linkish { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+#obs .deck-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 4px 0; font-size: 12px; border-bottom: 1px solid var(--border, var(--line, #262933)); }
+#obs .deck-row .what { flex: 0 0 220px; overflow-wrap: anywhere; }
+#obs .deck-row code { flex: 1 1 260px; font: 11px/1.4 var(--font-mono, ui-monospace, Menlo, monospace); overflow-wrap: anywhere; opacity: .85; }
