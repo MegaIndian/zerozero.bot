@@ -14,9 +14,9 @@ const MAX_MESSAGES = 500;
 let stickToBottom = true;
 
 const prefs = (() => {
-  try { return JSON.parse(localStorage.getItem('osb-prefs') || '{}'); } catch { return {}; }
+  try { return JSON.parse((localStorage.getItem('zzb-prefs') ?? localStorage.getItem('osb-prefs')) || '{}'); } catch { return {}; }
 })();
-const savePrefs = () => { try { localStorage.setItem('osb-prefs', JSON.stringify(prefs)); } catch {} };
+const savePrefs = () => { try { localStorage.setItem('zzb-prefs', JSON.stringify(prefs)); } catch {} };
 const timeBox = document.getElementById('opt-time');
 timeBox.checked = !!prefs.showTime;
 document.body.classList.toggle('show-time', timeBox.checked);
@@ -170,7 +170,7 @@ function connect() {
     if (ev.type === 'chat') addMessage(ev);
     else if (ev.type === 'status') setStatus(ev);
     else if (ev.type === 'viewers') setViewers(ev);
-    window.dispatchEvent(new CustomEvent('osb-event', { detail: ev }));
+    window.dispatchEvent(new CustomEvent('zzb-event', { detail: ev }));
   };
   events.onerror = () => {
     for (const p of ['twitch', 'youtube']) {

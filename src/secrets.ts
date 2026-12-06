@@ -9,7 +9,9 @@ import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dataDir } from './settings.ts';
 
-const SERVICE = 'OpenStreamBot'; // Old name kept on purpose: saved sign-ins are stored under it.
+const SERVICE = 'ZeroZeroBot';
+// Keychain / keyring name used before the app was called zerozero.bot.
+const OLD_SERVICE = 'OpenStreamBot';
 
 function run(cmd: string, args: string[], input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -52,7 +54,33 @@ export async function saveSecret(account: string, value: string): Promise<void> 
   }
 }
 
+// Moves a sign-in saved under the old name over to the new one, once.
+async function loadOldSecret(account: string): Promise<string | null> {
+  try {
+    let value = '';
+    if (process.platform === 'darwin') {
+      value = (await run('security', ['find-generic-password', '-s', OLD_SERVICE, '-a', account, '-w'])).trim();
+    } else if (process.platform !== 'win32') {
+      value = (await run('secret-tool', ['lookup', 'service', OLD_SERVICE, 'account', account])).trim();
+    }
+    if (!value) return null;
+    await saveSecret(account, value);
+    if (process.platform === 'darwin') {
+      await run('security', ['delete-generic-password', '-s', OLD_SERVICE, '-a', account]).catch(() => {});
+    } else {
+      await run('secret-tool', ['clear', 'service', OLD_SERVICE, 'account', account]).catch(() => {});
+    }
+    return value;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadSecret(account: string): Promise<string | null> {
+  return (await loadCurrentSecret(account)) ?? (await loadOldSecret(account));
+}
+
+async function loadCurrentSecret(account: string): Promise<string | null> {
   try {
     if (process.platform === 'darwin') {
       return (await run('security', ['find-generic-password', '-s', SERVICE, '-a', account, '-w'])).trim() || null;

@@ -6,7 +6,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
-import { loadSettings, saveSettings, dataDir, type Settings } from './settings.ts';
+import { loadSettings, saveSettings, dataDir, moveOldDataDir, type Settings } from './settings.ts';
 import { startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
@@ -31,6 +31,7 @@ const history: BotEvent[] = [];
 const lastStatus: Partial<Record<Platform, StatusEvent>> = {};
 const lastViewers: Partial<Record<Platform, ViewersEvent>> = {};
 let sources: ChatSource[] = [];
+await moveOldDataDir();
 let settings: Settings = await loadSettings();
 let lastPredictionEvent: BotEvent | null = null;
 

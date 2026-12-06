@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 const listFile =
-  process.env.OSB_PRIVATE_STRINGS ?? join(homedir(), '.config', 'open-stream-bot', 'private-strings.txt');
+  process.env.ZZB_PRIVATE_STRINGS ?? join(homedir(), '.config', 'zerozero-bot', 'private-strings.txt');
 
 execFileSync('git', ['config', 'core.hooksPath', 'scripts/hooks']);
 try { chmodSync('scripts/hooks/pre-commit', 0o755); } catch { /* Windows */ }

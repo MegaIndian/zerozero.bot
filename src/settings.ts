@@ -1,6 +1,7 @@
 // Settings live in the OS app-data folder, never inside the project folder,
 // so your channel names can never end up in a Git commit.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,17 +10,28 @@ export interface Settings {
   youtubeChannel: string;
 }
 
-const APP_FOLDER = 'OpenStreamBot'; // Old name kept on purpose: saved settings live in this folder.
+const APP_FOLDER = 'ZeroZeroBot';
+// Folder used before the app was called zerozero.bot; moved over once on start.
+const OLD_APP_FOLDER = 'OpenStreamBot';
+
+function appDataRoot(): string {
+  if (process.platform === 'win32') return process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming');
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support');
+  return process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config');
+}
 
 export function dataDir(): string {
-  if (process.env.OPEN_STREAM_BOT_DATA) return process.env.OPEN_STREAM_BOT_DATA;
-  if (process.platform === 'win32') {
-    return join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), APP_FOLDER);
+  return process.env.ZEROZERO_BOT_DATA || join(appDataRoot(), APP_FOLDER);
+}
+
+// One-time move of settings, viewer history and Windows sign-ins from the old folder.
+export async function moveOldDataDir(): Promise<void> {
+  if (process.env.ZEROZERO_BOT_DATA) return;
+  const oldDir = join(appDataRoot(), OLD_APP_FOLDER);
+  if (existsSync(oldDir) && !existsSync(dataDir())) {
+    await rename(oldDir, dataDir());
+    console.log('Moved saved settings to the new zerozero.bot folder.');
   }
-  if (process.platform === 'darwin') {
-    return join(homedir(), 'Library', 'Application Support', APP_FOLDER);
-  }
-  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), APP_FOLDER);
 }
 
 const settingsFile = () => join(dataDir(), 'settings.json');

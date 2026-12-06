@@ -249,7 +249,7 @@
   };
   $('close-predictions').onclick = () => { dlg.close(); clearInterval(tick); };
 
-  window.addEventListener('osb-event', (e) => {
+  window.addEventListener('zzb-event', (e) => {
     const ev = e.detail;
     if (ev.type === 'auth') {
       auth = ev;

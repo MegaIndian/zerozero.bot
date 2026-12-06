@@ -5,11 +5,11 @@
 import { deleteSecret, loadSecret, saveSecret } from './secrets.ts';
 import type { Emit } from './types.ts';
 
-// Public identifier of the zerozero.bot Twitch app (registered as "Open Stream Bot"). Not a secret.
-// Forks can use their own: set OSB_TWITCH_CLIENT_ID.
-export const CLIENT_ID = process.env.OSB_TWITCH_CLIENT_ID || 'piw5gfmmibq4jrqgatmyu9vpjyvslm';
-const ID_BASE = process.env.OSB_TWITCH_ID_BASE || 'https://id.twitch.tv';
-export const HELIX_BASE = process.env.OSB_TWITCH_HELIX_BASE || 'https://api.twitch.tv/helix';
+// Public identifier of the "zerozero.bot" Twitch app. Not a secret.
+// Forks can use their own: set ZZB_TWITCH_CLIENT_ID.
+export const CLIENT_ID = process.env.ZZB_TWITCH_CLIENT_ID || 'piw5gfmmibq4jrqgatmyu9vpjyvslm';
+const ID_BASE = process.env.ZZB_TWITCH_ID_BASE || 'https://id.twitch.tv';
+export const HELIX_BASE = process.env.ZZB_TWITCH_HELIX_BASE || 'https://api.twitch.tv/helix';
 
 export const SCOPES = ['channel:manage:predictions'];
 const ACCOUNT = 'twitch';

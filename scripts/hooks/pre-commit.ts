@@ -17,7 +17,7 @@ const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' 
 const problems: string[] = [];
 
 export function privateListPath(): string {
-  return process.env.OSB_PRIVATE_STRINGS ?? join(homedir(), '.config', 'open-stream-bot', 'private-strings.txt');
+  return process.env.ZZB_PRIVATE_STRINGS ?? join(homedir(), '.config', 'zerozero-bot', 'private-strings.txt');
 }
 
 // 1. Author identity

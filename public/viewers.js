@@ -32,9 +32,9 @@
     }
   }
 
-  const KEY = 'osb-graph';
+  const KEY = 'zzb-graph';
   let prefs = { spanN: 24, spanUnit: 'h', winN: 1, winUnit: 'h', series: 'total' };
-  try { prefs = { ...prefs, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
+  try { prefs = { ...prefs, ...JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('osb-graph') || '{}') }; } catch {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch {} };
 
   function syncInputs() {
