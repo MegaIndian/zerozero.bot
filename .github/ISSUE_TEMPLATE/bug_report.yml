@@ -1,0 +1,82 @@
+name: Something broke
+description: Report a bug or something that doesn't work the way the README says.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please **don't paste tokens, keys, passwords or Stream Deck links** (they hold a secret).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+      placeholder: I clicked Time out on a YouTube message and nothing happened. Expected the message to turn grey.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Open Channels, connect YouTube
+        2. Go live
+        3. ...
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      options:
+        - Chat (Twitch or YouTube)
+        - Moderation
+        - Activity
+        - Chat commands or timed messages
+        - Alerts and on-stream text
+        - Text to speech
+        - OBS control or hotkeys
+        - Predictions, polls or titles
+        - Ask AI or MCP
+        - Profiles
+        - Installing or updating the desktop app
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Streaming on
+      multiple: true
+      options:
+        - Twitch
+        - YouTube
+  - type: dropdown
+    id: os
+    attributes:
+      label: Computer
+      options:
+        - Windows
+        - Mac (Apple chip)
+        - Mac (Intel)
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How you run it
+      options:
+        - Desktop app (installer from Releases)
+        - From source (npm start)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown under Check for updates at the bottom of the sidebar, or the commit if you run from source.
+      placeholder: 0.1.0
+  - type: textarea
+    id: logs
+    attributes:
+      label: Errors, screenshots
+      description: Anything red in the terminal or the browser console (F12), and a screenshot if it helps. Check it holds nothing private first.

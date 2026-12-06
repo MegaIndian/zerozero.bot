@@ -1,0 +1,31 @@
+name: Idea for a feature
+description: Something you'd like it to do on your stream.
+labels: ["idea"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do on stream?
+      description: The situation, not the solution. What's annoying or missing today?
+      placeholder: When someone raids, I have to switch scenes and shout them out by hand while still talking.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like zerozero.bot to do?
+      placeholder: On a raid of 10+, switch to my Raid scene for 20 seconds and post a shoutout.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it now?
+      description: Another tool (Streamer.bot, SAMMI, Nightbot, StreamElements...), by hand, or not at all.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Helping
+      options:
+        - label: I'd like to build this myself
+        - label: I can test it on my stream

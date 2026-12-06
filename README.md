@@ -1,20 +1,47 @@
 # zerozero.bot
 
-An open-source streamer bot for Windows, macOS and Linux.
+[![License: GPL-3.0](https://img.shields.io/github/license/MegaIndian/zerozero.bot)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/MegaIndian/zerozero.bot)](https://github.com/MegaIndian/zerozero.bot/releases/latest)
+[![Good first issues](https://img.shields.io/github/issues/MegaIndian/zerozero.bot/good%20first%20issue)](https://github.com/MegaIndian/zerozero.bot/labels/good%20first%20issue)
 
-**Right now it does one thing well:** shows your Twitch chat and YouTube live chat together in one window. No logins, no API keys.
+**A free, open-source streamer bot for Windows, macOS and Linux.** Twitch chat and YouTube live chat in one window, plus the things you'd normally need three tools for: chat commands, timed messages, alerts and on-stream text, text to speech, OBS scene control, polls, predictions and moderation. Reading chat needs no sign-in and no API keys, and everything it saves stays on your computer.
+
+<!-- demo: docs/demo.gif goes here once recorded -->
+
+**What it does today**
+
+- Twitch and YouTube chat together, with live viewer counts and a viewer graph
+- Moderate both from one screen: delete, time out, ban, undo
+- Chat commands and timed messages, with an optional bot account
+- Alerts and on-stream text for OBS from one Browser Source
+- Text to speech from a chat command or a channel point reward
+- OBS scenes, sources, mute, hotkeys and Stream Deck links
+- Twitch Predictions, and polls and titles on both platforms at once
+- Ask AI about your streams with Claude or your own local model, which can also build commands and alerts for you
+- Profiles, like OBS, to switch between setups
+
+It's early (v0.1). [Try it](#download), tell us what breaks in [Issues](https://github.com/MegaIndian/zerozero.bot/issues), and see [CONTRIBUTING.md](CONTRIBUTING.md) if you'd like to help build it.
 
 ## Download
 
 Get the installer for your computer from the [Releases page](https://github.com/MegaIndian/zerozero.bot/releases):
 
-- **Windows:** `zerozero.bot-…-win-x64.exe`. Double-click it; it installs and opens. Windows may say "Windows protected your PC" because the app isn't code-signed yet: click **More info**, then **Run anyway**.
-- **Mac:** `…-mac-arm64.dmg` for Apple-chip Macs (M1 and newer), `…-mac-x64.dmg` for Intel Macs. Drag it to Applications. The first time, right-click the app and choose **Open** (it isn't notarized yet).
+- **Windows:** `zerozero.bot-…-win-x64.exe`. Double-click it; it installs and opens. Windows may say "Windows protected your PC": click **More info**, then **Run anyway** ([why](#why-windows-and-mac-warn-you)).
+- **Mac:** `…-mac-arm64.dmg` for Apple-chip Macs (M1 and newer), `…-mac-x64.dmg` for Intel Macs. Drag it to Applications. The first time, right-click the app and choose **Open** ([why](#why-windows-and-mac-warn-you)).
 - **Linux:** `…-linux-x86_64.AppImage`. Make it executable and run it.
 
 The app opens in its own window. Closing the window keeps the bot running in the tray (Windows) or menu bar (Mac), so your OBS docks and overlays keep working; **Quit** from that icon stops it. The tray menu also copies your OBS links and can start the bot when your computer starts.
 
 **Updates:** the app checks for a new stable release when it starts and every few hours. On Windows and Linux it downloads in the background, then the **Update to x.y.z** button at the bottom of the sidebar restarts into it (or it installs the next time you quit, so nothing restarts mid-stream; if you're live, the button asks twice). On a Mac the button downloads the new `.dmg` to drag into Applications. **Check for updates** in the same spot checks right away. The check only asks GitHub for the latest release; nothing about you or your channels is sent.
+
+### Why Windows and Mac warn you
+
+zerozero.bot isn't code-signed yet. Signing costs a yearly fee (a Windows certificate, and Apple's developer programme for the Mac) that a new free project doesn't pay yet. So the first time you open it:
+
+- **Windows** shows a blue box, "Windows protected your PC". This is Microsoft SmartScreen, and it shows for any app it hasn't seen many people download yet; it doesn't mean anything was found in the file. Click **More info**, then **Run anyway**. Windows Defender still scans the installer as usual.
+- **Mac** says the app "can't be opened because Apple cannot check it for malicious software". Right-click (or Control-click) the app in Applications and choose **Open**, then **Open** again. On macOS 15 and newer, if there's no Open button, go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**.
+
+On Windows you do this once; updates install without it. On a Mac you do it again after dragging in each new `.dmg`. If you'd rather not, every installer is built by GitHub from the code in this repo ([the build](.github/workflows/desktop.yml)), and you can always [run it from the source code](#run-it-from-the-source-code) instead. Signed installers will come once the project has enough users to make it worth it.
 
 ## Run it from the source code
 
@@ -242,7 +269,7 @@ Pushing a tag like `v0.1.0` builds the Windows, Mac and Linux installers on GitH
 
 ## Contributing
 
-After cloning, run `npm run setup` once. It turns on a privacy guard that checks every commit for tokens, keys, personal email addresses, home-folder paths and any word on your own private list (kept outside the repo). Use a GitHub noreply email for commits.
+Bug reports, ideas and code are all welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md): how to run it, how the code is laid out, and how to send a change. New here? Pick an issue labelled [good first issue](https://github.com/MegaIndian/zerozero.bot/labels/good%20first%20issue). Questions go in [Discussions](https://github.com/MegaIndian/zerozero.bot/discussions). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## How YouTube chat is read
 

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/MegaIndian/zerozero.bot/discussions
+    about: Ask how to do something, or share an idea before it becomes a feature request.
+  - name: Security problem
+    url: https://github.com/MegaIndian/zerozero.bot/security/advisories/new
+    about: Report it privately here, not in a public issue.
