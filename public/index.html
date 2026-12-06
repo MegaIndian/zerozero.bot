@@ -15,6 +15,7 @@
     </div>
     <div class="actions">
       <label class="toggle"><input type="checkbox" id="opt-time"> Times</label>
+      <button id="open-predictions" type="button">Predictions <span id="prediction-live" class="live-tag" hidden>LIVE</span></button>
       <button id="open-settings" type="button">Channels</button>
     </div>
   </header>
@@ -40,6 +41,55 @@
     </form>
   </dialog>
 
+  <dialog id="predictions" class="wide">
+    <div class="dlg-head">
+      <h2>Twitch Predictions</h2>
+      <button type="button" id="close-predictions" aria-label="Close">✕</button>
+    </div>
+
+    <section id="pr-signin" hidden>
+      <p>Predictions need your Twitch account (Affiliate or Partner). Sign in once; the app remembers it in your computer's password store.</p>
+      <button type="button" class="primary" id="pr-connect">Connect Twitch</button>
+      <div id="pr-code" hidden>
+        <p>Open <a id="pr-link" target="_blank" rel="noopener">twitch.tv/activate</a> and approve. Code:</p>
+        <p class="big-code" id="pr-user-code"></p>
+        <p class="hint">Waiting for you to approve… <button type="button" id="pr-cancel-login">Cancel</button></p>
+      </div>
+    </section>
+
+    <section id="pr-new" hidden>
+      <form id="pr-form">
+        <label>Question <span class="count" data-for="title"></span>
+          <input name="title" maxlength="45" placeholder="Will I beat the boss this try?" autocomplete="off" required>
+        </label>
+        <div id="pr-outcomes"></div>
+        <button type="button" id="pr-add-outcome">+ Add answer</button>
+        <label>Voting time
+          <select name="window">
+            <option value="30">30 seconds</option>
+            <option value="60">1 minute</option>
+            <option value="120" selected>2 minutes</option>
+            <option value="300">5 minutes</option>
+            <option value="600">10 minutes</option>
+            <option value="1800">30 minutes</option>
+          </select>
+        </label>
+        <div class="row"><button class="primary" id="pr-start">Start prediction</button></div>
+      </form>
+    </section>
+
+    <section id="pr-current" hidden>
+      <h3 id="pr-title"></h3>
+      <p class="hint" id="pr-state"></p>
+      <div id="pr-bars"></div>
+      <div class="row wrap" id="pr-actions"></div>
+    </section>
+
+    <p class="error" id="pr-error" hidden></p>
+    <p class="hint" id="pr-account"></p>
+  </dialog>
+
   <script src="/app.js"></script>
+  <script src="/predictions.js"></script>
 </body>
 </html>

@@ -20,6 +20,16 @@ Your browser opens the chat screen. Click **Channels**, type your Twitch channel
 - **Live viewer counts** for each platform (and a total when both are live) sit in the top bar, refreshed every 30 seconds.
 - Scroll up to read back; a **New messages** button takes you back down.
 
+### Twitch Predictions
+
+Click **Predictions**, then **Connect Twitch** once: the app shows a code, you approve it on twitch.tv/activate, and it stays signed in. Your channel must be Affiliate or Partner.
+
+- Write the question (45 characters max) and 2 to 10 answers, pick the voting time, and press **Start prediction**.
+- Watch the points come in live, then **Lock voting**, click the answer that won to pay out, or **Cancel & refund**. Payouts and refunds need a second click to confirm.
+- **Run it again** reuses the last question and answers.
+
+The sign-in is stored in your computer's password store (Keychain on Mac, Windows' own encryption on Windows), never in a file in this project, and the chat screen never sees it. The app is registered on Twitch as a public client, so there is no client secret anywhere.
+
 ### In OBS
 
 - **As a dock:** Docks → Custom Browser Docks → URL `http://127.0.0.1:4777`

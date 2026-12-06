@@ -35,7 +35,13 @@ export interface ViewersEvent {
   count: number | null;
 }
 
-export type BotEvent = ChatMessage | StatusEvent | ViewersEvent;
+/** Twitch sign-in and prediction updates (shapes in twitch-auth.ts and predictions.ts). */
+export interface OtherEvent {
+  type: 'auth' | 'prediction';
+  [key: string]: unknown;
+}
+
+export type BotEvent = ChatMessage | StatusEvent | ViewersEvent | OtherEvent;
 
 /** How often viewer counts are refreshed. */
 export const VIEWER_POLL_MS = 30_000;

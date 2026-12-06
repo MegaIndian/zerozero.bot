@@ -117,6 +117,33 @@ body.overlay.show-viewers #overlay-viewers:not([hidden]) { display: block; }
 #overlay-viewers .t { color: var(--twitch); margin-right: 12px; }
 #overlay-viewers .y { color: var(--youtube); margin-right: 12px; }
 
+/* Predictions */
+dialog.wide { width: min(560px, 94vw); }
+.dlg-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.dlg-head h2 { margin: 0; }
+.live-tag { background: var(--bad); color: #fff; border-radius: 4px; font-size: 10px; font-weight: 800; padding: 1px 5px; margin-left: 4px; }
+.big-code { font: 800 28px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .12em; margin: 4px 0 10px; }
+.outcome-row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.outcome-row input { margin: 0; flex: 1; }
+.outcome-row .swatch { width: 10px; height: 28px; border-radius: 3px; flex: none; }
+.count { float: right; font-size: 11px; }
+dialog select {
+  display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font: inherit;
+  background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+}
+#pr-add-outcome { margin-bottom: 12px; }
+#pr-title { margin: 4px 0; font-size: 18px; }
+.bar { margin: 10px 0; }
+.bar-top { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.bar-top b { overflow-wrap: anywhere; }
+.bar-track { height: 10px; background: #262933; border-radius: 5px; overflow: hidden; margin-top: 4px; }
+.bar-fill { height: 100%; border-radius: 5px; transition: width .4s; }
+.bar.won .bar-top b::after { content: "  ✓ winner"; color: var(--ok); }
+.row.wrap { flex-wrap: wrap; justify-content: flex-start; margin-top: 12px; }
+button.danger { background: #8f1d1d; border-color: #8f1d1d; }
+button.confirming { background: var(--warn); color: #000; border-color: var(--warn); }
+.error { color: var(--bad); font-size: 13px; }
+
 /* ?overlay=1 : for an OBS Browser Source — transparent, no top bar, newest at the bottom */
 body.overlay { background: transparent; }
 body.overlay #bar, body.overlay #resume, body.overlay .empty { display: none; }

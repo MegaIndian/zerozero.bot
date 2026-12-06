@@ -170,6 +170,7 @@ function connect() {
     if (ev.type === 'chat') addMessage(ev);
     else if (ev.type === 'status') setStatus(ev);
     else if (ev.type === 'viewers') setViewers(ev);
+    window.dispatchEvent(new CustomEvent('osb-event', { detail: ev }));
   };
   events.onerror = () => {
     for (const p of ['twitch', 'youtube']) {

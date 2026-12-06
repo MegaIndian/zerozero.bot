@@ -10,6 +10,15 @@ import { loadSettings, saveSettings, dataDir, type Settings } from './settings.t
 import { startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
+import { authState, cancelLogin, initAuth, signOut, startLogin } from './twitch-auth.ts';
+import {
+  currentPrediction,
+  endPrediction,
+  initPredictions,
+  LIMITS,
+  refreshNow as refreshPrediction,
+  startPrediction,
+} from './predictions.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -22,11 +31,15 @@ const lastStatus: Partial<Record<Platform, StatusEvent>> = {};
 const lastViewers: Partial<Record<Platform, ViewersEvent>> = {};
 let sources: ChatSource[] = [];
 let settings: Settings = await loadSettings();
+let lastPredictionEvent: BotEvent | null = null;
 
 function emit(event: BotEvent) {
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
-  else {
+  else if (event.type === 'prediction') lastPredictionEvent = event;
+  else if (event.type === 'auth') {
+    /* replayed from authState() */
+  } else {
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
   }
@@ -56,14 +69,38 @@ async function readBody(req: IncomingMessage): Promise<string> {
   return body;
 }
 
-/** Blocks other websites open in your browser from changing settings. */
+/** Blocks other websites open in your browser from changing anything. */
 function sameOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   return !origin || origin === `http://${HOST}:${PORT}` || origin === `http://localhost:${PORT}`;
 }
 
+/** Only answers requests addressed to this computer (stops DNS-rebinding tricks). */
+function localHost(req: IncomingMessage): boolean {
+  const host = req.headers.host ?? '';
+  return host === `${HOST}:${PORT}` || host === `localhost:${PORT}`;
+}
+
+/** Changes need a same-origin JSON request, which other websites cannot send. */
+function allowedChange(req: IncomingMessage): boolean {
+  return (
+    req.method === 'POST' &&
+    sameOrigin(req) &&
+    (req.headers['content-type'] ?? '').startsWith('application/json')
+  );
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${HOST}`);
+  if (!localHost(req)) {
+    res.writeHead(403).end();
+    return;
+  }
   try {
     if (url.pathname === '/events') {
       res.writeHead(200, {
@@ -73,6 +110,8 @@ const server = createServer(async (req, res) => {
       });
       for (const s of Object.values(lastStatus)) res.write(`data: ${JSON.stringify(s)}\n\n`);
       for (const v of Object.values(lastViewers)) res.write(`data: ${JSON.stringify(v)}\n\n`);
+      res.write(`data: ${JSON.stringify(authState())}\n\n`);
+      if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
       for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
@@ -83,6 +122,47 @@ const server = createServer(async (req, res) => {
       return;
     }
 
+    if (url.pathname.startsWith('/api/twitch/') || url.pathname.startsWith('/api/predictions')) {
+      if (req.method === 'GET' && url.pathname === '/api/twitch/auth') return sendJson(res, 200, authState());
+      if (req.method === 'GET' && url.pathname === '/api/predictions') {
+        return sendJson(res, 200, { prediction: currentPrediction(), limits: LIMITS });
+      }
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        switch (url.pathname) {
+          case '/api/twitch/login':
+            return sendJson(res, 200, await startLogin());
+          case '/api/twitch/cancel':
+            cancelLogin();
+            return sendJson(res, 200, authState());
+          case '/api/twitch/logout':
+            await signOut();
+            return sendJson(res, 200, authState());
+          case '/api/predictions/start':
+            return sendJson(res, 200, {
+              prediction: await startPrediction({
+                title: String(body.title ?? ''),
+                outcomes: Array.isArray(body.outcomes) ? body.outcomes.map(String) : [],
+                windowSeconds: Number(body.windowSeconds),
+              }),
+            });
+          case '/api/predictions/lock':
+          case '/api/predictions/resolve':
+          case '/api/predictions/cancel': {
+            const action = url.pathname.split('/').pop() as 'lock' | 'resolve' | 'cancel';
+            return sendJson(res, 200, { prediction: await endPrediction(action, body.winningOutcomeId) });
+          }
+          case '/api/predictions/refresh':
+            await refreshPrediction();
+            return sendJson(res, 200, { prediction: currentPrediction() });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
+    }
+
     if (url.pathname === '/api/settings') {
       if (req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -90,7 +170,7 @@ const server = createServer(async (req, res) => {
         return;
       }
       if (req.method === 'POST') {
-        if (!sameOrigin(req)) {
+        if (!allowedChange(req)) {
           res.writeHead(403).end();
           return;
         }
@@ -152,5 +232,7 @@ server.listen(PORT, HOST, () => {
   console.log(`OBS overlay version: ${link}/?overlay=1`);
   console.log(`Settings are saved in: ${dataDir().replace(homedir(), '~')} (outside the project, never committed)`);
   restartSources();
+  initPredictions(emit);
+  initAuth(emit).catch((err) => console.error('Twitch sign-in check failed:', (err as Error).message));
   openBrowser(link);
 });
