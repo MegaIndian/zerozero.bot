@@ -74,7 +74,9 @@ jobs:
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
             const sameRepo = pr.head.repo
               ? pr.head.repo.full_name === run.head_repository?.full_name
-              : pr.state === 'closed'; // the fork was deleted after the PR closed
+              // The fork was deleted right after the merge: only for this run of that merge.
+              : Boolean(pr.merged_at) && Date.parse(run.created_at) >= Date.parse(pr.merged_at)
+                && Date.parse(run.created_at) - Date.parse(pr.merged_at) < 10 * 60 * 1000;
             if (pr.head.sha !== run.head_sha || !sameRepo) {
               core.info(`PR #${number} has moved on from ${run.head_sha} (or does not match this run); a newer run handles it.`);
               return;

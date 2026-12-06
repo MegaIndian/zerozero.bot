@@ -85,7 +85,7 @@ async function apply({ github, owner, repo, pr, result }) {
 
   // One comment, updated in place.
   const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
-  const mine = comments.find(c => c.user?.type === 'Bot' && (c.body || '').includes(MARKER));
+  const mine = comments.find(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARKER));
   if (errors.length) {
     const text = [MARKER, '### PR checks: a few things to fix', '',
       ...errors.map(e => '- ' + e), '',

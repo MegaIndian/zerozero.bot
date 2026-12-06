@@ -14,7 +14,7 @@ async function closedBy({ github, owner, repo, number }) {
 
 async function commentOnce({ github, owner, repo, issue, tag, text }) {
   const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: issue, per_page: 100 });
-  if (comments.some(c => (c.body || '').includes(tag))) return;
+  if (comments.some(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(tag))) return;
   await github.rest.issues.createComment({ owner, repo, issue_number: issue, body: tag + '\n' + text });
 }
 

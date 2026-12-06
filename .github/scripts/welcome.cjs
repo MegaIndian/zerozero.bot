@@ -12,7 +12,7 @@ async function welcome({ github, owner, repo, item, isPR }) {
 
   const MARKER = '<!-- zzb-welcome -->';
   const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: item.number, per_page: 100 });
-  if (comments.some(c => (c.body || '').includes(MARKER))) return;
+  if (comments.some(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARKER))) return;
 
   const body = isPR
     ? [MARKER, `👋 Welcome @${author}, and thanks for your first pull request to zerozero.bot! 🎉`, '',
