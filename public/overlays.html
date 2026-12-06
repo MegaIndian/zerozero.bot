@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Stream Bot · Overlays</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/overlays.css">
+</head>
+<body class="studio">
+  <header class="studio-bar">
+    <div class="studio-bar-row">
+      <a class="button" href="/">← Chat</a>
+      <strong class="page-title">Overlays</strong>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" data-source="ladder" aria-selected="true">Challenge ladder</button>
+        <button type="button" role="tab" data-source="chat" aria-selected="false">Chat</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="studio-grid">
+    <!-- Preview and link -->
+    <section class="preview-col">
+      <div class="preview-head">
+        <span class="hint">Preview: this is exactly what OBS will show.</span>
+        <label class="toggle">Behind it
+          <select id="backdrop">
+            <option value="checker">Checkerboard (see-through)</option>
+            <option value="game">Game screen</option>
+            <option value="light">Bright scene</option>
+          </select>
+        </label>
+      </div>
+      <div class="stage" id="stage" data-backdrop="checker">
+        <div class="frame-box" id="frame-box"><iframe id="preview" title="Overlay preview" tabindex="-1"></iframe></div>
+      </div>
+
+      <div class="link-box">
+        <label for="link">Browser Source link</label>
+        <div class="copy-row">
+          <input id="link" readonly>
+          <button type="button" class="primary" id="copy">Copy link</button>
+        </div>
+        <p class="hint" id="obs-size"></p>
+        <p class="hint">In OBS: <b>+</b> under Sources → <b>Browser</b> → paste the link into <b>URL</b> → set the width and height above. Change anything here, copy again and paste over the old link.</p>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="settings-col">
+      <div class="panel">
+        <h3>Look</h3>
+        <div class="field">
+          <span>Background</span>
+          <div class="seg" id="bg-mode">
+            <label><input type="radio" name="bg" value="transparent"> Transparent</label>
+            <label><input type="radio" name="bg" value="black"> Black</label>
+            <label><input type="radio" name="bg" value="custom"> Colour</label>
+          </div>
+          <input type="color" id="bg-color" class="swatch-input" hidden>
+        </div>
+
+        <div class="only-ladder">
+          <label class="field inline">Card colour <input type="color" id="card"></label>
+          <label class="field">Card opacity <output id="cardAlpha-out"></output>
+            <input type="range" id="cardAlpha" min="0" max="100" step="1">
+          </label>
+          <label class="field inline">Highlight colour <input type="color" id="accent"></label>
+        </div>
+        <label class="field inline">Text colour <input type="color" id="text"></label>
+
+        <label class="field only-ladder">Size <output id="scale-out"></output>
+          <input type="range" id="scale" min="50" max="250" step="5">
+        </label>
+        <label class="field only-chat">Text size <output id="size-out"></output>
+          <input type="range" id="size" min="10" max="40" step="1">
+        </label>
+
+        <div class="field only-ladder">
+          <span>Rung icon</span>
+          <div class="seg">
+            <label><input type="radio" name="icon" value="pepper"> Pepper</label>
+            <label><input type="radio" name="icon" value="dot"> Dot</label>
+          </div>
+        </div>
+        <label class="check only-ladder"><input type="checkbox" id="counter"> Show the “Caught” count</label>
+        <label class="check only-chat"><input type="checkbox" id="shadow"> Text shadow (easier to read over games)</label>
+        <label class="check only-chat"><input type="checkbox" id="viewers"> Show live viewer counts</label>
+
+        <button type="button" id="reset-look">Back to default look</button>
+      </div>
+
+      <div class="panel only-ladder" id="ladder-live">
+        <h3>Run the ladder</h3>
+        <p class="status" id="ladder-status">Connecting…</p>
+        <button type="button" class="primary big" data-act="caught">Caught: one rung up</button>
+        <button type="button" class="big" data-act="escape">Clean escape: one rung down</button>
+        <div class="row"><button type="button" data-act="undo">Undo</button><button type="button" data-act="reset" id="reset-ladder">Reset</button></div>
+        <p class="hint">Also in OBS: right-click the source → Interact, then C caught, E escape, U undo, R reset.</p>
+        <div class="dock-link">
+          <span class="hint">These buttons as an OBS dock (Docks → Custom Browser Docks):</span>
+          <div class="copy-row"><input id="dock-link" readonly><button type="button" id="copy-dock">Copy</button></div>
+        </div>
+      </div>
+
+      <div class="panel only-ladder">
+        <h3>Ladder</h3>
+        <label class="field">Title on the card (empty hides it)
+          <input id="ladder-title" maxlength="40" autocomplete="off">
+        </label>
+        <div id="rungs"></div>
+        <div class="row left">
+          <button type="button" id="add-rung">+ Add rung</button>
+          <button type="button" id="default-rungs">Pepper ladder</button>
+          <button type="button" class="primary" id="save-rungs">Save ladder</button>
+        </div>
+        <p class="hint" id="rungs-msg"></p>
+      </div>
+    </section>
+  </div>
+
+  <script src="/overlays.js"></script>
+</body>
+</html>

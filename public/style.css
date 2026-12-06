@@ -340,3 +340,5 @@ dialog .g-pair select { width: auto; margin: 0; }
 #g-table th, #g-table td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--border); }
 #g-table th:first-child, #g-table td:first-child { text-align: left; }
 #g-table th { color: var(--muted-foreground); font-weight: 500; position: sticky; top: 0; background: var(--card); }
+body.overlay.no-shadow .msg { text-shadow: none; }
+a.nav-item { text-decoration: none; }

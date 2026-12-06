@@ -110,6 +110,12 @@ Click **Stream** in the sidebar.
 - Twitch needs extra permissions for this: if you connected Twitch before, the window shows **Reconnect Twitch**.
 - YouTube needs **Connect YouTube** (Google sign-in). Reading chat and viewer counts still needs no sign-in. See [docs/google-project.md](docs/google-project.md) for why the project's Google keys are not in this repo.
 
+### Overlays page (preview, colours, copy link)
+
+Click **Overlays** in the sidebar. Pick a Browser Source (**Challenge ladder** or **Chat**), change the background (transparent, black or any colour), colours and size, and watch the live preview change. Press **Copy link** and paste it into an OBS Browser Source, at the width and height shown under the link.
+
+**Challenge ladder:** an on-stream card for challenges like "every time I get caught, I eat a hotter pepper". Caught = one rung up, clean escape = one rung down, with Undo and Reset. Edit the rungs (name, detail, colour) on the same page; the default is a five-pepper ladder. Run it from the Overlays page, from an OBS dock (link on the page), or with keys C / E / U / R after right-clicking the source and choosing Interact. Progress is saved, so a restart picks up where you left off.
+
 ### In OBS
 
 - **As a dock:** Docks → Custom Browser Docks → URL `http://127.0.0.1:4777`

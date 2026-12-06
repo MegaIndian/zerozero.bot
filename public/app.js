@@ -4,6 +4,15 @@ const overlay = params.has('overlay');
 if (overlay) document.body.classList.add('overlay');
 // ?overlay=1&viewers=1 also shows the viewer counts above the chat on stream.
 if (params.has('viewers')) document.body.classList.add('show-viewers');
+// Look settings from the Overlays page: bg=transparent|RRGGBB, text=RRGGBB, size=10-48 (px), shadow=0.
+if (overlay) {
+  const hex = (v) => (/^[0-9a-f]{6}$/i.test(v || '') ? `#${v}` : null);
+  if (hex(params.get('bg'))) document.body.style.background = hex(params.get('bg'));
+  if (hex(params.get('text'))) document.body.style.color = hex(params.get('text'));
+  const size = Number(params.get('size'));
+  if (size >= 10 && size <= 48) document.documentElement.style.setProperty('--font-size', `${size}px`);
+  if (params.get('shadow') === '0') document.body.classList.add('no-shadow');
+}
 
 const chat = document.getElementById('chat');
 const resume = document.getElementById('resume');
@@ -220,6 +229,17 @@ form.addEventListener('submit', async (e) => {
 });
 
 showEmpty();
+// &demo=1: sample lines for the Overlays page preview (never in the link you copy).
+if (params.has('demo')) {
+  const now = Date.now();
+  const text = (t) => [{ type: 'text', text: t }];
+  [
+    { platform: 'twitch', user: 'NightOwl', color: '#9ad0ff', badges: ['Sub'], parts: text('that cop came out of nowhere') },
+    { platform: 'youtube', user: 'Priya', badges: [], parts: text('habanero next 🌶️') },
+    { platform: 'twitch', user: 'modbot', color: '#3ccf7a', badges: ['Mod'], parts: text('!ladder to see the rules') },
+    { platform: 'youtube', user: 'Marcus', badges: ['Member'], kind: 'highlight', amount: '$5.00', parts: text('get milk ready') },
+  ].forEach((m, i) => addMessage({ type: 'chat', id: `demo${i}`, kind: 'message', time: now, ...m }));
+}
 connect();
 if (!overlay) {
   fetch('/api/settings').then((r) => r.json()).then((s) => {

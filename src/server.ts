@@ -38,6 +38,7 @@ import { handleControls } from './controls-routes.ts';
 import { initYouTubeAuth, youtubeAuthState } from './google-auth.ts';
 import { currentPolls, initStreamControls } from './stream-controls.ts';
 import { deleteTimer, initTimers, noteChat, listTimers, postNow, TIMER_LIMITS, timerState, upsertTimer } from './timers.ts';
+import { handleLadder, loadLadder } from './ladder.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -51,6 +52,7 @@ const lastViewers: Partial<Record<Platform, ViewersEvent>> = {};
 let sources: ChatSource[] = [];
 await moveOldDataDir();
 let settings: Settings = await loadSettings();
+await loadLadder();
 let lastPredictionEvent: BotEvent | null = null;
 
 function emit(event: BotEvent) {
@@ -155,6 +157,10 @@ const server = createServer(async (req, res) => {
         clients.delete(res);
       });
       return;
+    }
+
+    if (url.pathname === '/api/ladder' || url.pathname.startsWith('/api/ladder/')) {
+      return await handleLadder(req, res, url.pathname, allowedChange(req), () => readBody(req));
     }
 
     if (url.pathname.startsWith('/api/twitch/') || url.pathname.startsWith('/api/predictions')) {
@@ -339,6 +345,7 @@ server.listen(PORT, HOST, () => {
   const link = `http://${HOST}:${PORT}`;
   console.log(`zerozero.bot is running: ${link}`);
   console.log(`OBS overlay version: ${link}/?overlay=1`);
+  console.log(`Overlay studio (previews, colours, copy links): ${link}/overlays.html`);
   console.log(`Settings are saved in: ${dataDir().replace(homedir(), '~')} (outside the project, never committed)`);
   restartSources();
   initPredictions(emit);

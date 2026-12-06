@@ -1,0 +1,98 @@
+/* Overlays page: preview, look settings and copy link for each OBS Browser Source. */
+body.studio { overflow: auto; display: block; }
+.studio-bar { display: flex; align-items: center; padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--border); }
+.studio-bar-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.page-title { font-size: 15px; margin: 0 4px; }
+.tabs { display: inline-flex; gap: 2px; background: var(--hover); border-radius: 8px; padding: 2px; }
+.tabs button { background: transparent; border-color: transparent; }
+.tabs button[aria-selected="true"] { background: var(--primary); border-color: var(--primary); }
+
+.studio-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; padding: 16px; align-items: start; }
+@media (max-width: 860px) { .studio-grid { grid-template-columns: 1fr; } }
+
+.preview-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.preview-head .hint { margin: 0; }
+.preview-head select, .panel select {
+  margin-left: 6px; padding: 4px 8px; font: inherit; font-size: 13px;
+  background: var(--background); color: var(--foreground); border: 1px solid var(--border); border-radius: 6px;
+}
+
+.stage {
+  position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+  min-height: 260px; display: flex; align-items: flex-start; justify-content: flex-start; padding: 24px;
+}
+.stage[data-backdrop="checker"] {
+  background-color: #2a2a2a;
+  background-image: linear-gradient(45deg, #3a3a3a 25%, transparent 25%), linear-gradient(-45deg, #3a3a3a 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #3a3a3a 75%), linear-gradient(-45deg, transparent 75%, #3a3a3a 75%);
+  background-size: 20px 20px; background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+.stage[data-backdrop="game"] {
+  background: radial-gradient(ellipse at 70% 80%, #3d5a2a 0, transparent 55%),
+    radial-gradient(ellipse at 20% 30%, #5b6f8c 0, transparent 50%), linear-gradient(180deg, #2b3a52, #1b2416 70%, #14180f);
+}
+.stage[data-backdrop="light"] { background: linear-gradient(180deg, #cfe3f7, #f4efe2 60%, #e3d6b8); }
+.frame-box { position: relative; outline: 1px dashed rgba(255, 255, 255, .35); flex: none; }
+.stage[data-backdrop="light"] .frame-box { outline-color: rgba(0, 0, 0, .35); }
+.frame-box iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: top left; pointer-events: none; background: transparent; }
+
+.link-box { margin-top: 14px; }
+.link-box label { font-size: 13px; font-weight: 600; display: block; margin-bottom: 4px; }
+.copy-row { display: flex; gap: 6px; }
+.copy-row input {
+  flex: 1; min-width: 0; padding: 8px 10px; font: 13px ui-monospace, Menlo, Consolas, monospace;
+  background: var(--background); color: var(--foreground); border: 1px solid var(--border); border-radius: 6px;
+}
+.copy-row button.done { background: var(--success); border-color: var(--success); color: #000; }
+.link-box .hint { margin: 8px 0 0; }
+
+.panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+.panel h3 { margin: 0 0 10px; font-size: 14px; }
+.field { display: block; font-size: 13px; color: var(--muted-foreground); margin-bottom: 12px; }
+.field.inline { display: flex; justify-content: space-between; align-items: center; }
+.field output { float: right; color: var(--foreground); font-variant-numeric: tabular-nums; }
+.field input[type="range"] { width: 100%; margin-top: 4px; }
+.field input:not([type]), .field input[type="text"] {
+  display: block; width: 100%; margin-top: 4px; padding: 7px 9px; font: inherit;
+  background: var(--background); color: var(--foreground); border: 1px solid var(--border); border-radius: 6px;
+}
+input[type="color"] { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); cursor: pointer; }
+.swatch-input { margin-top: 6px; }
+.seg { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.seg label { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; color: var(--foreground); cursor: pointer; }
+.seg label:has(input:checked) { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 20%, transparent); }
+.seg input { margin: 0; }
+.check { display: flex; gap: 6px; align-items: center; font-size: 13px; margin-bottom: 10px; }
+
+body[data-source="chat"] .only-ladder, body[data-source="ladder"] .only-chat { display: none !important; }
+
+.panel button.big { display: block; width: 100%; margin-bottom: 6px; padding: 9px 12px; font-weight: 600; }
+.panel .row { margin-bottom: 8px; }
+.panel .row button { flex: 1; }
+.panel .row.left { justify-content: flex-start; flex-wrap: wrap; }
+.panel .row.left button { flex: none; }
+.status { font-size: 13px; margin: 0 0 10px; }
+.status b { color: var(--foreground); }
+.dock-link { margin-top: 8px; }
+.dock-link .hint { display: block; margin-bottom: 4px; }
+
+.rung-row { display: grid; grid-template-columns: 22px 44px 1fr 1fr 28px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.rung-row .n { font-size: 12px; color: var(--muted-foreground); text-align: right; }
+.rung-row input:not([type="color"]) {
+  min-width: 0; padding: 6px 8px; font: inherit; font-size: 13px;
+  background: var(--background); color: var(--foreground); border: 1px solid var(--border); border-radius: 6px;
+}
+.rung-row button { padding: 4px 0; }
+
+/* ?dock=ladder: only the ladder buttons, for an OBS custom dock */
+body.dock .studio-bar, body.dock .preview-col, body.dock .settings-col > .panel:not(#ladder-live), body.dock .dock-link { display: none !important; }
+body.dock .studio-grid { grid-template-columns: 1fr; padding: 8px; }
+body.dock #ladder-live { margin: 0; }
+
+/* Back link in the page header (the main app uses sidebar buttons instead). */
+.studio a.button {
+  background: var(--card); color: var(--foreground); border: 1px solid var(--border); border-radius: 8px;
+  padding: 5px 12px; font-size: 13px; text-decoration: none; display: inline-block;
+}
+.studio a.button:hover { background: var(--hover); }
+.tabs button[aria-selected="true"] { color: var(--primary-foreground); }
