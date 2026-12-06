@@ -12,6 +12,7 @@
     "start": "node src/server.ts",
     "setup": "node scripts/setup.ts",
     "check-privacy": "node scripts/hooks/pre-commit.ts --all",
+    "test": "node --import ./test/setup.ts --test \"test/*.test.ts\"",
     "mcp": "node src/mcp-stdio.ts"
   },
   "dependencies": {

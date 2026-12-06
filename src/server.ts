@@ -85,6 +85,19 @@ import { initObs, obsProfileChanged, obsState } from './obs.ts';
 import { applyHotkeys, hotkeyStatus, initHotkeys, listHotkeys, reloadHotkeys } from './hotkeys.ts';
 import { initMicBox, reloadMicBox, updateMicBox } from './obs-stage.ts';
 import { handleObsRoutes } from './obs-routes.ts';
+import {
+  addTranscript,
+  autoState,
+  clearSuggestions,
+  featureSwitchedOff as autoSwitchedOff,
+  initAutoPredictions,
+  onChatForAuto,
+  reloadAutoPredictions,
+  removeSuggestion,
+  saveAutoSettings,
+  settleByHand,
+  tick as autoCheckNow,
+} from './auto-predictions.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
@@ -114,6 +127,7 @@ function emit(event: BotEvent) {
     if (aiSettings().saveChat) logChat(event);
     if (featureOn('ai')) onChat(event);
     onChatForStage(event);
+    if (autoOn()) onChatForAuto(event);
   }
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
@@ -129,7 +143,9 @@ function emit(event: BotEvent) {
     event.type === 'tts' ||
     event.type === 'tts-log' ||
     event.type === 'obs' ||
-    event.type === 'obs-hotkeys'
+    event.type === 'obs-hotkeys' ||
+    event.type === 'autopredict' ||
+    event.type === 'autopredict-line'
   ) {
     /* replayed from authState() / feedState() / ttsState() / obsState(); activity and the TTS log are loaded by their windows */
   } else {
@@ -164,6 +180,9 @@ onAuthChange(() => {
 
 // Ask AI, the stats API and MCP (ai-routes.ts) read live counts and the channel from here.
 await initAi(emit);
+// AI auto-Predictions (auto-predictions.ts) needs Predictions on too.
+const autoOn = () => featureOn('autoPredictions') && featureOn('predictions');
+await initAutoPredictions(emit, autoOn);
 setLiveSource(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
 // On-stream text and alerts (onstream.ts), shown at /stage.html.
 await initOnStream(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
@@ -237,7 +256,7 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadAutoPredictions()]);
     obsProfileChanged();
     resetChangeLog();
     history.length = 0;
@@ -279,6 +298,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         if (!isFeatureId(f) || typeof body.on !== 'boolean') throw new Error('Unknown feature.');
         await setFeature(f, body.on);
         if (f === 'tts' && !body.on) ttsStopAll();
+        if ((f === 'autoPredictions' || f === 'predictions') && !body.on) autoSwitchedOff();
         if (f === 'obs') {
           obsProfileChanged();
           applyHotkeys();
@@ -301,6 +321,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
 const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/controls', 'controls'],
   ['/api/predictions', 'predictions'],
+  ['/api/autopredict', 'autoPredictions'],
   ['/api/commands', 'commands'],
   ['/api/timers', 'commands'],
   ['/api/viewers/history', 'viewerGraph'],
@@ -340,6 +361,9 @@ const server = createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify(ttsState())}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'obs', ...obsState() })}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'obs-hotkeys', hotkeys: listHotkeys(), status: hotkeyStatus() })}\n\n`);
+      if (autoOn()) res.write(`data: ${JSON.stringify(autoState())}
+
+`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
       for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
@@ -419,6 +443,37 @@ const server = createServer(async (req, res) => {
           case '/api/predictions/refresh':
             await refreshPrediction();
             return sendJson(res, 200, { prediction: currentPrediction() });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
+    }
+
+    // AI auto-Predictions: the window's settings and buttons, and the transcript from the page that listens.
+    if (url.pathname.startsWith('/api/autopredict')) {
+      if (!featureOn('predictions')) return sendJson(res, 404, { error: 'Turn on Twitch Predictions in this profile first.' });
+      if (req.method === 'GET' && url.pathname === '/api/autopredict') return sendJson(res, 200, autoState());
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        switch (url.pathname) {
+          case '/api/autopredict/settings':
+            return sendJson(res, 200, await saveAutoSettings(body));
+          case '/api/autopredict/transcript':
+            return sendJson(res, 200, addTranscript(String(body.clientId ?? '').slice(0, 64), String(body.text ?? '')));
+          case '/api/autopredict/settle':
+            await settleByHand(body.outcomeId ? String(body.outcomeId) : null);
+            return sendJson(res, 200, autoState());
+          case '/api/autopredict/check':
+            await autoCheckNow(true);
+            return sendJson(res, 200, autoState());
+          case '/api/autopredict/suggestions/remove':
+            removeSuggestion(String(body.id ?? ''));
+            return sendJson(res, 200, autoState());
+          case '/api/autopredict/suggestions/clear':
+            clearSuggestions();
+            return sendJson(res, 200, autoState());
         }
       } catch (err) {
         return sendJson(res, 400, { error: (err as Error).message });

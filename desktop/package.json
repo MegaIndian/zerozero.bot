@@ -34,6 +34,9 @@
     ],
     "mac": {
       "category": "public.app-category.entertainment",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "zerozero.bot listens to your microphone only when you turn on AI auto-Predictions. Speech is turned into text on this computer."
+      },
       "target": [
         {
           "target": "dmg",

@@ -62,7 +62,7 @@ Before writing a new feature, [open an idea](https://github.com/MegaIndian/zeroz
 - **AI assistance:** pick one option in the PR template. It tells the maintainer how closely to review; it isn't a judgement on using AI. You're still responsible for understanding what you send.
 - **New feature:** add it to `FEATURES` in `src/profiles.ts` with `stage: 'new'`, so it's on in the Test profile only until it has been tried on a real stream.
 - **README:** a short section, in plain words, for anything a streamer will use.
-- **Tests:** if you change something that has tests, keep them passing; once `npm test` exists, new logic needs a test.
+- **Tests:** run `npm test` and keep it passing; new logic needs a test in `test/` (Node's built-in test runner, no packages).
 - **Code integrity and license:** you certify there's no malicious code, and agree your change is released under [GPL-3.0-or-later](LICENSE).
 
 ### 3. Workflow
