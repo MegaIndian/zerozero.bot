@@ -37,17 +37,29 @@ jobs:
               'Profiles': 'area: profiles',
               'Desktop app (install, tray, updates)': 'area: desktop app',
             };
-            const MANAGED = [...Object.values(AREAS), 'has PR volunteer', 'old version'];
-
+            // Only labels for questions this issue actually answers are managed, so labels on
+            // issues not made with a form (or added by hand for other questions) are left alone.
+            const managed = new Set();
             const want = new Set();
             const part = section('Which part\\?');
-            for (const [answer, label] of Object.entries(AREAS)) if (part.includes(answer)) want.add(label);
-            if (/Yes, I'd like to send a PR!/.test(section('Would you like to (send a PR for this|build it)\\?'))) want.add('has PR volunteer');
-            if (/No, I'm on an older version/.test(section('Are you on the latest release\\?'))) want.add('old version');
+            if (part) {
+              Object.values(AREAS).forEach(l => managed.add(l));
+              for (const [answer, label] of Object.entries(AREAS)) if (part.includes(answer)) want.add(label);
+            }
+            const pr = section('Would you like to (send a PR for this|build it)\\?');
+            if (pr) {
+              managed.add('has PR volunteer');
+              if (/Yes, I'd like to send a PR!/.test(pr)) want.add('has PR volunteer');
+            }
+            const latest = section('Are you on the latest release\\?');
+            if (latest) {
+              managed.add('old version');
+              if (/No, I'm on an older version/.test(latest)) want.add('old version');
+            }
 
             const have = issue.labels.map(l => l.name);
             const add = [...want].filter(l => !have.includes(l));
-            const remove = have.filter(l => MANAGED.includes(l) && !want.has(l));
+            const remove = have.filter(l => managed.has(l) && !want.has(l));
             if (add.length) await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: add });
             for (const name of remove) await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name }).catch(() => {});
             core.info(`added: ${add.join(', ') || 'none'}; removed: ${remove.join(', ') || 'none'}`);
