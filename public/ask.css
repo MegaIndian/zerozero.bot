@@ -35,6 +35,9 @@
 #ask-ai .status.good { color: var(--success, var(--ok, #3ccf7a)); }
 #ask-ai .key-row { display: flex; gap: 8px; align-items: flex-end; }
 #ask-ai .key-row label { flex: 1; margin-bottom: 0; }
+#ask-ai .choice { display: grid; gap: 6px; margin-bottom: 10px; }
+#ask-ai .wide-cell { grid-column: span 2; }
+@media (max-width: 520px) { #ask-ai .wide-cell { grid-column: auto; } }
 
 #ask-ai .built { margin: -6px 0 14px; }
 #ask-ai .change {

@@ -3,15 +3,19 @@
 // Two ways in:
 //   - the Ask AI window in the app (you, the streamer)
 //   - the !ask chat command (your viewers), off until you turn it on
-// You bring your own Anthropic API key. It's kept in your computer's password store
-// (or read from ANTHROPIC_API_KEY), never in a file in this project, and the chat
-// screen never sees it. Only the question and the tool answers go to Anthropic.
+// The model is your choice:
+//   - Claude, with your own Anthropic API key. It's kept in your computer's password store
+//     (or read from ANTHROPIC_API_KEY), never in a file in this project, and the chat
+//     screen never sees it. Only the question and the tool answers go to Anthropic.
+//   - A local model (Ollama, LM Studio or any OpenAI-style server), see local-llm.ts.
+//     No key, and nothing leaves your computer or network.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dataDir } from './settings.ts';
 import { deleteSecret, loadSecret, saveSecret } from './secrets.ts';
 import { AI_TOOLS, runTool, type AiTool } from './ai-tools.ts';
 import { buildTools } from './ai-build.ts';
+import { askLocal, cleanLocalUrl, DEFAULT_LOCAL_URL } from './local-llm.ts';
 import { fmt, timeZone } from './stats.ts';
 import { sendState, sendTwitchChat } from './commands.ts';
 import type { ChatMessage, Emit } from './types.ts';
@@ -36,7 +40,13 @@ export interface AiSettings {
   chatBuilders: 'streamer' | 'mods' | 'nobody';
   /** Let MCP apps (Claude Desktop, Claude Code) build too. */
   mcpCanBuild: boolean;
+  /** Which AI answers: Claude (API key) or a model on your own computer/network. */
+  provider: 'anthropic' | 'local';
   model: string;
+  /** OpenAI-style server address, e.g. Ollama's http://127.0.0.1:11434/v1. */
+  localUrl: string;
+  /** Model name on that server, e.g. "qwen3:8b". */
+  localModel: string;
 }
 
 export const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -51,7 +61,10 @@ const DEFAULTS: AiSettings = {
   saveChat: true,
   chatBuilders: 'mods',
   mcpCanBuild: true,
+  provider: 'anthropic',
   model: DEFAULT_MODEL,
+  localUrl: DEFAULT_LOCAL_URL,
+  localModel: '',
 };
 
 const settingsFile = () => join(dataDir(), 'ai-settings.json');
@@ -73,7 +86,11 @@ function clean(raw: any): AiSettings {
     saveChat: raw?.saveChat !== false,
     chatBuilders: ['streamer', 'mods', 'nobody'].includes(raw?.chatBuilders) ? raw.chatBuilders : DEFAULTS.chatBuilders,
     mcpCanBuild: raw?.mcpCanBuild !== false,
+    provider: raw?.provider === 'local' ? 'local' : 'anthropic',
     model: /^[\w.-]{3,80}$/.test(String(raw?.model ?? '')) ? String(raw.model) : DEFAULT_MODEL,
+    localUrl: cleanLocalUrl(raw?.localUrl) ?? DEFAULT_LOCAL_URL,
+    // Local names look like "qwen3:8b", "llama3.1:8b-instruct-q4_K_M" or "lmstudio-community/Qwen3-8B-GGUF".
+    localModel: /^[\w.:/@+-]{1,160}$/.test(String(raw?.localModel ?? '').trim()) ? String(raw.localModel).trim() : '',
   };
 }
 
@@ -89,6 +106,8 @@ export async function loadAiSettings(): Promise<AiSettings> {
 export const aiSettings = () => settings;
 
 export async function saveAiSettings(raw: unknown): Promise<AiSettings> {
+  const url = (raw as any)?.localUrl;
+  if (url !== undefined && !cleanLocalUrl(url)) throw new Error('The local server address should look like http://127.0.0.1:11434/v1');
   settings = clean({ ...settings, ...(raw as object) });
   await mkdir(dataDir(), { recursive: true });
   await writeFile(settingsFile(), JSON.stringify(settings, null, 2), 'utf8');
@@ -108,8 +127,12 @@ export async function initAi(emitter: Emit): Promise<void> {
 
 const apiKey = () => process.env.ANTHROPIC_API_KEY || savedKey;
 
+/** Can Ask AI answer right now? A key for Claude, or a model name for a local server. */
+const aiReady = () => (settings.provider === 'local' ? Boolean(settings.localModel) : Boolean(apiKey()));
+
 export function aiStatus() {
   return {
+    ready: aiReady(),
     hasKey: Boolean(apiKey()),
     keySource: process.env.ANTHROPIC_API_KEY ? 'environment' : savedKey ? 'password store' : null,
     settings,
@@ -194,12 +217,35 @@ export interface AskResult {
 export async function ask(question: string, ctx: AskContext = {}): Promise<AskResult> {
   const q = question.trim().slice(0, 500);
   if (!q) throw new Error('Type a question.');
-  const anthropic = await getClient();
-  const { betaTool } = await import('@anthropic-ai/sdk/helpers/beta/json-schema');
   const fromChat = Boolean(ctx.asker);
   const canBuild = fromChat ? Boolean(ctx.canBuild) : true;
   const changes: AskResult['changes'] = [];
   const available: AiTool[] = canBuild ? [...AI_TOOLS, ...buildTools(() => ctx.by ?? 'you (Ask AI)')] : AI_TOOLS;
+  const who = fromChat
+    ? `From chat: viewer "${ctx.asker}" on ${ctx.platform === 'youtube' ? 'YouTube' : 'Twitch'}. "I", "me" and "my" in the question mean this viewer only when they ask about their own chat activity; "your" or "the stream" means the streamer's.`
+    : 'From the streamer, in the app.';
+  const userText = `Current time: ${fmt(Date.now())} (${timeZone()}).\n${who}\n<question>${q.replace(/<\/?question>/gi, '')}</question>`;
+  const noteChange = (text: string) => {
+    const out = JSON.parse(text);
+    if (out?.changeId) changes.push({ id: out.changeId, summary: out.done });
+  };
+
+  if (settings.provider === 'local') {
+    const { text, stop } = await askLocal({
+      url: settings.localUrl,
+      model: settings.localModel,
+      system: SYSTEM,
+      user: userText,
+      tools: available,
+      onToolResult: (_name, text) => noteChange(text),
+    });
+    const answer = text.replace(/\s+/g, ' ').trim();
+    if (answer) return { answer: fromChat ? answer.slice(0, 450) : answer, changes };
+    return { answer: stop === 'max_iterations' ? 'That took too many steps. Try a narrower question.' : 'No answer came back.', changes };
+  }
+
+  const anthropic = await getClient();
+  const { betaTool } = await import('@anthropic-ai/sdk/helpers/beta/json-schema');
   const tools = available.map((t) =>
     betaTool({
       name: t.name,
@@ -208,17 +254,11 @@ export async function ask(question: string, ctx: AskContext = {}): Promise<AskRe
       inputSchema: t.inputSchema as Parameters<typeof betaTool>[0]['inputSchema'],
       run: async (args: Record<string, unknown>) => {
         const r = await runTool(t.name, args, available);
-        if (r.ok) {
-          const out = JSON.parse(r.text);
-          if (out?.changeId) changes.push({ id: out.changeId, summary: out.done });
-        }
+        if (r.ok) noteChange(r.text);
         return r.ok ? r.text : `Error: ${r.text}`;
       },
     }),
   );
-  const who = fromChat
-    ? `From chat: viewer "${ctx.asker}" on ${ctx.platform === 'youtube' ? 'YouTube' : 'Twitch'}. "I", "me" and "my" in the question mean this viewer only when they ask about their own chat activity; "your" or "the stream" means the streamer's.`
-    : 'From the streamer, in the app.';
   const model = settings.model || DEFAULT_MODEL;
   const runner = anthropic.beta.messages.toolRunner({
     model,
@@ -230,10 +270,7 @@ export async function ask(question: string, ctx: AskContext = {}): Promise<AskRe
     system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
     tools,
     messages: [
-      {
-        role: 'user',
-        content: `Current time: ${fmt(Date.now())} (${timeZone()}).\n${who}\n<question>${q.replace(/<\/?question>/gi, '')}</question>`,
-      },
+      { role: 'user', content: userText },
     ],
   });
   let final: any;
@@ -305,7 +342,7 @@ export function onChat(msg: ChatMessage): void {
   const cmd = settings.command;
   if (text.toLowerCase() !== cmd && !text.toLowerCase().startsWith(cmd + ' ')) return;
   const question = text.slice(cmd.length).trim();
-  if (!question || !allowed(msg) || !apiKey()) return;
+  if (!question || !allowed(msg) || !aiReady()) return;
 
   const now = Date.now();
   const who = `${msg.platform}:${msg.user.toLowerCase()}`;

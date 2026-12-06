@@ -6,7 +6,7 @@ An open-source streamer bot for Windows, macOS and Linux.
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) 22.18 or newer. Chat, viewer counts and predictions need nothing else. Ask AI needs `npm install` once.
+You need [Node.js](https://nodejs.org) 22.18 or newer. Chat, viewer counts and predictions need nothing else. Ask AI with Claude needs `npm install` once; with a local model it needs nothing extra.
 
 ```sh
 npm start
@@ -89,11 +89,14 @@ While it runs, the app saves your viewer counts (every 30 seconds while you're l
 
 Three ways to ask, all reading the same files:
 
-1. **Ask AI window.** Run `npm install` once, click **Ask AI**, paste your [Anthropic API key](https://console.anthropic.com/settings/keys) and ask. The key goes in your computer's password store (or set `ANTHROPIC_API_KEY`), never in a file here.
+1. **Ask AI window.** Click **Ask AI**, open *AI model* and pick one:
+   - **Claude:** run `npm install` once and paste your [Anthropic API key](https://console.anthropic.com/settings/keys). The key goes in your computer's password store (or set `ANTHROPIC_API_KEY`), never in a file here.
+   - **Your own local model:** free, no key, and nothing leaves your computer. Start [Ollama](https://ollama.com) (`ollama pull qwen3:8b`), [LM Studio](https://lmstudio.ai) (Developer → Start Server), a llama.cpp server, Jan, or anything with an OpenAI-style API; choose it from the list (or type its address, even one on another computer on your network), click **Find models**, pick one and **Use this model**. Ask AI and `!ask` then use it, with the same tools as Claude. Pick a model that supports tool calling (Qwen 3, Llama 3.1+, Mistral Small); small models get more answers wrong.
 2. **`!ask` in chat.** Turn it on under Ask AI → *!ask in chat*. Viewers type `!ask what's the peak today?` and the answer appears in the chat window and the overlay. On Twitch it's also posted in chat, by the same account that answers chat commands. You choose who can ask (everyone, subs and up, or mods), a wait per viewer, and a limit per hour so the API bill stays predictable. Viewers can only ask about the stream; they can't change anything.
 3. **Any AI app, over MCP.** Claude Desktop, Claude Code or any MCP client gets the same tools, including building (below), with no API key needed in this app:
    - While the app runs: `claude mcp add --transport http zerozero-bot http://127.0.0.1:4777/mcp`
    - Even when it's closed (reads the files directly): `node src/mcp-stdio.ts` as the server command. Ask AI → *Connect AI apps* shows the exact Claude Desktop config for your computer.
+   - Apps that chat with a local model can connect the same way: in LM Studio, Program → Install → Edit `mcp.json` and add `{"mcpServers": {"zerozero-bot": {"url": "http://127.0.0.1:4777/mcp"}}}`; Jan, Msty, Open WebUI and other MCP apps take the same address or the `node src/mcp-stdio.ts` command. *Connect AI apps* shows the block to paste.
 
 #### It can build things too
 
@@ -163,7 +166,7 @@ Twitch follows aren't available yet (they need a different Twitch connection).
 
 ## Privacy
 
-- Your channel names, viewer history and chat history are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`), never in this project folder, and never uploaded. When you use Ask AI, only your question and the numbers or messages it looks up are sent to Anthropic.
+- Your channel names, viewer history and chat history are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`), never in this project folder, and never uploaded. When you use Ask AI with Claude, only your question and the numbers or messages it looks up are sent to Anthropic. With a local model they go only to the server address you chose.
 - The app only listens on `127.0.0.1`, so nothing outside your computer can reach it.
 - No tracking or analytics of any kind.
 
