@@ -1,0 +1,23 @@
+# Groups GitHub's "Generate release notes" by PR label. The labels come from PR titles
+# (feat: -> enhancement, fix: -> bug, ...), set by workflows/pr-checks.yml.
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+      - duplicate
+      - invalid
+  categories:
+    - title: "⚠️ Breaking changes"
+      labels: [breaking]
+    - title: "🔒 Security"
+      labels: [security]
+    - title: "✨ New"
+      labels: [enhancement]
+    - title: "🐛 Fixes"
+      labels: [bug]
+    - title: "⚡ Faster"
+      labels: [performance]
+    - title: "📖 Docs"
+      labels: [documentation]
+    - title: "Other changes"
+      labels: ["*"]

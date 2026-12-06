@@ -2,11 +2,14 @@
 
 Thanks for helping. Bug reports, ideas, docs fixes and code are all useful, and you don't need to be a streamer or an expert to help.
 
+By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md). Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
+
 ## Ways to help
 
 - **Try it on a real stream** and [report what breaks](https://github.com/MegaIndian/zerozero.bot/issues/new/choose). Reports from Linux, Intel Macs and YouTube-only streamers are especially welcome.
 - **Ask or suggest** in [Discussions](https://github.com/MegaIndian/zerozero.bot/discussions) before starting anything big, so nobody builds the same thing twice.
 - **Fix something.** Issues labelled [good first issue](https://github.com/MegaIndian/zerozero.bot/labels/good%20first%20issue) are small and say which files to look at. Comment on one to claim it.
+- **Vote.** Add a 👍 to the issues you want most; that's how we pick what to build next.
 
 ## Run it
 
@@ -43,14 +46,42 @@ The desktop app (Electron) is in `desktop/`: `cd desktop && npm install && npm s
 
 Settings and history are saved in the computer's app-data folder, never in the project folder.
 
-## Making a change
+## The rules
+
+These keep the project easy to review. The PR checks enforce most of them.
+
+### 1. New features start with an issue
+
+Before writing a new feature, [open an idea](https://github.com/MegaIndian/zerozero.bot/issues/new?template=feature_request.yml) and wait until a maintainer marks it `approved`. That way nobody spends a weekend on something that won't be merged. Bug fixes, docs and the `good first issue` list can start straight away.
+
+### 2. Every PR
+
+- **One change per PR.** Small ones get merged fastest.
+- **Title starts with a type** ([Conventional Commits](https://www.conventionalcommits.org)): `feat:`, `fix:`, `docs:`, `refactor:`, `perf:`, `test:`, `chore:` or `security:`. PRs are squash-merged, so the title becomes the commit and the line in the release notes. `feat!:` marks a change that breaks something people rely on.
+- **Validation proof** for anything you can see: screenshots or a screen recording of it working, before and after. Overlays shown in OBS or at `/?overlay=1` / `/stage.html`. It saves the maintainer re-testing by hand and gets your PR merged faster.
+- **AI assistance:** pick one option in the PR template. It tells the maintainer how closely to review; it isn't a judgement on using AI. You're still responsible for understanding what you send.
+- **New feature:** add it to `FEATURES` in `src/profiles.ts` with `stage: 'new'`, so it's on in the Test profile only until it has been tried on a real stream.
+- **README:** a short section, in plain words, for anything a streamer will use.
+- **Tests:** if you change something that has tests, keep them passing; once `npm test` exists, new logic needs a test.
+- **Code integrity and license:** you certify there's no malicious code, and agree your change is released under [GPL-3.0-or-later](LICENSE).
+
+### 3. Workflow
 
 1. Fork the repo and make a branch from `main`.
-2. Keep each pull request to one change. Small ones get merged fastest.
-3. **New feature?** Add it to `FEATURES` in `src/profiles.ts` with `stage: 'new'`, so it's switched on in the Test profile only until it has been tried on a real stream.
-4. Write for streamers, not programmers: buttons and messages in plain words, and a short section in `README.md` for anything they'll use.
-5. Try it by hand: start the app, use what you changed, and check the browser console and terminal for errors. If it touches the overlay, check `/?overlay=1` and `/stage.html` too.
-6. Open the pull request and fill in the short template.
+2. `npm run setup` once (the privacy guard, below).
+3. Make the change and try it by hand: start the app, use what you changed, and check the browser console and terminal for errors.
+4. Open the PR, fill in the template, and attach the proof.
+
+### 4. Automatic checks on your PR
+
+- **PR checks** read your title and checklist. They label the PR from its title, make sure the mandatory boxes for your kind of change are ticked (and that exactly one AI option is), and post one comment saying what's missing. Edit the description and the check runs again.
+- **Don't delete checkboxes** from the template; the check looks for them.
+- **CodeRabbit** reviews every PR automatically. Answer or fix each comment; ask it questions in the thread (`@coderabbitai`).
+- When your PR merges, the issue it closes gets a comment, and another when the release with it is out.
+
+### For AI coding tools
+
+[AGENTS.md](AGENTS.md) has the project map and rules for Claude Code, Codex, Copilot and similar tools. Point yours at it.
 
 ## The privacy guard
 
@@ -71,6 +102,4 @@ Please keep these true in any change:
 - Sign-ins and keys go in the password store, never in a file.
 - Viewers using `!ask` or chat commands can never change settings or control OBS.
 
-## License
-
-zerozero.bot is GPL-3.0-or-later. By sending a pull request you agree your change is released under the same license.
+Thanks for contributing!

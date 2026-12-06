@@ -1,0 +1,35 @@
+# CodeRabbit review settings. https://docs.coderabbit.ai/reference/configuration
+language: en-US
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: "src/**/*.ts"
+      instructions: |
+        Node runs these files directly with type stripping: flag enum, namespace, decorators,
+        constructor parameter properties, and local imports without the .ts extension.
+        Flag new npm dependencies where a node: built-in would do.
+        Secrets must only go through src/secrets.ts: flag tokens or keys written to files, logs or API responses.
+        The server must only listen on 127.0.0.1; new routes must keep the origin/host checks in server.ts.
+        Viewers (chat commands, !ask, overlay pages) must never be able to change settings, control OBS or reach sign-ins.
+        New features must be added to FEATURES in src/profiles.ts with stage 'new'.
+    - path: "public/**"
+      instructions: |
+        Plain browser JavaScript, no framework or bundler. Check that user and chat text is never inserted as HTML
+        (XSS from chat messages), and that overlay pages (stage.html, ?overlay=1) show no buttons.
+    - path: "desktop/**"
+      instructions: |
+        Electron: flag nodeIntegration, disabled contextIsolation, or remote content loaded with Node access.
+    - path: "README.md"
+      instructions: "Written for streamers, not programmers: plain words, says what to click."
+  path_filters:
+    - "!**/package-lock.json"
+chat:
+  auto_reply: true

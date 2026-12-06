@@ -1,0 +1,53 @@
+# Labels new and edited issues from their form answers: which part of the app,
+# and whether the reporter wants to send a PR. Only touches the labels listed here.
+name: Issue labels
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const { owner, repo } = context.repo;
+            const body = issue.body || '';
+            const section = heading => {
+              const m = body.match(new RegExp('###\\s+' + heading + '[^\\n]*\\n([\\s\\S]*?)(?=\\n###\\s|$)', 'i'));
+              return m ? m[1] : '';
+            };
+
+            const AREAS = {
+              'Chat (Twitch or YouTube)': 'area: chat',
+              'Moderation': 'area: moderation',
+              'Activity': 'area: activity',
+              'Chat commands or timed messages': 'area: commands',
+              'Alerts and on-stream text': 'area: on-stream',
+              'Text to speech': 'area: tts',
+              'OBS control or hotkeys': 'area: obs',
+              'Predictions, polls or titles': 'area: stream controls',
+              'Ask AI or MCP': 'area: ai',
+              'Profiles': 'area: profiles',
+              'Desktop app (install, tray, updates)': 'area: desktop app',
+            };
+            const MANAGED = [...Object.values(AREAS), 'has PR volunteer', 'old version'];
+
+            const want = new Set();
+            const part = section('Which part\\?');
+            for (const [answer, label] of Object.entries(AREAS)) if (part.includes(answer)) want.add(label);
+            if (/Yes, I'd like to send a PR!/.test(section('Would you like to (send a PR for this|build it)\\?'))) want.add('has PR volunteer');
+            if (/No, I'm on an older version/.test(section('Are you on the latest release\\?'))) want.add('old version');
+
+            const have = issue.labels.map(l => l.name);
+            const add = [...want].filter(l => !have.includes(l));
+            const remove = have.filter(l => MANAGED.includes(l) && !want.has(l));
+            if (add.length) await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: add });
+            for (const name of remove) await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name }).catch(() => {});
+            core.info(`added: ${add.join(', ') || 'none'}; removed: ${remove.join(', ') || 'none'}`);

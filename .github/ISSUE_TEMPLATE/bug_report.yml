@@ -1,19 +1,34 @@
-name: Something broke
-description: Report a bug or something that doesn't work the way the README says.
+name: Bug report
+description: Something broke, or doesn't work the way the README says.
+title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Please **don't paste tokens, keys, passwords or Stream Deck links** (they hold a secret).
+        Thanks for reporting! The more you fill in, the faster it gets fixed.
+
+        **Only the latest release is supported.** The app updates itself, so press **Check for updates** at the bottom of the sidebar first and make sure it still happens.
+
+        **Don't paste tokens, keys, passwords or Stream Deck links** (they hold a secret). Security problems go [here, privately](https://github.com/MegaIndian/zerozero.bot/security/advisories/new).
+
+  - type: dropdown
+    id: pr_willingness
+    attributes:
+      label: Would you like to send a PR for this?
+      options:
+        - Yes, I'd like to send a PR!
+        - No, but I can help test
+        - No
+
   - type: textarea
     id: what
     attributes:
       label: What happened?
-      description: What you did, what you expected, and what happened instead.
-      placeholder: I clicked Time out on a YouTube message and nothing happened. Expected the message to turn grey.
+      placeholder: I clicked Time out on a YouTube message and nothing happened.
     validations:
       required: true
+
   - type: textarea
     id: steps
     attributes:
@@ -21,11 +36,23 @@ body:
       placeholder: |
         1. Open Channels, connect YouTube
         2. Go live
-        3. ...
+        3. Hover a message, click Time out
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      placeholder: The message turns grey and the viewer is timed out.
+    validations:
+      required: true
+
   - type: dropdown
     id: area
     attributes:
       label: Which part?
+      multiple: true
       options:
         - Chat (Twitch or YouTube)
         - Moderation
@@ -37,10 +64,11 @@ body:
         - Predictions, polls or titles
         - Ask AI or MCP
         - Profiles
-        - Installing or updating the desktop app
+        - Desktop app (install, tray, updates)
         - Something else
     validations:
       required: true
+
   - type: dropdown
     id: platform
     attributes:
@@ -49,6 +77,7 @@ body:
       options:
         - Twitch
         - YouTube
+
   - type: dropdown
     id: os
     attributes:
@@ -60,23 +89,46 @@ body:
         - Linux
     validations:
       required: true
+
   - type: dropdown
     id: how
     attributes:
-      label: How you run it
+      label: How do you run it?
       options:
         - Desktop app (installer from Releases)
         - From source (npm start)
     validations:
       required: true
+
   - type: input
     id: version
     attributes:
       label: Version
       description: Shown under Check for updates at the bottom of the sidebar, or the commit if you run from source.
       placeholder: 0.1.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: latest
+    attributes:
+      label: Are you on the latest release?
+      description: Only the latest release is supported. Reports on an older version may be closed until it's updated and re-tested.
+      options:
+        - Yes, I'm on the latest release (or latest main) and it still happens
+        - No, I'm on an older version
+    validations:
+      required: true
+
   - type: textarea
     id: logs
     attributes:
-      label: Errors, screenshots
-      description: Anything red in the terminal or the browser console (F12), and a screenshot if it helps. Check it holds nothing private first.
+      label: Errors or logs
+      description: Anything red in the terminal or the browser console (F12). Check it holds nothing private first.
+      render: shell
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or recording
+      description: Drag and drop them here.

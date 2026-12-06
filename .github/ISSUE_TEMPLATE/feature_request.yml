@@ -1,7 +1,22 @@
-name: Idea for a feature
-description: Something you'd like it to do on your stream.
-labels: ["idea"]
+name: Feature idea
+description: Something you'd like zerozero.bot to do on your stream.
+title: "[Feature]: "
+labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Got an idea? We'd love to hear it. A maintainer reads every one; ideas marked `approved` are ready to build. Add a 👍 to ideas you want, which is how we pick what's next.
+
+  - type: dropdown
+    id: pr_willingness
+    attributes:
+      label: Would you like to build it?
+      options:
+        - Yes, I'd like to send a PR!
+        - No, but I can help test
+        - No
+
   - type: textarea
     id: problem
     attributes:
@@ -10,22 +25,55 @@ body:
       placeholder: When someone raids, I have to switch scenes and shout them out by hand while still talking.
     validations:
       required: true
+
   - type: textarea
     id: idea
     attributes:
-      label: What would you like zerozero.bot to do?
+      label: What would you like it to do?
       placeholder: On a raid of 10+, switch to my Raid scene for 20 seconds and post a shoutout.
     validations:
       required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      multiple: true
+      options:
+        - Chat (Twitch or YouTube)
+        - Moderation
+        - Activity
+        - Chat commands or timed messages
+        - Alerts and on-stream text
+        - Text to speech
+        - OBS control or hotkeys
+        - Predictions, polls or titles
+        - Ask AI or MCP
+        - Profiles
+        - Desktop app (install, tray, updates)
+        - Something new
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: How much would it matter to you?
+      options:
+        - Nice to have
+        - Would make streaming a lot easier
+        - Stops me from using zerozero.bot
+    validations:
+      required: true
+
   - type: textarea
     id: today
     attributes:
       label: How do you do it now?
       description: Another tool (Streamer.bot, SAMMI, Nightbot, StreamElements...), by hand, or not at all.
-  - type: checkboxes
-    id: help
+
+  - type: textarea
+    id: extra
     attributes:
-      label: Helping
-      options:
-        - label: I'd like to build this myself
-        - label: I can test it on my stream
+      label: Anything else?
+      description: Mockups, screenshots, links to how another app does it.

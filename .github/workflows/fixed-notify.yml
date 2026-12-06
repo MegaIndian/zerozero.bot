@@ -1,0 +1,62 @@
+# Tells the people on an issue when it's fixed: once when the PR that closes it
+# merges, and again when a published release includes it.
+name: Fixed and released
+
+on:
+  pull_request_target:
+    types: [closed]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release' || github.event.pull_request.merged == true
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+
+            // Issues a PR closes, as GitHub links them ("Closes #12" or the Development sidebar).
+            const closedBy = async number => {
+              const q = `query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){merged closingIssuesReferences(first:20){nodes{number repository{nameWithOwner}}}}}}`;
+              const r = await github.graphql(q, { owner, repo, n: number });
+              const pr = r.repository.pullRequest;
+              if (!pr?.merged) return [];
+              return pr.closingIssuesReferences.nodes
+                .filter(i => i.repository.nameWithOwner === `${owner}/${repo}`)
+                .map(i => i.number);
+            };
+            const commentOnce = async (issue, tag, text) => {
+              const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: issue, per_page: 100 });
+              if (comments.some(c => (c.body || '').includes(tag))) return;
+              await github.rest.issues.createComment({ owner, repo, issue_number: issue, body: tag + '\n' + text });
+            };
+
+            if (context.eventName === 'pull_request_target') {
+              const pr = context.payload.pull_request;
+              for (const issue of await closedBy(pr.number)) {
+                await commentOnce(issue, `<!-- zzb-merged-${pr.number} -->`,
+                  `🎉 Fixed in #${pr.number}, which just merged. It will be in the next release; this issue gets another note when that's out.`);
+              }
+              return;
+            }
+
+            // Release published: every PR mentioned in its notes.
+            const release = context.payload.release;
+            const prs = new Set();
+            for (const m of (release.body || '').matchAll(/(?:\/pull\/|#)(\d+)\b/g)) prs.add(Number(m[1]));
+            for (const n of prs) {
+              let issues = [];
+              try { issues = await closedBy(n); } catch { continue; } // not a PR
+              for (const issue of issues) {
+                await commentOnce(issue, `<!-- zzb-released-${release.tag_name}-${n} -->`,
+                  `🚀 This is out in **[${release.name || release.tag_name}](${release.html_url})**. The desktop app updates itself (or press **Check for updates** at the bottom of the sidebar). Thanks for reporting it!`);
+              }
+            }
