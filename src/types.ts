@@ -61,9 +61,9 @@ export interface ViewersEvent {
   count: number | null;
 }
 
-/** Twitch sign-in, prediction, chat-command, Ask AI and activity updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts). */
+/** Twitch sign-in, prediction, chat-command, Ask AI, activity, TTS and OBS updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts, obs.ts, hotkeys.ts). */
 export interface OtherEvent {
-  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log';
+  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log' | 'obs' | 'obs-hotkeys';
   [key: string]: unknown;
 }
 

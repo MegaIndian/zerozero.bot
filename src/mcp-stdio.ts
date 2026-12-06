@@ -5,8 +5,10 @@
 import { createInterface } from 'node:readline';
 import { handleMcp, type Request } from './mcp.ts';
 import { loadAiSettings } from './ask.ts';
+import { loadFeatureChoices } from './settings.ts';
 
 await loadAiSettings();
+await loadFeatureChoices(); // which tools to offer (OBS only when it's on in the profile)
 
 // Building commands goes through the running app, which owns the command list.
 const APP = `http://127.0.0.1:${Number(process.env.PORT) || 4777}/mcp`;

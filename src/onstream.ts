@@ -343,6 +343,14 @@ function broadcast(event: object) {
   for (const res of clients) res.write(data);
 }
 
+// Other parts of the app put things on stage too (the MIC MUTED box, obs-stage.ts):
+// they send updates with stageBroadcast and give the current state to new pages here.
+const stageStates: (() => object)[] = [];
+export const stageBroadcast = (event: object) => broadcast(event);
+export function addStageState(current: () => object) {
+  stageStates.push(current);
+}
+
 export async function initOnStream(counts: typeof liveCounts) {
   liveCounts = counts;
   await load();
@@ -372,6 +380,7 @@ export async function handleOnStreamRoutes(
     setViewerValues();
     res.write(`data: ${JSON.stringify({ type: 'setup', textBoxes, alerts })}\n\n`);
     res.write(`data: ${JSON.stringify({ type: 'values', values })}\n\n`);
+    for (const current of stageStates) res.write(`data: ${JSON.stringify(current())}\n\n`);
     clients.add(res);
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
     req.on('close', () => {

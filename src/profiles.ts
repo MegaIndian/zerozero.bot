@@ -1,7 +1,7 @@
 // Profiles, like OBS profiles: one app, and a Profile menu to switch between setups.
 //
 // A profile holds its own channels, chat commands, timed messages, Ask AI settings,
-// on-stream text and alerts, TTS settings, and feature switches. Switching swaps all of that in place; the app keeps running.
+// on-stream text and alerts, TTS settings, OBS hotkeys, and feature switches. Switching swaps all of that in place; the app keeps running.
 // Sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat and the
 // activity log belong to the app and are the same in every profile.
 //
@@ -62,6 +62,8 @@ export const PROFILE_FILES = [
   'ai-changes.json',
   'onstream.json',
   'tts.json',
+  'hotkeys.json',
+  'obs-stage.json',
 ];
 
 // ---- The list --------------------------------------------------------------------------
@@ -240,6 +242,7 @@ export const FEATURES = {
   onstream: { label: 'On-stream text and alerts', stage: 'ready' },
   activity: { label: 'Activity window', stage: 'ready' },
   tts: { label: 'Text to speech (TTS)', stage: 'new' },
+  obs: { label: 'OBS scenes and hotkeys', stage: 'new' },
 } satisfies Record<string, Feature>;
 
 export type FeatureId = keyof typeof FEATURES;

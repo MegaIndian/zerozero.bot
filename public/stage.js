@@ -1,4 +1,4 @@
-// The OBS page: text boxes in a 3x3 grid and alerts one at a time. Everything comes from
+// The OBS page: text boxes in a 3x3 grid, alerts one at a time, and MIC MUTED while the mic is muted. Everything comes from
 // /onstream-events, so changes made in the app or by Ask AI show up without a refresh.
 (() => {
   const params = new URLSearchParams(location.search);
@@ -93,6 +93,7 @@
     let ev;
     try { ev = JSON.parse(e.data); } catch { return; }
     if (ev.type === 'setup') { boxes = ev.textBoxes; renderBoxes(); }
+    else if (ev.type === 'mic') document.getElementById('mic').hidden = !ev.show || params.get('mic') === '0';
     else if (ev.type === 'values') { values = ev.values; renderBoxes(); }
     else if (ev.type === 'alert' && only !== 'text' && Date.now() - ev.time < 60_000) {
       queue.push(ev);
