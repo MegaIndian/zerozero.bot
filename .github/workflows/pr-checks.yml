@@ -3,6 +3,8 @@
 # on public repos by default, so the labels, the "what's missing" comment, the
 # welcome and the "fixed" notes are done afterwards by pr-bot.yml.
 # It only reads the PR's title, body and file list; it never builds or runs the PR's code.
+# The rules are loaded from the base branch, but a PR can still edit this workflow file,
+# so the status to rely on is "PR bot / checklist", which pr-bot.yml sets from main.
 name: PR checks
 
 on:
@@ -25,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           sparse-checkout: .github/scripts
           persist-credentials: false
       - uses: actions/github-script@v7
@@ -34,7 +37,7 @@ jobs:
             const { owner, repo } = context.repo;
             const result = await evaluate({ github, owner, repo, pr: context.payload.pull_request });
             if (result.errors.length) {
-              core.summary.addHeading('PR checks: a few things to fix', 3).addList(result.errors);
+              core.summary.addHeading('PR checks: a few things to fix', 3).addRaw(result.errors.map(e => '- ' + e).join('\n')).addEOL();
               await core.summary.write();
               core.setFailed(`${result.errors.length} item(s) to fix: ${result.errors.join(' | ')}`);
             }

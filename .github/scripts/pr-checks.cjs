@@ -1,7 +1,9 @@
 // PR title and checklist rules, shared by two workflows:
 // - pr-checks.yml (pull_request, read-only token): evaluate() and fail the check if anything is missing.
-// - pr-bot.yml (workflow_run, from main): evaluate() again, then apply() the labels and the one comment.
-// Neither runs code from the PR; they only read its title, body, labels and file list.
+//   It loads this file from the base branch, but the PR can edit pr-checks.yml itself.
+// - pr-bot.yml (workflow_run, from main): evaluate() again, apply() the labels and the one comment,
+//   and set the "PR bot / checklist" status, which a PR cannot change.
+// Neither builds or runs the PR's code; they only read its title, body, labels and file list.
 
 const TYPES = { feat: 'enhancement', fix: 'bug', docs: 'documentation', refactor: 'refactor',
                 perf: 'performance', test: 'tests', chore: 'chore', security: 'security' };

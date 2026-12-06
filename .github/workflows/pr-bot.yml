@@ -1,5 +1,7 @@
 # Runs after each "PR checks" run, from main, with a token that can label and comment:
-# - open PRs: sets the type label and keeps one "what's missing" comment (same rules as PR checks)
+# - open PRs: sets the type label, keeps one "what's missing" comment and sets the
+#   "PR bot / checklist" status on the PR's commit (same rules as PR checks, but from main,
+#   so a PR cannot change them; make this the required status in branch protection)
 # - first PR from someone: says welcome
 # - merged PRs: tells the issues it closes that the fix is in
 # This replaces pull_request_target, which GitHub blocks on public repos by default.
@@ -17,10 +19,20 @@ permissions:
   contents: read
   issues: write
   pull-requests: write
+  statuses: write
+
+# One run at a time per PR branch, so two runs never both post the comment.
+concurrency:
+  group: pr-bot-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
 
 jobs:
   bot:
-    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled'
+    # success or failure: the run finished and uploaded its hand-off. Skipped, cancelled,
+    # waiting for approval (action_required) or broken (startup_failure) runs have none.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +40,7 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: pr-event
           path: ${{ runner.temp }}/pr-event
@@ -45,21 +58,37 @@ jobs:
             const run = context.payload.workflow_run;
 
             // Untrusted hand-off: a number and an event name, nothing else is used.
-            const event = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/pr-event/pr-event.json`, 'utf8'));
-            const number = Number(event.number);
-            const action = String(event.action || '');
-            if (!Number.isSafeInteger(number) || number <= 0) return core.setFailed('Bad PR number in the hand-off.');
+            // A PR can edit pr-checks.yml and leave it out; then there is nothing to do.
+            const file = `${process.env.RUNNER_TEMP}/pr-event/pr-event.json`;
+            if (!fs.existsSync(file)) return core.notice('No PR hand-off in that run; nothing to do.');
+            let event;
+            try { event = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return core.notice('Unreadable PR hand-off; nothing to do.'); }
+            const number = Number(event?.number);
+            const action = String(event?.action || '');
+            if (!Number.isSafeInteger(number) || number <= 0) return core.notice('Bad PR number in the hand-off; nothing to do.');
 
+            // The PR must be the one this run was for: GitHub lists it for branches in this
+            // repo; for forks that list is empty, so the PR's commit and fork must match the run.
+            const listed = (run.pull_requests || []).map(p => p.number);
+            if (listed.length && !listed.includes(number)) return core.notice(`PR #${number} is not this run's PR; nothing to do.`);
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
-            if (pr.head.sha !== run.head_sha || pr.head.repo?.full_name !== run.head_repository?.full_name) {
+            const sameRepo = pr.head.repo
+              ? pr.head.repo.full_name === run.head_repository?.full_name
+              : pr.state === 'closed'; // the fork was deleted after the PR closed
+            if (pr.head.sha !== run.head_sha || !sameRepo) {
               core.info(`PR #${number} has moved on from ${run.head_sha} (or does not match this run); a newer run handles it.`);
               return;
             }
 
             if (pr.state === 'open') {
-              await apply({ github, owner, repo, pr, result: await evaluate({ github, owner, repo, pr }) });
-            }
-            if (action === 'opened') {
+              const result = await evaluate({ github, owner, repo, pr });
+              await apply({ github, owner, repo, pr, result });
+              await github.rest.repos.createCommitStatus({ owner, repo, sha: pr.head.sha, context: 'PR bot / checklist',
+                state: result.errors.length ? 'failure' : 'success',
+                description: result.errors.length ? `${result.errors.length} item(s) to fix: see the PR checks comment` : 'Title and checklist OK',
+                target_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}` });
+              // Every open-PR run, not only "opened": a quick edit can cancel the opened run.
+              // welcome() only ever posts once, on someone's first PR.
               await welcome({ github, owner, repo, item: pr, isPR: true });
             }
             if (action === 'closed' && pr.merged) {
