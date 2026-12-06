@@ -78,10 +78,13 @@ export async function handleAiRoutes(req: IncomingMessage, res: ServerResponse, 
 
   if (path === '/api/ai' && req.method === 'GET') {
     // How to connect an MCP client (shown in Ask AI → Connect AI apps).
+    // The desktop app runs its bundled copy of mcp-stdio with its own built-in Node.
+    const desktopScript = process.env.ZZB_MCP_SCRIPT;
     const mcp = {
       url: `http://${req.headers.host}/mcp`,
       command: process.execPath,
-      args: [fileURLToPath(new URL('./mcp-stdio.ts', import.meta.url))],
+      args: [desktopScript ?? fileURLToPath(new URL('./mcp-stdio.ts', import.meta.url))],
+      ...(desktopScript ? { env: { ELECTRON_RUN_AS_NODE: '1' } } : {}),
     };
     h.sendJson(res, 200, { ...aiStatus(), mcp });
     return true;

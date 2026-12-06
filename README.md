@@ -4,7 +4,17 @@ An open-source streamer bot for Windows, macOS and Linux.
 
 **Right now it does one thing well:** shows your Twitch chat and YouTube live chat together in one window. No logins, no API keys.
 
-## Run it
+## Download
+
+Get the installer for your computer from the [Releases page](https://github.com/MegaIndian/zerozero.bot/releases):
+
+- **Windows:** `zerozero.bot-…-win-x64.exe`. Double-click it; it installs and opens. Windows may say "Windows protected your PC" because the app isn't code-signed yet: click **More info**, then **Run anyway**.
+- **Mac:** `…-mac-arm64.dmg` for Apple-chip Macs (M1 and newer), `…-mac-x64.dmg` for Intel Macs. Drag it to Applications. The first time, right-click the app and choose **Open** (it isn't notarized yet).
+- **Linux:** `…-linux-x86_64.AppImage`. Make it executable and run it.
+
+The app opens in its own window. Closing the window keeps the bot running in the tray (Windows) or menu bar (Mac), so your OBS docks and overlays keep working; **Quit** from that icon stops it. The tray menu also copies your OBS links and can start the bot when your computer starts.
+
+## Run it from the source code
 
 You need [Node.js](https://nodejs.org) 22.18 or newer. Chat, viewer counts and predictions need nothing else. Ask AI needs `npm install` once.
 
@@ -155,6 +165,19 @@ Twitch follows aren't available yet (they need a different Twitch connection).
 - Your channel names, viewer history and chat history are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`), never in this project folder, and never uploaded. When you use Ask AI, only your question and the numbers or messages it looks up are sent to Anthropic.
 - The app only listens on `127.0.0.1`, so nothing outside your computer can reach it.
 - No tracking or analytics of any kind.
+
+## Building the desktop app
+
+The desktop app lives in `desktop/`. It runs the same server as `npm start` inside [Electron](https://www.electronjs.org) and shows the chat screen in a window.
+
+```sh
+cd desktop
+npm install
+npm start          # try it
+npm run dist       # build the installer for this computer into desktop/dist/
+```
+
+Pushing a tag like `v0.1.0` builds the Windows, Mac and Linux installers on GitHub and attaches them to a draft release.
 
 ## Contributing
 

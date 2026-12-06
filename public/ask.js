@@ -183,7 +183,7 @@
       $('[data-mcp-url]').textContent = s.mcp.url;
       $('[data-mcp-claude]').textContent = `claude mcp add --transport http zerozero-bot ${s.mcp.url}`;
       $('[data-mcp-desktop]').textContent = JSON.stringify(
-        { mcpServers: { 'zerozero-bot': { command: s.mcp.command, args: s.mcp.args } } },
+        { mcpServers: { 'zerozero-bot': { command: s.mcp.command, args: s.mcp.args, ...(s.mcp.env ? { env: s.mcp.env } : {}) } } },
         null,
         2,
       );

@@ -1,0 +1,87 @@
+{
+  "name": "zerozero-bot-desktop",
+  "productName": "zerozero.bot",
+  "version": "0.1.0",
+  "description": "zerozero.bot as a desktop app for Windows, macOS and Linux.",
+  "license": "GPL-3.0-or-later",
+  "author": "zerozero.bot contributors",
+  "homepage": "https://github.com/MegaIndian/zerozero.bot",
+  "type": "module",
+  "private": true,
+  "main": "main.mjs",
+  "scripts": {
+    "prepare-app": "node scripts/icon.mjs && node scripts/bundle.mjs",
+    "start": "npm run prepare-app && electron .",
+    "dist": "npm run prepare-app && electron-builder",
+    "dist:mac": "npm run prepare-app && electron-builder --mac",
+    "dist:win": "npm run prepare-app && electron-builder --win",
+    "dist:linux": "npm run prepare-app && electron-builder --linux"
+  },
+  "build": {
+    "appId": "bot.zerozero.desktop",
+    "productName": "zerozero.bot",
+    "artifactName": "zerozero.bot-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build/icons"
+    },
+    "files": [
+      "main.mjs",
+      "build/server/**",
+      "build/public/**",
+      "build/icons/tray*.png"
+    ],
+    "mac": {
+      "category": "public.app-category.entertainment",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icons/icon.png"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icons/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "zerozero.bot"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "AudioVideo",
+      "icon": "build/icons/icon.png"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "MegaIndian",
+        "repo": "zerozero.bot",
+        "releaseType": "draft"
+      }
+    ],
+    "asarUnpack": [
+      "build/server/mcp-stdio.mjs"
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
+  }
+}
