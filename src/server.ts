@@ -19,6 +19,7 @@ import {
   refreshNow as refreshPrediction,
   startPrediction,
 } from './predictions.ts';
+import { MAX_RANGE_MS, SAMPLE_MS, startRecorder, viewerHistory, type Series } from './viewer-history.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -163,6 +164,23 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
+    if (url.pathname === '/api/viewers/history' && req.method === 'GET') {
+      const clamp = (v: string | null, min: number, fallback: number) => {
+        const n = Number(v);
+        return Number.isFinite(n) && n > 0 ? Math.min(Math.max(n, min), MAX_RANGE_MS) : fallback;
+      };
+      const series = url.searchParams.get('series');
+      return sendJson(
+        res,
+        200,
+        await viewerHistory({
+          spanMs: clamp(url.searchParams.get('span'), 5 * SAMPLE_MS, 24 * 3_600_000),
+          windowMs: clamp(url.searchParams.get('window'), SAMPLE_MS, 3_600_000),
+          series: (['twitch', 'youtube'].includes(series ?? '') ? series : 'total') as Series,
+        }),
+      );
+    }
+
     if (url.pathname === '/api/settings') {
       if (req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -233,6 +251,7 @@ server.listen(PORT, HOST, () => {
   console.log(`Settings are saved in: ${dataDir().replace(homedir(), '~')} (outside the project, never committed)`);
   restartSources();
   initPredictions(emit);
+  startRecorder(() => ({ twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count }));
   initAuth(emit).catch((err) => console.error('Twitch sign-in check failed:', (err as Error).message));
   openBrowser(link);
 });

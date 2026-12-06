@@ -7,21 +7,42 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header id="bar">
-    <div class="pills">
-      <span class="pill" id="status-twitch" data-state="off"><i class="dot"></i>Twitch <b class="viewers" hidden></b> <small>off</small></span>
-      <span class="pill" id="status-youtube" data-state="off"><i class="dot"></i>YouTube <b class="viewers" hidden></b> <small>off</small></span>
-      <span class="pill total" id="viewers-total" hidden title="Live viewers on both platforms">Total <b class="viewers"></b></span>
-    </div>
-    <div class="actions">
-      <label class="toggle"><input type="checkbox" id="opt-time"> Times</label>
-      <button id="open-predictions" type="button">Predictions <span id="prediction-live" class="live-tag" hidden>LIVE</span></button>
-      <button id="open-settings" type="button">Channels</button>
-    </div>
-  </header>
+  <div id="shell">
+    <aside id="sidebar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">◉</span>
+        <span class="brand-name">Open Stream Bot</span>
+        <span class="version">v0.1</span>
+      </div>
 
-  <div id="overlay-viewers" hidden></div>
-  <main id="chat" aria-live="polite"></main>
+      <nav class="nav">
+        <button type="button" class="nav-item active" aria-current="page"><span class="ico" aria-hidden="true">#</span>Chat</button>
+        <button id="open-predictions" type="button" class="nav-item"><span class="ico" aria-hidden="true">%</span>Predictions <span id="prediction-live" class="live-tag" hidden>LIVE</span></button>
+        <button id="open-graph" type="button" class="nav-item"><span class="ico" aria-hidden="true">~</span>Viewer graph</button>
+        <button id="open-settings" type="button" class="nav-item"><span class="ico" aria-hidden="true">⚙</span>Channels</button>
+      </nav>
+
+      <div class="section-label">Connections</div>
+      <div class="pills">
+        <span class="pill twitch" id="status-twitch" data-state="off"><i class="dot"></i><span class="pname">Twitch</span> <b class="viewers" hidden></b> <small>off</small></span>
+        <span class="pill youtube" id="status-youtube" data-state="off"><i class="dot"></i><span class="pname">YouTube</span> <b class="viewers" hidden></b> <small>off</small></span>
+        <span class="pill total" id="viewers-total" hidden title="Live viewers on both platforms"><span class="pname">Total</span> <b class="viewers"></b></span>
+      </div>
+
+      <div class="sidebar-foot">
+        <label class="toggle"><input type="checkbox" id="opt-time"><span class="switch" aria-hidden="true"></span> Show times</label>
+      </div>
+    </aside>
+
+    <section id="main">
+      <header id="bar">
+        <h1>Chat</h1>
+        <span class="crumb">Twitch + YouTube</span>
+      </header>
+      <div id="overlay-viewers" hidden></div>
+      <main id="chat" aria-live="polite"></main>
+    </section>
+  </div>
   <button id="resume" type="button" hidden>New messages ↓</button>
 
   <dialog id="settings">
@@ -89,7 +110,63 @@
     <p class="hint" id="pr-account"></p>
   </dialog>
 
+  <dialog id="graph" class="wide graph-dlg" aria-labelledby="graph-title">
+    <div class="dlg-head">
+      <h2 id="graph-title">Viewer graph</h2>
+      <button type="button" id="close-graph" aria-label="Close">✕</button>
+    </div>
+
+    <div class="g-controls">
+      <div class="g-presets" role="group" aria-label="Time span presets">
+        <button type="button" data-span="1h">1h</button>
+        <button type="button" data-span="24h">24h</button>
+        <button type="button" data-span="7d">7d</button>
+        <button type="button" data-span="30d">30d</button>
+        <button type="button" data-span="90d">90d</button>
+        <button type="button" data-span="12mo">1y</button>
+      </div>
+      <label>Last
+        <span class="g-pair">
+          <input type="number" id="g-span-n" min="1" max="999" value="24">
+          <select id="g-span-unit"></select>
+        </span>
+      </label>
+      <label>Rolling average over
+        <span class="g-pair">
+          <input type="number" id="g-win-n" min="1" max="999" value="1">
+          <select id="g-win-unit"></select>
+        </span>
+      </label>
+      <label>Platform
+        <select id="g-series">
+          <option value="total">Both (total)</option>
+          <option value="twitch">Twitch</option>
+          <option value="youtube">YouTube</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="g-stats">
+      <div class="g-stat"><span>Rolling average now</span><b id="g-rolling-now">–</b></div>
+      <div class="g-stat"><span>Average while live</span><b id="g-avg">–</b></div>
+      <div class="g-stat"><span>Peak</span><b id="g-peak">–</b></div>
+      <div class="g-stat"><span>Time live</span><b id="g-live">–</b></div>
+    </div>
+
+    <div class="g-legend">
+      <span><i class="key area"></i>Viewers</span>
+      <span><i class="key line"></i><span id="g-legend-rolling">Rolling average</span></span>
+    </div>
+    <div id="g-chart" class="g-chart"></div>
+    <p class="hint" id="g-note"></p>
+    <details class="g-table-wrap">
+      <summary>Table</summary>
+      <div class="g-table-scroll"><table id="g-table"></table></div>
+    </details>
+  </dialog>
+
   <script src="/app.js"></script>
+  <script src="/viewers.js"></script>
   <script src="/predictions.js"></script>
 </body>
 </html>

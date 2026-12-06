@@ -18,6 +18,7 @@ Your browser opens the chat screen. Click **Channels**, type your Twitch channel
 - **YouTube** finds your stream on its own whenever you go live, and checks again every minute when you're offline.
 - Purple bar = Twitch, red bar = YouTube. Super Chats, memberships, subs and bits are highlighted.
 - **Live viewer counts** for each platform (and a total when both are live) sit in the top bar, refreshed every 30 seconds.
+- **Viewer graph:** click **Viewer graph** to see your viewers over the last N minutes, hours, days, weeks or months (presets 1h, 24h, 7d, 30d, 90d, 1y), with a **rolling average** over any window you pick (say, the last 7 days). Tiles show the rolling average right now, the average while live, the peak and total time live; filter by Twitch, YouTube or both; hover for exact values, or open the table. Counts are saved every 30 seconds while you're live and the app is open, in the app-data folder (`viewer-history/`, one small file per month). Offline time is left out of every average.
 - Scroll up to read back; a **New messages** button takes you back down.
 
 ### Twitch Predictions
@@ -34,11 +35,12 @@ The sign-in is stored in your computer's password store (Keychain on Mac, Window
 
 - **As a dock:** Docks → Custom Browser Docks → URL `http://127.0.0.1:4777`
 - **On stream:** add a Browser Source with URL `http://127.0.0.1:4777/?overlay=1` (transparent background, no buttons)
+- **Viewer graph as a dock:** `http://127.0.0.1:4777/?graph=7d` (any span: `90min`, `6h`, `2w`, `3mo`)
 - **On stream with viewer counts:** `http://127.0.0.1:4777/?overlay=1&viewers=1`
 
 ## Privacy
 
-- Your channel names are saved in your computer's app-data folder, never in this project folder.
+- Your channel names and viewer history are saved in your computer's app-data folder, never in this project folder.
 - The app only listens on `127.0.0.1`, so nothing outside your computer can reach it.
 - No tracking or analytics of any kind.
 
