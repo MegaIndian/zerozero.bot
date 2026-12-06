@@ -14,7 +14,17 @@
       <div class="brand">
         <span class="logo" aria-hidden="true">◉</span>
         <span class="brand-name">zerozero.bot</span>
+        <span id="profile-badge" class="profile-badge" hidden></span>
         <span class="version">v0.1</span>
+      </div>
+
+      <div class="pf-switch">
+        <button id="pf-button" type="button" aria-haspopup="menu" aria-expanded="false" title="Profile">
+          <span class="pf-label">Profile</span>
+          <b id="pf-current">…</b>
+          <span aria-hidden="true">▾</span>
+        </button>
+        <div id="pf-menu" class="pf-menu" role="menu" hidden></div>
       </div>
 
       <nav class="nav">
@@ -168,6 +178,31 @@
     </details>
   </dialog>
 
+  <dialog id="pf-name-dlg" aria-labelledby="pf-name-title">
+    <form method="dialog" id="pf-name-form">
+      <h2 id="pf-name-title">New profile</h2>
+      <label>Name <input name="label" maxlength="40" autocomplete="off" required></label>
+      <label class="toggle" id="pf-new-features"><input type="checkbox" name="newFeaturesOn"><span class="switch" aria-hidden="true"></span> Turn on new features as they arrive</label>
+      <p class="hint" id="pf-name-hint"></p>
+      <p class="error" id="pf-name-error" hidden></p>
+      <div class="row">
+        <button type="button" id="pf-name-cancel">Cancel</button>
+        <button class="primary" id="pf-name-ok">Create</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="pf-features-dlg" aria-labelledby="pf-features-title">
+    <div class="dlg-head">
+      <h2 id="pf-features-title">Features</h2>
+      <button type="button" id="pf-features-close" aria-label="Close">✕</button>
+    </div>
+    <div id="pf-features" class="pf-list"></div>
+    <p class="hint">Saved in this profile only. <b>NEW</b> features start on only in profiles that take new features.</p>
+    <p class="error" id="pf-features-error" hidden></p>
+  </dialog>
+
+  <script src="/profile.js"></script>
   <script src="/app.js"></script>
   <script src="/moderation.js"></script>
   <script src="/viewers.js"></script>

@@ -11,7 +11,7 @@
 //     No key, and nothing leaves your computer or network.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { dataDir } from './settings.ts';
+import { profileDataDir } from './settings.ts';
 import { deleteSecret, loadSecret, saveSecret } from './secrets.ts';
 import { AI_TOOLS, runTool, type AiTool } from './ai-tools.ts';
 import { buildTools } from './ai-build.ts';
@@ -67,7 +67,7 @@ const DEFAULTS: AiSettings = {
   localModel: '',
 };
 
-const settingsFile = () => join(dataDir(), 'ai-settings.json');
+const settingsFile = () => join(profileDataDir(), 'ai-settings.json');
 let settings: AiSettings = { ...DEFAULTS };
 
 function clean(raw: any): AiSettings {
@@ -109,7 +109,7 @@ export async function saveAiSettings(raw: unknown): Promise<AiSettings> {
   const url = (raw as any)?.localUrl;
   if (url !== undefined && !cleanLocalUrl(url)) throw new Error('The local server address should look like http://127.0.0.1:11434/v1');
   settings = clean({ ...settings, ...(raw as object) });
-  await mkdir(dataDir(), { recursive: true });
+  await mkdir(profileDataDir(), { recursive: true });
   await writeFile(settingsFile(), JSON.stringify(settings, null, 2), 'utf8');
   return settings;
 }

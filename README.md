@@ -157,6 +157,18 @@ Add one Browser Source in OBS: `http://127.0.0.1:4777/stage.html`, 1920 × 1080.
 
 Twitch follows aren't available yet (they need a different Twitch connection).
 
+### Profiles
+
+Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to switch between setups. Make as many as you like.
+
+- **What a profile holds:** your channels, chat commands, timed messages, Ask AI settings and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
+- **What every profile shares:** your sign-ins (Twitch, bot account, YouTube, API key), viewer history and saved chat.
+- **The menu:** pick a profile (✓ marks the one in use), **New…** (starts empty), **Duplicate…** (a copy of the one in use), **Rename…**, **Remove** (asks twice) and **Features…** (switch parts of the app on or off for this profile).
+- Two come ready-made: **Stream** (only features marked ready; can't be removed) and **Test** (new features switched on as they arrive). Any profile but Stream shows its name in orange so you always know where you are.
+- **Remove** never erases anything: the profile's folder moves to `profiles/_deleted` in the app-data folder.
+- The app starts in the profile you used last. `npm start -- --profile "Horror games"` starts in a given one.
+- For developers: add every new feature to `FEATURES` in `src/profiles.ts` as `new` (on only in profiles that take new features); mark it `ready` once it has been tried.
+
 ### In OBS
 
 - **As a dock:** Docks → Custom Browser Docks → URL `http://127.0.0.1:4777`

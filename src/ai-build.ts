@@ -9,7 +9,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { dataDir, loadSettings } from './settings.ts';
+import { profileDataDir, loadSettings } from './settings.ts';
 import { deleteCommand, LIMITS, listCommands, normalizeTrigger, upsertCommand, type Command } from './commands.ts';
 import { deleteTimer, listTimers, TIMER_LIMITS, upsertTimer, type Timer } from './timers.ts';
 import { normalizeTwitchChannel } from './twitch.ts';
@@ -49,7 +49,13 @@ export interface Change {
 const MAX_CHANGES = 200;
 let changes: Change[] = [];
 let loaded = false;
-const logFile = () => join(dataDir(), 'ai-changes.json');
+const logFile = () => join(profileDataDir(), 'ai-changes.json');
+
+/** Forget the loaded change log (after a profile switch); the next read loads the new one. */
+export function resetChangeLog() {
+  loaded = false;
+  changes = [];
+}
 
 async function loadLog() {
   if (loaded) return;
@@ -66,7 +72,7 @@ async function record(c: Omit<Change, 'id' | 'time'>): Promise<Change> {
   await loadLog();
   const change: Change = { id: randomUUID(), time: Date.now(), ...c };
   changes = [...changes, change].slice(-MAX_CHANGES);
-  await mkdir(dataDir(), { recursive: true });
+  await mkdir(profileDataDir(), { recursive: true });
   await writeFile(logFile(), JSON.stringify({ version: 1, changes }, null, 2), 'utf8');
   onChange(change);
   return change;

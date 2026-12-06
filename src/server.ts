@@ -6,13 +6,36 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
-import { loadSettings, saveSettings, dataDir, moveOldDataDir, type Settings } from './settings.ts';
+import {
+  loadSettings,
+  saveSettings,
+  dataDir,
+  moveOldDataDir,
+  loadFeatureChoices,
+  featureOn,
+  setFeature,
+  type Settings,
+} from './settings.ts';
+import {
+  DEFAULT_PROFILE,
+  FEATURES,
+  activeProfile,
+  createProfile,
+  deleteProfile,
+  isFeatureId,
+  listProfiles,
+  setActive,
+  startProfileFromArgs,
+  updateProfile,
+  type FeatureId,
+} from './profiles.ts';
+import { resetChangeLog } from './ai-build.ts';
 import { startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
 import { authState, bot, cancelLogin, hasScope, initAuth, onAuthChange, signedInUser, signOut, startLogin } from './twitch-auth.ts';
 import { handleAiRoutes } from './ai-routes.ts';
-import { aiSettings, initAi, onChat } from './ask.ts';
+import { aiSettings, initAi, loadAiSettings, onChat } from './ask.ts';
 import { logChat } from './chat-log.ts';
 import { setLiveSource } from './stats.ts';
 import { handleOnStreamRoutes, initOnStream, onChatForStage } from './onstream.ts';
@@ -34,11 +57,12 @@ import {
   preview as previewCommand,
   sendState,
   upsertCommand,
+  reloadCommands,
 } from './commands.ts';
 import { handleControls } from './controls-routes.ts';
 import { initYouTubeAuth, youtubeAuthState } from './google-auth.ts';
 import { currentPolls, initStreamControls } from './stream-controls.ts';
-import { deleteTimer, initTimers, noteChat, listTimers, postNow, TIMER_LIMITS, timerState, upsertTimer } from './timers.ts';
+import { deleteTimer, initTimers, noteChat, listTimers, postNow, reloadTimers, TIMER_LIMITS, timerState, upsertTimer } from './timers.ts';
 import { initModeration, moderate, moderationState } from './moderation.ts';
 import { ACTIVITY_KINDS, initActivity, loadActivity, summarize } from './activity.ts';
 import { FEED_SCOPES, feedState, startTwitchEvents } from './twitch-eventsub.ts';
@@ -54,13 +78,15 @@ const lastStatus: Partial<Record<Platform, StatusEvent>> = {};
 const lastViewers: Partial<Record<Platform, ViewersEvent>> = {};
 let sources: ChatSource[] = [];
 await moveOldDataDir();
+startProfileFromArgs();
 let settings: Settings = await loadSettings();
+await loadFeatureChoices();
 let lastPredictionEvent: BotEvent | null = null;
 
 function emit(event: BotEvent) {
   if (event.type === 'chat') {
     if (aiSettings().saveChat) logChat(event);
-    onChat(event);
+    if (featureOn('ai')) onChat(event);
     onChatForStage(event);
   }
   if (event.type === 'status') lastStatus[event.platform] = event;
@@ -72,7 +98,8 @@ function emit(event: BotEvent) {
     event.type === 'youtube-auth' ||
     event.type === 'poll' ||
     event.type === 'activity' ||
-    event.type === 'activity-feed'
+    event.type === 'activity-feed' ||
+    event.type === 'profile'
   ) {
     /* replayed from authState() / feedState(); activity is loaded from /api/activity */
   } else {
@@ -81,7 +108,7 @@ function emit(event: BotEvent) {
   }
   const data = `data: ${JSON.stringify(event)}\n\n`;
   for (const res of clients) res.write(data);
-  if (event.type === 'chat') {
+  if (event.type === 'chat' && featureOn('commands')) {
     handleChat(event);
     noteChat(event);
   }
@@ -146,6 +173,97 @@ function allowedChange(req: IncomingMessage): boolean {
   );
 }
 
+// ---------- Profiles (like OBS: one app, switch setups from the Profile menu) ----------
+
+function profileState() {
+  const me = activeProfile();
+  return {
+    active: me.id,
+    label: me.label,
+    newFeaturesOn: me.newFeaturesOn,
+    isDefault: me.id === DEFAULT_PROFILE,
+    profiles: listProfiles().map((p) => ({ ...p, isDefault: p.id === DEFAULT_PROFILE })),
+    features: (Object.keys(FEATURES) as FeatureId[]).map((id) => ({
+      id,
+      label: FEATURES[id].label,
+      stage: FEATURES[id].stage,
+      on: featureOn(id),
+    })),
+  };
+}
+
+let switching: Promise<void> = Promise.resolve();
+
+/** Switches the whole app to another profile, in place: nothing restarts or reconnects but chat. */
+function switchProfile(id: string): Promise<void> {
+  switching = switching.then(async () => {
+    if (activeProfile().id === id) return;
+    setActive(id);
+    settings = await loadSettings();
+    await loadFeatureChoices();
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings()]);
+    resetChangeLog();
+    history.length = 0;
+    restartSources();
+    console.log(`Switched to profile: ${activeProfile().label}`);
+    emit({ type: 'profile', ...profileState() });
+  });
+  return switching;
+}
+
+async function profilesApi(req: IncomingMessage, res: ServerResponse, path: string) {
+  if (req.method === 'GET' && path === '/api/profiles') return sendJson(res, 200, profileState());
+  if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+  const body = JSON.parse((await readBody(req)) || '{}');
+  try {
+    switch (path) {
+      case '/api/profiles/switch':
+        await switchProfile(String(body.id ?? ''));
+        break;
+      case '/api/profiles/create': {
+        const p = createProfile({
+          label: String(body.label ?? ''),
+          copyFrom: body.copyFrom ? String(body.copyFrom) : undefined,
+          newFeaturesOn: Boolean(body.newFeaturesOn),
+        });
+        if (body.switchTo !== false) await switchProfile(p.id);
+        break;
+      }
+      case '/api/profiles/update':
+        updateProfile(String(body.id ?? ''), {
+          label: body.label === undefined ? undefined : String(body.label),
+          newFeaturesOn: typeof body.newFeaturesOn === 'boolean' ? body.newFeaturesOn : undefined,
+        });
+        break;
+      case '/api/profiles/delete':
+        return sendJson(res, 200, { keptAt: deleteProfile(String(body.id ?? '')), ...profileState() });
+      case '/api/profiles/feature': {
+        const f = String(body.feature ?? '');
+        if (!isFeatureId(f) || typeof body.on !== 'boolean') throw new Error('Unknown feature.');
+        await setFeature(f, body.on);
+        break;
+      }
+      default:
+        return sendJson(res, 404, { error: 'Unknown request.' });
+    }
+    const state = profileState();
+    if (path !== '/api/profiles/switch' && path !== '/api/profiles/create') emit({ type: 'profile', ...state, quiet: true });
+    return sendJson(res, 200, state);
+  } catch (err) {
+    return sendJson(res, 400, { error: (err as Error).message });
+  }
+}
+
+// Which feature each part of the API belongs to; switched-off features answer 404.
+const FEATURE_ROUTES: [string, FeatureId][] = [
+  ['/api/controls', 'controls'],
+  ['/api/predictions', 'predictions'],
+  ['/api/commands', 'commands'],
+  ['/api/timers', 'commands'],
+  ['/api/viewers/history', 'viewerGraph'],
+  ['/api/ai/', 'ai'],
+];
+
 function sendJson(res: ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
@@ -180,6 +298,15 @@ const server = createServer(async (req, res) => {
         clients.delete(res);
       });
       return;
+    }
+
+    if (url.pathname === '/api/profiles' || url.pathname.startsWith('/api/profiles/')) {
+      return profilesApi(req, res, url.pathname);
+    }
+
+    const gate = FEATURE_ROUTES.find(([prefix]) => url.pathname.startsWith(prefix));
+    if (gate && !featureOn(gate[1])) {
+      return sendJson(res, 404, { error: `${FEATURES[gate[1]].label} is switched off in the ${activeProfile().label} profile.` });
     }
 
     if (url.pathname === '/api/activity' && req.method === 'GET') {
@@ -390,7 +517,7 @@ server.on('error', (err: NodeJS.ErrnoException) => {
 
 server.listen(PORT, HOST, () => {
   const link = `http://${HOST}:${PORT}`;
-  console.log(`zerozero.bot is running: ${link}`);
+  console.log(`zerozero.bot is running: ${link} (profile: ${activeProfile().label})`);
   console.log(`OBS overlay version: ${link}/?overlay=1`);
   console.log(`Overlay studio (previews, colours, copy links): ${link}/overlays.html`);
   console.log(`Settings are saved in: ${dataDir().replace(homedir(), '~')} (outside the project, never committed)`);
@@ -399,9 +526,11 @@ server.listen(PORT, HOST, () => {
   initStreamControls(emit);
   initModeration(emit);
   initYouTubeAuth(emit).catch((err) => console.error('YouTube sign-in check failed:', (err as Error).message));
-  startRecorder(() => ({ twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count }));
+  startRecorder(() =>
+    featureOn('viewerGraph') ? { twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count } : null,
+  );
   initCommands(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load commands:', (err as Error).message));
-  initTimers(emit, () => lastViewers.twitch?.count != null).catch((err) =>
+  initTimers(emit, () => lastViewers.twitch?.count != null, () => featureOn('commands')).catch((err) =>
     console.error('Could not load timed messages:', (err as Error).message),
   );
   initAuth(emit)
