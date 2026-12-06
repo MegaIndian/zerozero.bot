@@ -74,7 +74,7 @@ Before writing a new feature, [open an idea](https://github.com/MegaIndian/zeroz
 
 ### 4. Automatic checks on your PR
 
-- **PR checks** read your title and checklist. They label the PR from its title, make sure the mandatory boxes for your kind of change are ticked (and that exactly one AI option is), and post one comment saying what's missing. Edit the description and the check runs again.
+- **PR checks** read your title and checklist. They label the PR from its title, make sure the mandatory boxes for your kind of change are ticked (and that exactly one AI option is), and post one comment saying what's missing. Edit the description and the check runs again. On your first PR the checks start once a maintainer approves them (GitHub asks for that on new contributors), and while the PR has merge conflicts they wait until you resolve them.
 - **Don't delete checkboxes** from the template; the check looks for them.
 - **CodeRabbit** reviews every PR automatically. Answer or fix each comment; ask it questions in the thread (`@coderabbitai`).
 - When your PR merges, the issue it closes gets a comment, and another when the release with it is out.

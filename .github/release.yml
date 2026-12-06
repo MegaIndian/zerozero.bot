@@ -1,5 +1,5 @@
 # Groups GitHub's "Generate release notes" by PR label. The labels come from PR titles
-# (feat: -> enhancement, fix: -> bug, ...), set by workflows/pr-checks.yml.
+# (feat: -> enhancement, fix: -> bug, ...), set by workflows/pr-bot.yml (rules in scripts/pr-checks.cjs).
 changelog:
   exclude:
     labels:
