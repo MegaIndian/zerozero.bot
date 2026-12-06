@@ -1,0 +1,50 @@
+/* Activity window and the follow / ban lines in chat */
+dialog.act-dlg { width: min(980px, 96vw); max-height: 90vh; display: none; flex-direction: column; }
+dialog.act-dlg[open] { display: flex; }
+.act-feed { display: grid; gap: 4px; font-size: 12.5px; margin-bottom: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.act-feed .act-ok { color: var(--muted-foreground); }
+.act-state button { margin-left: 6px; padding: 2px 10px; font-size: 12px; }
+.act-state.error { color: var(--destructive); }
+.act-state.reconnect, .act-state.signed-out { color: var(--warning); }
+.act-state code { font: 700 14px var(--font-mono); letter-spacing: .08em; }
+.act-note { color: var(--muted-foreground); font-size: 12px; }
+.act-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.act-chips button { font-size: 12.5px; padding: 4px 12px; border-radius: 999px; }
+.act-chips button.active { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+.act-controls { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 10px; }
+.act-controls label { margin-bottom: 8px; }
+.act-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 4px 0 8px; }
+.act-tile { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+.act-tile span { display: block; font-size: 11px; color: var(--muted-foreground); }
+.act-tile b { font: 600 16px var(--font-mono); font-variant-numeric: tabular-nums; }
+#act-count { margin: 0 0 6px; }
+.act-scroll { overflow: auto; min-height: 120px; flex: 1; border: 1px solid var(--border); border-radius: 8px; }
+.act-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.act-table th { position: sticky; top: 0; background: var(--card); color: var(--muted-foreground); font-weight: 500; text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.act-table td { padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.act-table td.when { white-space: nowrap; color: var(--muted-foreground); font: 12px var(--font-mono); }
+.act-table td.what { white-space: nowrap; }
+.act-table td.who { font-weight: 600; overflow-wrap: anywhere; }
+.act-table td.detail { color: var(--muted-foreground); overflow-wrap: anywhere; }
+.act-table .act-msg { color: var(--foreground); margin-top: 2px; }
+.act-table .src { display: inline-block; width: 16px; text-align: center; border-radius: 4px; font: 700 10px/16px var(--font-mono); color: #fff; }
+.act-table .src.twitch { background: var(--twitch); }
+.act-table .src.youtube { background: var(--youtube); }
+.act-table tr.ban td.what, .act-table tr.timeout td.what { color: var(--destructive); }
+.act-table tr.unban td.what { color: var(--success); }
+.act-empty { text-align: center; color: var(--muted-foreground); padding: 24px 8px !important; }
+.act-ico { display: inline-block; width: 18px; text-align: center; margin-right: 4px; }
+.act-new { background: var(--active); color: var(--foreground); }
+@media (max-width: 640px) {
+  .act-controls { grid-template-columns: 1fr 1fr; }
+  .act-controls label:last-child { grid-column: 1 / -1; }
+}
+
+/* follow / ban / timeout / unban lines in the chat list */
+.act-line { padding: 3px 12px; font-size: 13px; color: var(--muted-foreground); }
+.act-line .time { margin-right: 6px; font: 11px var(--font-mono); display: none; }
+body.show-time .act-line .time { display: inline; }
+.act-line b { color: var(--foreground); }
+.act-line.ban .act-ico, .act-line.timeout .act-ico { color: var(--destructive); }
+.act-line.follow .act-ico { color: var(--twitch); }
+.act-line.unban .act-ico { color: var(--success); }

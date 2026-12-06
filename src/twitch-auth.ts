@@ -20,6 +20,7 @@ export const HELIX_BASE = process.env.ZZB_TWITCH_HELIX_BASE || 'https://api.twit
 // user:write:chat lets chat commands post replies; channel:manage:broadcast and
 // channel:manage:polls let the Stream window change the title and category and run polls;
 // the two moderator: permissions let the chat screen time out, ban and delete messages.
+// moderator:read:followers and channel:moderate let Activity show follows and who banned whom, and why.
 export const SCOPES = [
   'channel:manage:predictions',
   'user:write:chat',
@@ -27,6 +28,8 @@ export const SCOPES = [
   'channel:manage:polls',
   'moderator:manage:banned_users',
   'moderator:manage:chat_messages',
+  'moderator:read:followers',
+  'channel:moderate',
 ];
 export const BOT_SCOPES = ['user:write:chat'];
 

@@ -10,7 +10,7 @@ import { loadSettings, saveSettings, dataDir, moveOldDataDir, type Settings } fr
 import { startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
-import { authState, bot, cancelLogin, initAuth, signOut, startLogin } from './twitch-auth.ts';
+import { authState, bot, cancelLogin, hasScope, initAuth, onAuthChange, signedInUser, signOut, startLogin } from './twitch-auth.ts';
 import { handleAiRoutes } from './ai-routes.ts';
 import { aiSettings, initAi, onChat } from './ask.ts';
 import { logChat } from './chat-log.ts';
@@ -40,6 +40,8 @@ import { initYouTubeAuth, youtubeAuthState } from './google-auth.ts';
 import { currentPolls, initStreamControls } from './stream-controls.ts';
 import { deleteTimer, initTimers, noteChat, listTimers, postNow, TIMER_LIMITS, timerState, upsertTimer } from './timers.ts';
 import { initModeration, moderate, moderationState } from './moderation.ts';
+import { ACTIVITY_KINDS, initActivity, loadActivity, summarize } from './activity.ts';
+import { FEED_SCOPES, feedState, startTwitchEvents } from './twitch-eventsub.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -64,8 +66,15 @@ function emit(event: BotEvent) {
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
   else if (event.type === 'prediction') lastPredictionEvent = event;
-  else if (event.type === 'auth' || event.type === 'bot-auth' || event.type === 'youtube-auth' || event.type === 'poll') {
-    /* replayed from authState() */
+  else if (
+    event.type === 'auth' ||
+    event.type === 'bot-auth' ||
+    event.type === 'youtube-auth' ||
+    event.type === 'poll' ||
+    event.type === 'activity' ||
+    event.type === 'activity-feed'
+  ) {
+    /* replayed from authState() / feedState(); activity is loaded from /api/activity */
   } else {
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
@@ -82,7 +91,17 @@ function restartSources() {
   for (const s of sources) s.stop();
   for (const p of ['twitch', 'youtube'] as const) emit({ type: 'viewers', platform: p, count: null });
   sources = [startTwitch(settings.twitchChannel, emit), startYouTube(settings.youtubeChannel, emit)];
+  startTwitchEvents(settings.twitchChannel, emit);
 }
+initActivity(emit);
+// Follows and ban details need the Twitch sign-in: restart that feed when it changes.
+let lastSignIn = '';
+onAuthChange(() => {
+  const key = `${signedInUser()?.login ?? ''}|${hasScope(FEED_SCOPES.follows)}|${hasScope(FEED_SCOPES.bans)}`;
+  if (key === lastSignIn) return;
+  lastSignIn = key;
+  startTwitchEvents(settings.twitchChannel, emit);
+});
 
 // Ask AI, the stats API and MCP (ai-routes.ts) read live counts and the channel from here.
 await initAi(emit);
@@ -151,6 +170,7 @@ const server = createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify(bot.authState())}\n\n`);
       res.write(`data: ${JSON.stringify(youtubeAuthState())}\n\n`);
       res.write(`data: ${JSON.stringify(currentPolls())}\n\n`);
+      res.write(`data: ${JSON.stringify(feedState())}\n\n`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
       for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
@@ -160,6 +180,23 @@ const server = createServer(async (req, res) => {
         clients.delete(res);
       });
       return;
+    }
+
+    if (url.pathname === '/api/activity' && req.method === 'GET') {
+      // ?days=7 (default 1, up to 366) or ?from=<ms>&to=<ms>; &kind=sub,gift; &platform=twitch; &q=name
+      const now = Date.now();
+      const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 1, 1 / 24), 366);
+      const to = Number(url.searchParams.get('to')) || now;
+      const from = Number(url.searchParams.get('from')) || to - days * 86_400_000;
+      const kinds = (url.searchParams.get('kind') ?? '').split(',').filter((k) => (ACTIVITY_KINDS as string[]).includes(k));
+      const platform = url.searchParams.get('platform');
+      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+      let items = await loadActivity(from, to);
+      if (platform === 'twitch' || platform === 'youtube') items = items.filter((a) => a.platform === platform);
+      if (q) items = items.filter((a) => [a.user, a.recipient, a.moderator].some((n) => n?.toLowerCase().includes(q)));
+      const summary = summarize(items);
+      if (kinds.length) items = items.filter((a) => kinds.includes(a.kind));
+      return sendJson(res, 200, { items: items.slice(0, 5000), total: items.length, summary, feed: feedState() });
     }
 
     if (url.pathname.startsWith('/api/twitch/') || url.pathname.startsWith('/api/predictions')) {

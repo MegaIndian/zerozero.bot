@@ -34,6 +34,17 @@ Hover any message (or Tab to it) and buttons appear on the right, so you never o
 
 **Twitch** uses your main Twitch sign-in. If you connected before moderation existed, the first click asks you to **Reconnect Twitch** once (two new permissions). **YouTube** uses the Stream window's YouTube sign-in: time out and ban work; single messages can't be deleted from here (YouTube's website feed and its API use different message IDs), so use Time out. Unban on YouTube works for bans made in this app since it was started.
 
+### Activity: subs, gifts, follows, bans
+
+Click **Activity** in the sidebar for one list of everything that happened, newest first:
+
+- **Twitch:** new subs and resubs (tier: Tier 1, 2, 3 or Prime, and total months), gifted subs (**who gave it, who got it**, tier; anonymous gifts say Anonymous), community gift bombs (how many), gifted subs someone kept paying for, raids (viewers), cheers (bits), bans and timeouts (how long). These come from chat and work with no sign-in.
+- **Twitch, signed in:** **follows**, and for bans and timeouts **which mod did it and the reason**, plus **unbans**. Needs your Twitch sign-in as the channel owner or one of its mods; if you signed in before this existed, press **Reconnect Twitch** in the Activity window once.
+- **YouTube:** new members (membership level), member milestones (months), gifted memberships (who bought them, how many, and who received each one) and Super Chats / Super Stickers. When a mod bans or times someone out, YouTube removes their messages; that shows as **Removed by a mod** (YouTube doesn't say which, or why). YouTube doesn't show new subscribers in live chat, so they aren't listed.
+- Filter by **Subs, Gifted, Follows, Bans & timeouts** or **Raids, bits, Super Chats**, by platform, by time (3 hours to a year), or by a name (matches the viewer, the gift receiver or the mod). Tiles count new subs, resubs, gifted subs, follows, bans, timeouts, raids, bits and Super Chats for what you picked.
+- Follows, bans, timeouts and unbans also get a short line in the chat list.
+- Saved in the app-data folder (`activity/`, one small file per day), never in the project folder; the same list is at `GET /api/activity?days=7` (`&kind=gift,gift-bomb`, `&platform=twitch`, `&q=name`).
+
 ### Twitch Predictions
 
 Click **Predictions**, then **Connect Twitch** once: the app shows a code, you approve it on twitch.tv/activate, and it stays signed in. Your channel must be Affiliate or Partner.
