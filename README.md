@@ -73,11 +73,13 @@ Three ways to ask, all reading the same files:
 
 #### It can build things too
 
-Ask in plain words and it makes the chat command or timed message for you. It shows up in the Commands window like one you made yourself:
+Ask in plain words and it makes the chat command, timed message, on-stream text or alert for you. Commands show up in the Commands window like ones you made yourself; text and alerts in the On stream window:
 
 - "I want a link to my YouTube channel" → `!youtube` (and `!yt`) replying `Watch the YouTube channel: https://www.youtube.com/@yourhandle`
 - "Make !discord say https://discord.gg/… and post it every 20 minutes while I'm live"
 - "Rename !dc to !discord", "only mods can use !so", "delete !oldlink"
+- "Show my viewer count top right", "put the last sub in the bottom left"
+- "An alert for every new sub with a chime", "a bigger alert with a fanfare for 500+ bits", "a raid alert for raids of 10 or more" (it plays a test so you see it)
 
 Links to your own Twitch and YouTube come from your Channels settings. For any other link it uses only the URL you give it, and asks if you didn't give one; it never makes one up. Every change is listed under Ask AI → *What the AI built*, each with an **Undo** button.
 
@@ -98,6 +100,10 @@ Scripts can use the plain HTTP version: `GET /api/stats` lists the tools, and `G
 | `list_commands` | Every chat command and timed message |
 | `create_command` / `update_command` / `delete_command` | Build or change a chat command (logged, undoable) |
 | `create_timed_message` / `update_timed_message` / `delete_timed_message` | Build or change a timed message (logged, undoable) |
+| `list_overlays` | Every on-stream text box and alert, the live values, and the OBS address |
+| `create_overlay_text` / `update_overlay_text` / `delete_overlay_text` | Build or change on-stream text (logged, undoable) |
+| `create_alert` / `update_alert` / `delete_alert` | Build or change an alert (logged, undoable) |
+| `test_alert` | Play an alert on stream with made-up details |
 
 Times can be written as `2026-12-05T21:00`, `2026-12-05`, `now`, `today`, `yesterday`, `this hour`, `this week`, `2h ago` and similar, in your computer's time zone. Data exists only for times the app was running. Turn off chat saving under *!ask in chat* if you'd rather not keep it.
 
@@ -115,6 +121,16 @@ Click **Stream** in the sidebar.
 Click **Overlays** in the sidebar. Pick a Browser Source (**Challenge ladder** or **Chat**), change the background (transparent, black or any colour), colours and size, and watch the live preview change. Press **Copy link** and paste it into an OBS Browser Source, at the width and height shown under the link.
 
 **Challenge ladder:** an on-stream card for challenges like "every time I get caught, I eat a hotter pepper". Caught = one rung up, clean escape = one rung down, with Undo and Reset. Edit the rungs (name, detail, colour) on the same page; the default is a five-pepper ladder. Run it from the Overlays page, from an OBS dock (link on the page), or with keys C / E / U / R after right-clicking the source and choosing Interact. Progress is saved, so a restart picks up where you left off.
+
+### On stream: text and alerts
+
+Add one Browser Source in OBS: `http://127.0.0.1:4777/stage.html`, 1920 × 1080. Everything below shows there (transparent everywhere else), and updates without refreshing. `?only=alerts` or `?only=text` shows just one kind.
+
+- **Text boxes** go in one of nine spots on screen and fill in live values: `{viewers}`, `{twitch_viewers}`, `{youtube_viewers}`, `{peak_today}`, `{messages_today}`, `{chatters_today}`, `{last_chatter}`, `{last_sub}`, `{last_gift}`, `{last_bits}`, `{last_raid}`, `{last_superchat}`, `{last_member}`, `{time}`.
+- **Alerts** pop up with a sound (chime, bell, pop or fanfare, made in the page, no files) for Twitch subs, resubs, gifted subs (a gift bomb counts once), bits and raids, and YouTube Super Chats, Super Stickers and new members. Give an alert a minimum to make tiers: when several match, the highest minimum wins. Alerts play one at a time.
+- The **On stream** window shows a live preview, the OBS address, and every text box and alert with Test, Show/Hide and Delete. Type what you want there and Ask AI builds it.
+
+Twitch follows aren't available yet (they need a different Twitch connection).
 
 ### In OBS
 

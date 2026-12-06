@@ -105,6 +105,14 @@ function runsToParts(runs: Run[] | undefined): MessagePart[] {
   return parts;
 }
 
+/** "$5.00" -> 5, "CA$10.00" -> 10, "€1,50" -> 1.5, "₹1,000.00" -> 1000. */
+export function moneyValue(text: string): number | undefined {
+  let s = text.replace(/[^\d.,]/g, '');
+  s = s.includes('.') ? s.replace(/,/g, '') : s.replace(',', '.');
+  const n = Number.parseFloat(s);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function simple(t: any): string {
   if (!t) return '';
   if (typeof t.simpleText === 'string') return t.simpleText;
@@ -196,6 +204,7 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
       time: r.timestampUsec ? Math.floor(Number(r.timestampUsec) / 1000) : Date.now(),
       kind: text ? 'message' : 'highlight',
       amount: simple(r.purchaseAmountText) || undefined,
+      event: paid || sticker ? { type: 'superchat', amount: moneyValue(simple(r.purchaseAmountText)) } : member ? { type: 'member' } : undefined,
     });
   };
 

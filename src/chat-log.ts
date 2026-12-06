@@ -5,7 +5,7 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dataDir } from './settings.ts';
-import type { ChatMessage, Platform } from './types.ts';
+import type { ChatMessage, Platform, StreamEventType } from './types.ts';
 
 /** One saved message, kept short on disk. */
 export interface LoggedMessage {
@@ -23,6 +23,10 @@ export interface LoggedMessage {
   h?: 1;
   /** e.g. "$5.00" or "100 bits" */
   a?: string;
+  /** sub, resub, gift, bits, raid, superchat or member */
+  e?: StreamEventType;
+  /** the event's number: gifted subs, raiders, months, bits */
+  n?: number;
 }
 
 const DAY = 86_400_000;
@@ -36,6 +40,10 @@ export function toLogged(msg: ChatMessage): LoggedMessage {
   if (msg.badges.length) out.b = msg.badges;
   if (msg.kind === 'highlight') out.h = 1;
   if (msg.amount) out.a = msg.amount;
+  if (msg.event) {
+    out.e = msg.event.type;
+    if (msg.event.amount != null) out.n = msg.event.amount;
+  }
   return out;
 }
 

@@ -1,0 +1,32 @@
+/* On stream window. Uses the app's colour tokens, with fallbacks for the older stylesheet. */
+#onstream h3 { font-size: 14px; margin: 16px 0 6px; }
+#onstream .url-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+#onstream .url-row code {
+  flex: 1; font: 12px/1.4 var(--font-mono, ui-monospace, Menlo, monospace); padding: 7px 10px; border-radius: 6px; overflow-wrap: anywhere;
+  background: var(--background, var(--bg, #0f1014)); border: 1px solid var(--border, var(--line, #262933));
+}
+/* A 16:9 preview of the 1920x1080 page, scaled down, on a checkerboard so transparent areas show. */
+#onstream .preview {
+  position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; margin-bottom: 12px;
+  border: 1px solid var(--border, var(--line, #262933)); border-radius: var(--radius, 10px);
+  background: repeating-conic-gradient(#2a2d35 0 25%, #1e2027 0 50%) 0 0 / 24px 24px;
+}
+#onstream .preview iframe {
+  position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; border: 0;
+  transform-origin: 0 0;
+}
+#onstream .describe { display: flex; gap: 8px; margin-bottom: 10px; }
+#onstream .describe input { margin: 0; flex: 1; }
+#onstream .answer {
+  white-space: pre-wrap; padding: 8px 12px; margin-bottom: 8px; font-size: 13px;
+  border: 1px solid var(--border, var(--line, #262933)); border-radius: var(--radius, 10px);
+}
+#onstream .answer.thinking { color: var(--muted-foreground, #8b8f9c); font-style: italic; }
+#onstream .answer.error { color: var(--destructive, var(--bad, #ff5c5c)); }
+#onstream .item {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 0;
+  border-bottom: 1px solid var(--border, var(--line, #262933)); font-size: 13px;
+}
+#onstream .item .what { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+#onstream .item small { color: var(--muted-foreground, #8b8f9c); }
+#onstream .item.off .what { opacity: .55; }

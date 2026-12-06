@@ -1,7 +1,7 @@
 // Twitch chat, read-only, with no login: Twitch allows anonymous "justinfan"
 // connections to read any public channel's chat over its WebSocket chat server.
 // Sending messages will need a login later (EventSub + Send Chat Message API).
-import { VIEWER_POLL_MS, type ChatSource, type Emit, type MessagePart } from './types.ts';
+import { VIEWER_POLL_MS, type ChatSource, type Emit, type MessagePart, type StreamEvent } from './types.ts';
 import { helix, signedInUser } from './twitch-auth.ts';
 import { loadTwitchBadges, twitchBadgeIcons } from './twitch-badges.ts';
 
@@ -87,6 +87,26 @@ function buildParts(text: string, emoteTag: string | undefined): MessagePart[] {
   return parts;
 }
 
+/** Turns a USERNOTICE into an alert event. Gifts that are part of a gift bomb are skipped (the bomb itself counts). */
+export function noticeEvent(tags: Record<string, string>): StreamEvent | undefined {
+  const n = (k: string) => Number(tags[k]) || undefined;
+  switch (tags['msg-id']) {
+    case 'sub':
+      return { type: 'sub', amount: n('msg-param-cumulative-months') ?? 1 };
+    case 'resub':
+      return { type: 'resub', amount: n('msg-param-cumulative-months') };
+    case 'subgift':
+      if (tags['msg-param-community-gift-id']) return undefined; // one of a gift bomb's subs
+      return { type: 'gift', amount: 1 };
+    case 'submysterygift':
+      return { type: 'gift', amount: n('msg-param-mass-gift-count') ?? 1 };
+    case 'raid':
+      return { type: 'raid', amount: n('msg-param-viewerCount') };
+    default:
+      return undefined;
+  }
+}
+
 function badgeNames(raw: string | undefined): string[] {
   if (!raw) return [];
   const names: Record<string, string> = {
@@ -150,6 +170,7 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         time: Number(tags['tmi-sent-ts']) || Date.now(),
         kind: bits > 0 ? 'highlight' : 'message',
         amount: bits > 0 ? `${bits} bits` : undefined,
+        event: bits > 0 ? { type: 'bits', amount: bits } : undefined,
       });
     } else if (command === 'USERNOTICE') {
       // Subs, resubs, gifts and raids. system-msg says what happened.
@@ -168,6 +189,7 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         parts,
         time: Number(tags['tmi-sent-ts']) || Date.now(),
         kind: 'highlight',
+        event: noticeEvent(tags),
       });
     } else if (command === 'RECONNECT') {
       ws?.close();

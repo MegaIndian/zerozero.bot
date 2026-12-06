@@ -2,9 +2,10 @@
 // can answer questions from your stream files. Two ways to connect:
 //   - stdio:  node src/mcp-stdio.ts        (works even when the app isn't running)
 //   - HTTP:   http://127.0.0.1:4777/mcp    (while the app is running; live counts are exact)
-// Tools are read-only (see ai-tools.ts). No dependencies: MCP is JSON-RPC 2.0.
+// Stats tools are read-only (ai-tools.ts); building tools (ai-build.ts) are logged with an undo.
+// No dependencies: MCP is JSON-RPC 2.0.
 import { AI_TOOLS, runTool, type AiTool } from './ai-tools.ts';
-import { buildTools, CHANGING_TOOLS } from './ai-build.ts';
+import { APP_ONLY_TOOLS, buildTools, CHANGING_TOOLS } from './ai-build.ts';
 import { aiSettings } from './ask.ts';
 import { timeZone } from './stats.ts';
 
@@ -15,11 +16,8 @@ const INSTRUCTIONS =
   'viewer counts every 30 seconds while live, and every chat message. ' +
   `Times are in the streamer's time zone (${timeZone()}). Call get_live_now first for the current time. ` +
   'Data exists only for times the zerozero.bot app was running. ' +
-  'Unless the streamer turned it off, it can also build chat commands (e.g. !youtube with their channel link) and timed messages; ' +
+  'Unless the streamer turned it off, it can also build chat commands (e.g. !youtube with their channel link), timed messages, on-stream text and alerts; ' +
   'every change is logged and can be undone in the app\'s Ask AI window. Use get_channel_info for the streamer\'s links and never invent a URL.';
-
-/** Tools that need the running app's live command list (stdio passes these to it). */
-export const APP_ONLY_TOOLS = new Set([...CHANGING_TOOLS, 'list_commands']);
 
 function tools(): AiTool[] {
   return aiSettings().mcpCanBuild ? [...AI_TOOLS, ...buildTools(() => 'an AI app (MCP)')] : AI_TOOLS;

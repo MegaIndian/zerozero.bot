@@ -15,6 +15,7 @@ import { handleAiRoutes } from './ai-routes.ts';
 import { aiSettings, initAi, onChat } from './ask.ts';
 import { logChat } from './chat-log.ts';
 import { setLiveSource } from './stats.ts';
+import { handleOnStreamRoutes, initOnStream, onChatForStage } from './onstream.ts';
 import {
   currentPrediction,
   endPrediction,
@@ -59,6 +60,7 @@ function emit(event: BotEvent) {
   if (event.type === 'chat') {
     if (aiSettings().saveChat) logChat(event);
     onChat(event);
+    onChatForStage(event);
   }
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
@@ -86,6 +88,8 @@ function restartSources() {
 // Ask AI, the stats API and MCP (ai-routes.ts) read live counts and the channel from here.
 await initAi(emit);
 setLiveSource(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
+// On-stream text and alerts (onstream.ts), shown at /stage.html.
+await initOnStream(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -301,6 +305,7 @@ const server = createServer(async (req, res) => {
       }
     }
 
+    if (await handleOnStreamRoutes(req, res, url, { allowedChange: allowedChange(req), readBody: () => readBody(req), sendJson })) return;
     if (await handleAiRoutes(req, res, url, { allowedChange: allowedChange(req), sameOrigin: sameOrigin(req), readBody: () => readBody(req), sendJson })) return;
 
     // Static files from public/

@@ -1,5 +1,6 @@
 // Lets the AI build things in the bot, not just answer: chat commands ("make a !youtube
-// command with my channel link") and timed messages ("post my Discord every 20 minutes").
+// command with my channel link"), timed messages ("post my Discord every 20 minutes"),
+// on-stream text ("show my viewer count top right") and alerts ("a big alert for 500+ bits").
 // Changes go through the same code as the Commands window (commands.ts, timers.ts), so
 // they show up there and follow the same limits. Every change is logged with an undo.
 //
@@ -12,9 +13,24 @@ import { dataDir, loadSettings } from './settings.ts';
 import { deleteCommand, LIMITS, listCommands, normalizeTrigger, upsertCommand, type Command } from './commands.ts';
 import { deleteTimer, listTimers, TIMER_LIMITS, upsertTimer, type Timer } from './timers.ts';
 import { normalizeTwitchChannel } from './twitch.ts';
+import {
+  ANIMATIONS, BACKGROUNDS, deleteAlert, deleteTextBox, EVENT_TYPES, LIMITS as STAGE_LIMITS, listAlerts, listTextBoxes,
+  PLACEHOLDERS, POSITIONS, SOUNDS, testAlert, upsertAlert, upsertTextBox, type Alert, type TextBox,
+} from './onstream.ts';
 import type { AiTool } from './ai-tools.ts';
 
 // ---------- change log with undo ----------
+
+type Kind = 'command' | 'timer' | 'text' | 'alert';
+type Item = Command | Timer | TextBox | Alert;
+
+/** How to list, save and delete each kind of thing, so undo works the same for all. */
+const STORES: Record<Kind, { list: () => readonly { id: string }[]; upsert: (raw: any) => Promise<unknown>; remove: (id: string) => Promise<void> }> = {
+  command: { list: listCommands, upsert: upsertCommand, remove: deleteCommand },
+  timer: { list: listTimers, upsert: upsertTimer, remove: deleteTimer },
+  text: { list: listTextBoxes, upsert: upsertTextBox, remove: deleteTextBox },
+  alert: { list: listAlerts, upsert: upsertAlert, remove: deleteAlert },
+};
 
 export interface Change {
   id: string;
@@ -22,11 +38,11 @@ export interface Change {
   /** Who asked for it: "you (Ask AI)", "MCP app", or "mod viewer_01 in Twitch chat". */
   by: string;
   summary: string;
-  kind: 'command' | 'timer';
+  kind: Kind;
   /** What it looked like before (null when it was created). */
-  before: Command | Timer | null;
+  before: Item | null;
   /** What it looks like now (null when it was deleted). */
-  after: Command | Timer | null;
+  after: Item | null;
   undone?: boolean;
 }
 
@@ -73,26 +89,13 @@ export async function undoChange(id: string): Promise<Change> {
   const c = changes.find((x) => x.id === id);
   if (!c) throw new Error('That change is no longer in the list.');
   if (c.undone) throw new Error('That change was already undone.');
-  if (c.kind === 'command') {
-    const after = c.after as Command | null;
-    const before = c.before as Command | null;
-    const current = after ? listCommands().find((x) => x.id === after.id) : undefined;
-    if (before) {
-      const exists = listCommands().some((x) => x.id === before.id);
-      await upsertCommand(exists ? before : { ...before, id: undefined });
-    } else if (current) {
-      await deleteCommand(current.id);
-    }
-  } else {
-    const after = c.after as Timer | null;
-    const before = c.before as Timer | null;
-    const current = after ? listTimers().find((x) => x.id === after.id) : undefined;
-    if (before) {
-      const exists = listTimers().some((x) => x.id === before.id);
-      await upsertTimer(exists ? before : { ...before, id: undefined });
-    } else if (current) {
-      await deleteTimer(current.id);
-    }
+  const store = STORES[c.kind];
+  const exists = (id?: string) => Boolean(id && store.list().some((x) => x.id === id));
+  if (c.before) {
+    // Put the old version back (as a new item if it was deleted since).
+    await store.upsert(exists(c.before.id) ? c.before : { ...c.before, id: undefined });
+  } else if (c.after && exists(c.after.id)) {
+    await store.remove(c.after.id);
   }
   c.undone = true;
   await writeFile(logFile(), JSON.stringify({ version: 1, changes }, null, 2), 'utf8');
@@ -174,6 +177,10 @@ const timerProps = {
 export type Actor = () => string;
 
 export function buildTools(by: Actor): AiTool[] {
+  return [...commandTools(by), ...stageTools(by)];
+}
+
+function commandTools(by: Actor): AiTool[] {
   return [
     {
       name: 'get_channel_info',
@@ -301,6 +308,169 @@ export function buildTools(by: Actor): AiTool[] {
   ];
 }
 
+// ---------- on-stream text and alerts ----------
+
+const textProps = {
+  text: {
+    type: 'string',
+    maxLength: STAGE_LIMITS.textMax,
+    description: `What it shows. Live values in braces: ${Object.entries(PLACEHOLDERS).map(([k, v]) => `{${k}} (${v})`).join(', ')}.`,
+  },
+  position: { type: 'string', enum: [...POSITIONS], description: 'Where on screen (default top-right).' },
+  fontSize: { type: 'integer', minimum: STAGE_LIMITS.minFont, maximum: STAGE_LIMITS.maxFont, description: 'Text size in pixels on a 1080p stream (default 36).' },
+  color: { type: 'string', description: 'Text colour: #hex like "#ffd400" or a CSS colour name (default white).' },
+  background: { type: 'string', enum: [...BACKGROUNDS], description: 'Box behind the text (default dark).' },
+  enabled: { type: 'boolean', description: 'Shown or hidden.' },
+};
+const alertProps = {
+  event: { type: 'string', enum: EVENT_TYPES, description: 'What triggers it: sub (new sub), resub, gift (gifted subs), bits, raid, superchat (YouTube Super Chats and Stickers), member (new YouTube member).' },
+  minAmount: {
+    type: 'number',
+    minimum: 0,
+    description: 'Only at least this many bits / gifted subs / raiders / months, or this Super Chat value. Use it for tiers: when several alerts match, the highest minimum wins (default 0).',
+  },
+  message: {
+    type: 'string',
+    maxLength: STAGE_LIMITS.messageMax,
+    description: 'What it says. {user} (who did it), {amount} (e.g. "100 bits", "$5.00", raiders, months), {message} (what they wrote), {platform}.',
+  },
+  durationSeconds: { type: 'integer', minimum: 2, maximum: STAGE_LIMITS.maxDuration, description: 'How long it stays up (default 6).' },
+  sound: { type: 'string', enum: [...SOUNDS], description: 'Sound it plays (default chime).' },
+  animation: { type: 'string', enum: [...ANIMATIONS], description: 'How it appears (default pop).' },
+  color: { type: 'string', description: 'Glow and border colour, #hex or CSS name (default purple).' },
+  emoji: { type: 'string', description: 'One emoji shown above the text (default 🎉).' },
+  platforms: { type: 'array', items: { type: 'string', enum: ['twitch', 'youtube'] }, description: 'Where it listens (default both).' },
+  enabled: { type: 'boolean', description: 'On or off.' },
+};
+const TEXT_FIELDS: (keyof TextBox)[] = ['name', 'text', 'position', 'fontSize', 'color', 'background', 'enabled'];
+const ALERT_FIELDS: (keyof Alert)[] = ['name', 'event', 'minAmount', 'message', 'durationSeconds', 'sound', 'animation', 'color', 'emoji', 'platforms', 'enabled'];
+const describeText = (t: TextBox) => `text box "${t.name}" showing "${t.text}" at ${t.position}${t.enabled ? '' : ' (hidden)'}`;
+const describeAlert = (a: Alert) =>
+  `${a.event} alert "${a.name}"${a.minAmount ? ` for ${a.minAmount}+` : ''} saying "${a.message}" with ${a.sound === 'none' ? 'no sound' : `a ${a.sound}`}${a.enabled ? '' : ' (off)'}`;
+
+function findByName<T extends { name: string }>(list: readonly T[], name: unknown, what: string): T {
+  const n = String(name ?? '').trim().toLowerCase();
+  const hit = list.find((x) => x.name.toLowerCase() === n) ?? (n ? list.find((x) => x.name.toLowerCase().includes(n)) : undefined);
+  if (!hit) throw new Error(`There is no ${what} called "${name}". Existing: ${list.map((x) => x.name).join(', ') || 'none'}.`);
+  return hit;
+}
+
+const STAGE_URL = `http://127.0.0.1:${Number(process.env.PORT) || 4777}/stage.html`;
+
+function stageTools(by: Actor): AiTool[] {
+  const done = async (kind: Kind, before: Item | null, after: Item | null, summary: string) => {
+    const c = await record({ by: by(), kind, before, after, summary });
+    return { done: c.summary, changeId: c.id, obs: `Shows in the OBS Browser Source ${STAGE_URL} (1920x1080).` };
+  };
+  return [
+    {
+      name: 'list_overlays',
+      description: 'Every on-stream text box and alert, the live {placeholders} text boxes can use, and the OBS Browser Source address.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      run: async () => ({
+        obsBrowserSource: `${STAGE_URL} (1920x1080; add ?only=alerts or ?only=text for just one kind)`,
+        textBoxes: listTextBoxes().map((t) => ({ ...t, summary: describeText(t) })),
+        alerts: listAlerts().map((a) => ({ ...a, summary: describeAlert(a) })),
+        placeholders: PLACEHOLDERS,
+        note: 'Follows on Twitch are not available yet.',
+      }),
+    },
+    {
+      name: 'create_overlay_text',
+      description:
+        'Puts text on stream, e.g. "Viewers: {viewers}" top-right, "Last sub: {last_sub}", or a fixed line like "!discord to join". Updates live. Logged with an undo.',
+      inputSchema: {
+        type: 'object',
+        properties: { name: { type: 'string', maxLength: STAGE_LIMITS.nameMax, description: 'Short label, e.g. "Viewer count".' }, ...textProps },
+        required: ['text'],
+        additionalProperties: false,
+      },
+      run: async (a) => {
+        const after = await upsertTextBox(pick<TextBox>(a, TEXT_FIELDS));
+        return done('text', null, after, `Made ${describeText(after)}`);
+      },
+    },
+    {
+      name: 'update_overlay_text',
+      description: 'Changes an on-stream text box (text, position, size, colours, shown or hidden). Only the given fields change. Logged with an undo.',
+      inputSchema: {
+        type: 'object',
+        properties: { textBox: { type: 'string', description: 'Its name.' }, newName: { type: 'string', maxLength: STAGE_LIMITS.nameMax }, ...textProps },
+        required: ['textBox'],
+        additionalProperties: false,
+      },
+      run: async (a) => {
+        const before = findByName(listTextBoxes(), a.textBox, 'text box');
+        const fields = pick<TextBox>(a, TEXT_FIELDS);
+        if (a.newName) fields.name = String(a.newName);
+        const after = await upsertTextBox({ ...before, ...fields, id: before.id });
+        return done('text', before, after, `Changed text box "${before.name}": now ${describeText(after)}`);
+      },
+    },
+    {
+      name: 'delete_overlay_text',
+      description: 'Removes an on-stream text box. Logged with an undo. Only when explicitly asked to delete or remove it (to hide it, set enabled false).',
+      inputSchema: { type: 'object', properties: { textBox: { type: 'string', description: 'Its name.' } }, required: ['textBox'], additionalProperties: false },
+      run: async (a) => {
+        const before = findByName(listTextBoxes(), a.textBox, 'text box');
+        await deleteTextBox(before.id);
+        return done('text', before, null, `Deleted text box "${before.name}"`);
+      },
+    },
+    {
+      name: 'create_alert',
+      description:
+        'Builds an on-stream alert with a sound, e.g. for every new sub, or a bigger one for 500+ bits or raids of 20+. Logged with an undo. Afterwards call test_alert so the streamer sees it.',
+      inputSchema: {
+        type: 'object',
+        properties: { name: { type: 'string', maxLength: STAGE_LIMITS.nameMax, description: 'Short label, e.g. "Big bits".' }, ...alertProps },
+        required: ['event', 'message'],
+        additionalProperties: false,
+      },
+      run: async (a) => {
+        const after = await upsertAlert(pick<Alert>(a, ALERT_FIELDS));
+        return done('alert', null, after, `Made ${describeAlert(after)}`);
+      },
+    },
+    {
+      name: 'update_alert',
+      description: 'Changes an alert (what triggers it, minimum, text, sound, look, on/off). Only the given fields change. Logged with an undo.',
+      inputSchema: {
+        type: 'object',
+        properties: { alert: { type: 'string', description: 'Its name.' }, newName: { type: 'string', maxLength: STAGE_LIMITS.nameMax }, ...alertProps },
+        required: ['alert'],
+        additionalProperties: false,
+      },
+      run: async (a) => {
+        const before = findByName(listAlerts(), a.alert, 'alert');
+        const fields = pick<Alert>(a, ALERT_FIELDS);
+        if (a.newName) fields.name = String(a.newName);
+        const after = await upsertAlert({ ...before, ...fields, id: before.id });
+        return done('alert', before, after, `Changed alert "${before.name}": now ${describeAlert(after)}`);
+      },
+    },
+    {
+      name: 'delete_alert',
+      description: 'Removes an alert. Logged with an undo. Only when explicitly asked to delete or remove it (to pause it, set enabled false).',
+      inputSchema: { type: 'object', properties: { alert: { type: 'string', description: 'Its name.' } }, required: ['alert'], additionalProperties: false },
+      run: async (a) => {
+        const before = findByName(listAlerts(), a.alert, 'alert');
+        await deleteAlert(before.id);
+        return done('alert', before, null, `Deleted alert "${before.name}"`);
+      },
+    },
+    {
+      name: 'test_alert',
+      description: 'Plays an alert on stream right now with made-up details (viewer_01), so the streamer can see and hear it. Changes nothing.',
+      inputSchema: { type: 'object', properties: { alert: { type: 'string', description: 'Its name.' } }, required: ['alert'], additionalProperties: false },
+      run: async (a) => {
+        const al = testAlert(findByName(listAlerts(), a.alert, 'alert').id);
+        return { played: `Test of "${al.name}" is showing on ${STAGE_URL}.` };
+      },
+    },
+  ];
+}
+
 /** Names of the tools that change something (MCP marks them; stdio MCP sends them to the running app). */
 export const CHANGING_TOOLS = new Set([
   'create_command',
@@ -309,4 +479,13 @@ export const CHANGING_TOOLS = new Set([
   'create_timed_message',
   'update_timed_message',
   'delete_timed_message',
+  'create_overlay_text',
+  'update_overlay_text',
+  'delete_overlay_text',
+  'create_alert',
+  'update_alert',
+  'delete_alert',
 ]);
+
+/** Tools that need the running app's live state; MCP over stdio passes these to it. */
+export const APP_ONLY_TOOLS = new Set([...CHANGING_TOOLS, 'list_commands', 'list_overlays', 'test_alert']);

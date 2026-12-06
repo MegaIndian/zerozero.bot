@@ -29,6 +29,16 @@ export interface ChatMessage {
   kind: 'message' | 'highlight';
   /** e.g. "$5.00" for a Super Chat or "100 bits" for a cheer */
   amount?: string;
+  /** What happened, for subs, gifts, raids, bits, Super Chats and memberships (alerts use it). */
+  event?: StreamEvent;
+}
+
+export type StreamEventType = 'sub' | 'resub' | 'gift' | 'bits' | 'raid' | 'superchat' | 'member';
+
+export interface StreamEvent {
+  type: StreamEventType;
+  /** Bits, gifted subs, raiders, months subscribed, or the Super Chat value in its own currency. */
+  amount?: number;
 }
 
 export type ConnectionState = 'off' | 'connecting' | 'connected' | 'waiting' | 'error';

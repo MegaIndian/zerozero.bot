@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>zerozero.bot · On stream</title>
+  <!-- OBS Browser Source: 1920 x 1080. ?only=alerts or ?only=text shows just one kind;
+       ?box=<name> shows one text box. Transparent everywhere except the graphics. -->
+  <style>
+    /* Same light/dark as the app, or Chrome paints the preview frame white. */
+    :root { color-scheme: light dark; }
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+    body { font: 700 36px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff; }
+    #grid {
+      position: fixed; inset: 0; padding: 36px; box-sizing: border-box;
+      display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 16px;
+    }
+    .cell { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .cell.top-left, .cell.top-center, .cell.top-right { justify-content: flex-start; }
+    .cell.middle-left, .cell.center, .cell.middle-right { justify-content: center; }
+    .cell.bottom-left, .cell.bottom-center, .cell.bottom-right { justify-content: flex-end; }
+    .cell.top-left, .cell.middle-left, .cell.bottom-left { align-items: flex-start; text-align: left; }
+    .cell.top-center, .cell.center, .cell.bottom-center { align-items: center; text-align: center; }
+    .cell.top-right, .cell.middle-right, .cell.bottom-right { align-items: flex-end; text-align: right; }
+    .box { padding: .25em .6em; border-radius: .35em; max-width: 100%; overflow-wrap: anywhere; text-shadow: 0 2px 6px rgba(0,0,0,.55); }
+    .box.dark { background: rgba(10,10,12,.72); }
+    .box.light { background: rgba(255,255,255,.88); text-shadow: none; }
+    .box.accent { background: #346bf1; text-shadow: none; }
+
+    #alert {
+      position: fixed; left: 50%; top: 14%; transform: translateX(-50%);
+      min-width: 520px; max-width: 1300px; padding: 28px 48px; border-radius: 22px; text-align: center;
+      background: rgba(10,10,12,.86); border: 6px solid var(--c, #a970ff);
+      box-shadow: 0 0 60px var(--c, #a970ff); font-size: 54px; opacity: 0; pointer-events: none;
+    }
+    #alert .emoji { font-size: 96px; line-height: 1; margin-bottom: 8px; }
+    #alert.show.pop { animation: pop-in .5s cubic-bezier(.2,1.6,.4,1) forwards; }
+    #alert.show.slide { animation: slide-in .5s ease-out forwards; }
+    #alert.show.fade { animation: fade-in .6s ease forwards; }
+    #alert.hide { animation: fade-out .5s ease forwards; }
+    @keyframes pop-in { from { opacity: 0; transform: translateX(-50%) scale(.3); } to { opacity: 1; transform: translateX(-50%) scale(1); } }
+    @keyframes slide-in { from { opacity: 0; transform: translate(-50%, -160%); } to { opacity: 1; transform: translate(-50%, 0); } }
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+  </style>
+</head>
+<body>
+  <div id="grid"></div>
+  <div id="alert"><div class="emoji"></div><div class="text"></div></div>
+  <script src="/stage.js"></script>
+</body>
+</html>
