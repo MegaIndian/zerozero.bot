@@ -71,6 +71,19 @@ async function start() {
       'app.asar.unpacked',
     );
     process.argv.push('--no-open'); // the app has its own window; don't open a browser tab
+    // The chat screen's Update button talks to this through the server (/api/update).
+    globalThis.__zzbUpdate = {
+      status: () => ({
+        current: app.getVersion(),
+        state: app.isPackaged ? update.state : 'unpackaged',
+        version: update.version,
+        percent: update.percent,
+        detail: update.detail,
+        platform: process.platform,
+      }),
+      check: () => checkForUpdates(),
+      install: installUpdate,
+    };
     await import('./build/server/server.mjs');
   }
   await waitForServer();
@@ -210,6 +223,7 @@ function newer(a, b) {
 let updater = null;
 async function checkForUpdates(manual = false) {
   if (!app.isPackaged || process.env.ZZ_SNAPSHOT) return;
+  if (['checking', 'downloading', 'ready'].includes(update.state)) return; // already on it
   setUpdate({ state: 'checking' });
   try {
     if (process.platform === 'darwin') {
@@ -218,15 +232,24 @@ async function checkForUpdates(manual = false) {
       });
       if (res.status === 404) return setUpdate({ state: 'none' });
       if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-      const { tag_name: tag, html_url: url } = await res.json();
-      if (tag && newer(tag, app.getVersion())) setUpdate({ state: 'available', version: tag.replace(/^v/, ''), url });
+      const { tag_name: tag, html_url: url, assets = [] } = await res.json();
+      // The .dmg for this Mac's chip, so Update downloads it straight away.
+      const dmg = assets.find((a) => a.name?.endsWith(`-mac-${process.arch}.dmg`))?.browser_download_url;
+      if (tag && newer(tag, app.getVersion())) setUpdate({ state: 'available', version: tag.replace(/^v/, ''), url: dmg || url });
       else setUpdate({ state: 'none' });
     } else {
       if (!updater) {
         ({ autoUpdater: updater } = (await import('electron-updater')).default);
         updater.autoDownload = true;
         updater.autoInstallOnAppQuit = true;
-        updater.on('update-available', (i) => setUpdate({ state: 'downloading', version: i.version }));
+        updater.allowPrerelease = false; // stable releases only
+        // Testing only: point at a local folder of release files instead of GitHub.
+        if (process.env.ZZB_UPDATE_FEED) updater.setFeedURL({ provider: 'generic', url: process.env.ZZB_UPDATE_FEED });
+        updater.on('update-available', (i) => setUpdate({ state: 'downloading', version: i.version, percent: 0 }));
+        updater.on('download-progress', (p) => {
+          const percent = Math.floor(p.percent);
+          if (percent !== update.percent) setUpdate({ state: 'downloading', version: update.version, percent });
+        });
         updater.on('update-not-available', () => setUpdate({ state: 'none' }));
         updater.on('update-downloaded', (i) => setUpdate({ state: 'ready', version: i.version }));
         updater.on('error', (err) => setUpdate({ state: 'error', detail: err?.message }));
@@ -248,6 +271,19 @@ async function checkForUpdates(manual = false) {
   }
 }
 
+// The Update button: restart into a downloaded update (Windows, Linux), open
+// the new .dmg (Mac), or check now if nothing is waiting.
+function installUpdate() {
+  if (update.state === 'ready' && updater) {
+    quitting = true;
+    setImmediate(() => updater.quitAndInstall(false, true)); // silent install, reopen after
+  } else if (update.state === 'available') {
+    shell.openExternal(update.url || RELEASES);
+  } else {
+    checkForUpdates();
+  }
+}
+
 function startUpdateChecks() {
   setTimeout(() => checkForUpdates(), 15000);
   setInterval(() => checkForUpdates(), SIX_HOURS);
@@ -259,12 +295,12 @@ function updateMenuItems() {
   if (update.state === 'ready') {
     items.push({
       label: `Restart to update to ${update.version}`,
-      click: () => { quitting = true; updater.quitAndInstall(); },
+      click: installUpdate,
     });
   } else if (update.state === 'available') {
-    items.push({ label: `Download zerozero.bot ${update.version}`, click: () => shell.openExternal(update.url || RELEASES) });
+    items.push({ label: `Download zerozero.bot ${update.version}`, click: installUpdate });
   } else if (update.state === 'downloading') {
-    items.push({ label: `Downloading update ${update.version}…`, enabled: false });
+    items.push({ label: `Downloading update ${update.version}… ${update.percent ?? 0}%`, enabled: false });
   } else if (update.state === 'checking') {
     items.push({ label: 'Checking for updates…', enabled: false });
   } else {

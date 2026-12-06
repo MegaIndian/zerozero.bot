@@ -37,7 +37,7 @@ import { authState, bot, cancelLogin, hasScope, initAuth, onAuthChange, signedIn
 import { handleAiRoutes } from './ai-routes.ts';
 import { aiSettings, initAi, loadAiSettings, onChat } from './ask.ts';
 import { logChat } from './chat-log.ts';
-import { setLiveSource } from './stats.ts';
+import { setLiveSource, liveNow } from './stats.ts';
 import { handleOnStreamRoutes, initOnStream, onChatForStage, reloadOnStream } from './onstream.ts';
 import {
   currentPrediction,
@@ -81,6 +81,13 @@ import {
   ttsState,
   updateSettings as updateTts,
 } from './tts.ts';
+
+/** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
+type UpdateHook = {
+  status: () => { current: string; state: string; version?: string; percent?: number; detail?: string };
+  check: () => Promise<void>;
+  install: () => void;
+};
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -511,6 +518,19 @@ const server = createServer(async (req, res) => {
         return sendJson(res, 400, { error: (err as Error).message });
       }
       return sendJson(res, 404, { error: 'Unknown request.' });
+    }
+
+    // Updates: only the desktop app can update itself; it plugs in this hook
+    // before starting the server. Run from source (`npm start`), there is none.
+    if (url.pathname === '/api/update' || url.pathname === '/api/update/check' || url.pathname === '/api/update/install') {
+      const hook = (globalThis as { __zzbUpdate?: UpdateHook }).__zzbUpdate;
+      if (!hook) return sendJson(res, 200, { desktop: false });
+      const status = async () => ({ desktop: true, ...hook.status(), live: (await liveNow()).live });
+      if (url.pathname === '/api/update' && req.method === 'GET') return sendJson(res, 200, await status());
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      if (url.pathname === '/api/update/check') await hook.check();
+      else hook.install();
+      return sendJson(res, 200, await status());
     }
 
     if (url.pathname === '/api/settings') {

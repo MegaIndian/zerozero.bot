@@ -379,3 +379,20 @@ body[data-profile="other"] #sidebar { box-shadow: inset 3px 0 0 var(--warning); 
   color: var(--warning); background: var(--warning-surface); border: 1px solid var(--warning);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 110px;
 }
+
+/* Update button (desktop app only), bottom of the sidebar. */
+.update { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }
+.update-button {
+  width: 100%; text-align: left; font-size: 13px; padding: 6px 8px; border-radius: 8px;
+  background: transparent; border: 1px solid var(--border); color: var(--muted-foreground); cursor: pointer;
+}
+.update-button:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
+.update-button:disabled { cursor: default; opacity: .8; }
+.update[data-state="ready"] .update-button,
+.update[data-state="available"] .update-button {
+  background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); font-weight: 600;
+}
+.update[data-state="ready"] .update-button:hover,
+.update[data-state="available"] .update-button:hover { background: color-mix(in srgb, var(--primary) 88%, #fff); }
+.update[data-confirm] .update-button { background: var(--warning); border-color: var(--warning); color: #111; }
+.update-note { font-size: 11px; color: var(--muted-foreground); padding: 0 2px; }
