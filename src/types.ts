@@ -35,9 +35,9 @@ export interface ViewersEvent {
   count: number | null;
 }
 
-/** Twitch sign-in and prediction updates (shapes in twitch-auth.ts and predictions.ts). */
+/** Twitch sign-in, prediction and chat-command updates (shapes in twitch-auth.ts, predictions.ts, commands.ts). */
 export interface OtherEvent {
-  type: 'auth' | 'prediction';
+  type: 'auth' | 'bot-auth' | 'prediction' | 'command';
   [key: string]: unknown;
 }
 

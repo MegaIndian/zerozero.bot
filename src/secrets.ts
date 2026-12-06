@@ -9,9 +9,11 @@ import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dataDir } from './settings.ts';
 
-const SERVICE = 'ZeroZeroBot';
+// Tests set ZZB_SECRET_SERVICE so they never touch your real sign-ins (old or new name).
+const TEST_SERVICE = process.env.ZZB_SECRET_SERVICE;
+const SERVICE = TEST_SERVICE || 'ZeroZeroBot';
 // Keychain / keyring name used before the app was called zerozero.bot.
-const OLD_SERVICE = 'OpenStreamBot';
+const OLD_SERVICE = TEST_SERVICE ? `${TEST_SERVICE}-old` : 'OpenStreamBot';
 
 function run(cmd: string, args: string[], input?: string): Promise<string> {
   return new Promise((resolve, reject) => {

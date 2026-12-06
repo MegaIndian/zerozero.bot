@@ -10,7 +10,7 @@ import { loadSettings, saveSettings, dataDir, moveOldDataDir, type Settings } fr
 import { startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
-import { authState, cancelLogin, initAuth, signOut, startLogin } from './twitch-auth.ts';
+import { authState, bot, cancelLogin, initAuth, signOut, startLogin } from './twitch-auth.ts';
 import {
   currentPrediction,
   endPrediction,
@@ -20,6 +20,17 @@ import {
   startPrediction,
 } from './predictions.ts';
 import { MAX_RANGE_MS, SAMPLE_MS, startRecorder, viewerHistory, type Series } from './viewer-history.ts';
+import {
+  deleteCommand,
+  handleChat,
+  initCommands,
+  LIMITS as COMMAND_LIMITS,
+  listCommands,
+  preview as previewCommand,
+  sendState,
+  upsertCommand,
+} from './commands.ts';
+import { deleteTimer, initTimers, noteChat, listTimers, postNow, TIMER_LIMITS, timerState, upsertTimer } from './timers.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -39,7 +50,7 @@ function emit(event: BotEvent) {
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
   else if (event.type === 'prediction') lastPredictionEvent = event;
-  else if (event.type === 'auth') {
+  else if (event.type === 'auth' || event.type === 'bot-auth') {
     /* replayed from authState() */
   } else {
     history.push(event);
@@ -47,6 +58,10 @@ function emit(event: BotEvent) {
   }
   const data = `data: ${JSON.stringify(event)}\n\n`;
   for (const res of clients) res.write(data);
+  if (event.type === 'chat') {
+    handleChat(event);
+    noteChat(event);
+  }
 }
 
 function restartSources() {
@@ -113,6 +128,7 @@ const server = createServer(async (req, res) => {
       for (const s of Object.values(lastStatus)) res.write(`data: ${JSON.stringify(s)}\n\n`);
       for (const v of Object.values(lastViewers)) res.write(`data: ${JSON.stringify(v)}\n\n`);
       res.write(`data: ${JSON.stringify(authState())}\n\n`);
+      res.write(`data: ${JSON.stringify(bot.authState())}\n\n`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
       for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
@@ -141,6 +157,14 @@ const server = createServer(async (req, res) => {
           case '/api/twitch/logout':
             await signOut();
             return sendJson(res, 200, authState());
+          case '/api/twitch/bot/login':
+            return sendJson(res, 200, await bot.startLogin());
+          case '/api/twitch/bot/cancel':
+            bot.cancelLogin();
+            return sendJson(res, 200, bot.authState());
+          case '/api/twitch/bot/logout':
+            await bot.signOut();
+            return sendJson(res, 200, bot.authState());
           case '/api/predictions/start':
             return sendJson(res, 200, {
               prediction: await startPrediction({
@@ -180,6 +204,51 @@ const server = createServer(async (req, res) => {
           series: (['twitch', 'youtube'].includes(series ?? '') ? series : 'total') as Series,
         }),
       );
+    }
+
+    if (url.pathname.startsWith('/api/timers')) {
+      if (req.method === 'GET' && url.pathname === '/api/timers') {
+        return sendJson(res, 200, { timers: listTimers(), state: timerState(), limits: TIMER_LIMITS });
+      }
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        switch (url.pathname) {
+          case '/api/timers/save':
+            return sendJson(res, 200, { timer: await upsertTimer(body), timers: listTimers() });
+          case '/api/timers/delete':
+            await deleteTimer(String(body.id ?? ''));
+            return sendJson(res, 200, { timers: listTimers() });
+          case '/api/timers/post':
+            await postNow(String(body.id ?? ''));
+            return sendJson(res, 200, { timers: listTimers() });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
+    }
+
+    if (url.pathname.startsWith('/api/commands')) {
+      if (req.method === 'GET' && url.pathname === '/api/commands') {
+        return sendJson(res, 200, { commands: listCommands(), send: sendState(), limits: COMMAND_LIMITS });
+      }
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        switch (url.pathname) {
+          case '/api/commands/save':
+            return sendJson(res, 200, { command: await upsertCommand(body), commands: listCommands() });
+          case '/api/commands/delete':
+            await deleteCommand(String(body.id ?? ''));
+            return sendJson(res, 200, { commands: listCommands() });
+          case '/api/commands/preview':
+            return sendJson(res, 200, { reply: previewCommand(String(body.response ?? ''), String(body.input ?? '')) });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
     if (url.pathname === '/api/settings') {
@@ -253,6 +322,12 @@ server.listen(PORT, HOST, () => {
   restartSources();
   initPredictions(emit);
   startRecorder(() => ({ twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count }));
-  initAuth(emit).catch((err) => console.error('Twitch sign-in check failed:', (err as Error).message));
+  initCommands(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load commands:', (err as Error).message));
+  initTimers(emit, () => lastViewers.twitch?.count != null).catch((err) =>
+    console.error('Could not load timed messages:', (err as Error).message),
+  );
+  initAuth(emit)
+    .then(() => bot.init(emit))
+    .catch((err) => console.error('Twitch sign-in check failed:', (err as Error).message));
   openBrowser(link);
 });

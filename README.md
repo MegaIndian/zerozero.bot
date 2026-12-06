@@ -31,6 +31,30 @@ Click **Predictions**, then **Connect Twitch** once: the app shows a code, you a
 
 The sign-in is stored in your computer's password store (Keychain on Mac, Windows' own encryption on Windows), never in a file in this project, and the chat screen never sees it. The app is registered on Twitch as a public client, so there is no client secret anywhere.
 
+### Chat commands
+
+Click **Commands**, then **+ New command**. Type the command (`!link`) and what the bot should say (`Here's the link: https://example.com`). When anyone types `!link` in chat, the bot posts that reply, and Twitch turns the link into a clickable link.
+
+- **Fill-ins** you can put in a reply: `{user}` (who typed it), `{target}` (the @name they typed, or them), `{args}` (everything after the command), `{1}` to `{9}` (single words after it), `{count}` (times used), `{platform}`, `{channel}`, `{random:a|b|c}` (one at random). The **Try it** box shows the reply before you save.
+- **More options:** other words that run the same command (`!discord !socials`), who can use it (everyone, subs/VIPs/members, mods, only you), how many seconds to wait between uses (mods and you skip the wait), and which platforms it answers on.
+- Each time a command runs, a small line in the app's chat says whether it was answered, skipped or failed (never shown on the OBS overlay).
+- **Bot account (optional):** in Commands, press **Connect a bot account** and approve the code while signed in to Twitch as your bot (a private window is easiest). Replies then come from the bot's name instead of yours; your main account still runs Predictions and viewer counts. Make the bot a mod (`/mod <botname>` in your chat) so slow mode and follower-only chat never block it. **Disconnect** goes back to your main account.
+- With no bot account, replies come from your main Twitch account (the same sign-in as Predictions). If you connected before commands existed, the Commands window asks you to reconnect once so it may post.
+- **YouTube:** commands typed in YouTube chat are recognised and the reply is shown in the app, but posting into YouTube chat needs a Google sign-in that isn't built yet.
+- Commands are saved in your computer's app-data folder (`commands.json`), never in this project folder.
+
+### Timed messages
+
+In **Commands**, open the **Timed messages** tab and press **+ New timed message**. Write the message (`Follow me on Instagram: https://example.com`) and how often to post it.
+
+- **Post every N minutes** (1 to 1440).
+- **Only after this many chat messages** (default 5): the message waits until people have chatted that much since it last posted, so a quiet chat isn't filled with the bot's messages. Set 0 to post on time no matter what. The bot's own messages don't count.
+- **Only while I'm live on Twitch** (on by default). Going live starts every clock fresh, so nothing posts the moment you start.
+- Two timed messages never post within a minute of each other.
+- **Post now** sends one straight away; the switch on each row turns it off without deleting it. Each row shows when it posts next and how many times it has posted.
+- Fill-ins: `{channel}`, `{count}` (times posted), `{random:a|b|c}`.
+- Posted as the bot account if one is connected, otherwise your main account; Twitch only for now. Saved in `timers.json` in the app-data folder.
+
 ### In OBS
 
 - **As a dock:** Docks → Custom Browser Docks → URL `http://127.0.0.1:4777`

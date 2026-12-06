@@ -1,0 +1,71 @@
+/* Commands window and the command lines in chat. Uses the shared tokens on :root. */
+#commands textarea {
+  display: block; width: 100%; margin-top: 5px; padding: 7px 10px; font: inherit; font-size: 14px;
+  background: var(--background); color: var(--foreground);
+  border: 1px solid var(--input); border-radius: 8px; resize: vertical;
+}
+#commands textarea:focus { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent); }
+#commands .count { float: right; font-weight: 400; font-family: var(--font-mono); }
+
+.cmd-send { margin: 0 0 14px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; }
+.cmd-send p { margin: 0; line-height: 1.9; }
+.cmd-send p + p { margin-top: 6px; }
+.cmd-send p button { margin-left: 6px; }
+.cmd-send p.hint { margin-bottom: 0; line-height: 1.5; }
+.cmd-send b { color: var(--foreground); }
+.cmd-send[data-state="ok"] { color: var(--muted-foreground); }
+.cmd-send[data-state="warn"] { background: var(--warning-surface); border-color: color-mix(in srgb, var(--warning) 35%, transparent); }
+.cmd-send a { color: var(--primary); }
+.cmd-code { font: 600 16px var(--font-mono); letter-spacing: .08em; }
+
+.cmd-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; max-height: 50vh; overflow-y: auto; }
+.cmd-row {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--card);
+}
+.cmd-row.off { opacity: .55; }
+.cmd-row input[type="checkbox"] { width: auto; margin: 0; flex: none; }
+.cmd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cmd-main b { font: 600 13px var(--font-mono); }
+.cmd-text { font-size: 12px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmd-meta { font-size: 11px; color: var(--muted-foreground); white-space: nowrap; }
+
+.cmd-vars { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 12px; }
+.cmd-vars .chip { font: 11px var(--font-mono); padding: 3px 8px; border-radius: 999px; }
+.cmd-preview { margin-bottom: 12px; }
+.cmd-preview label { margin-bottom: 6px; }
+.cmd-preview-out { margin: 0; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--muted); border-left: 3px solid var(--twitch); overflow-wrap: anywhere; }
+.cmd-preview-out:empty { display: none; }
+.cmd-more { margin-bottom: 14px; }
+.cmd-more summary { cursor: pointer; font-size: 12px; color: var(--muted-foreground); margin-bottom: 10px; }
+.cmd-platforms { border: 0; padding: 0; margin: 0 0 8px; }
+.cmd-platforms legend { font-size: 12px; font-weight: 500; color: var(--muted-foreground); margin-bottom: 6px; padding: 0; }
+#commands label.inline { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; color: var(--foreground); font-size: 13px; }
+#commands label.inline input { width: auto; margin: 0; }
+
+/* A line in the chat list each time someone uses a command. */
+.cmd-line {
+  padding: 3px 12px 3px 10px; margin: 1px 0; font-size: 12px; color: var(--muted-foreground);
+  border-left: 2px solid var(--primary);
+}
+.cmd-line .time { font: 11px var(--font-mono); margin-right: 8px; display: none; }
+body.show-time .cmd-line .time { display: inline; }
+.cmd-line .cmd-head { font-family: var(--font-mono); }
+.cmd-line.error, .cmd-line.not-connected { border-left-color: var(--destructive); }
+.cmd-line.cooldown, .cmd-line.not-allowed { border-left-color: var(--border); }
+.cmd-line.app-only { border-left-color: var(--youtube); }
+.cmd-reply { color: var(--foreground); margin-top: 2px; overflow-wrap: anywhere; }
+
+/* Tabs: Commands | Timed messages */
+.cmd-tabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--border); }
+.cmd-tabs button {
+  background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  padding: 6px 10px; color: var(--muted-foreground); font-size: 13px; margin-bottom: -1px;
+}
+.cmd-tabs button.active { color: var(--foreground); border-bottom-color: var(--primary); }
+.cmd-tabs button:hover { color: var(--foreground); }
+
+#tmr-form .count { float: right; font-weight: 400; font-family: var(--font-mono); }
+#tmr-form label.inline { margin-bottom: 14px; }
+.tmr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+@media (max-width: 480px) { .tmr-grid { grid-template-columns: 1fr; } }
