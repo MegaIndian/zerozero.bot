@@ -32,14 +32,15 @@ export const DECISION_SCHEMA = {
     suggestion_id: { type: 'string', description: 'open: id of the viewer suggestion it came from, or "".' },
     winner: { type: 'string', description: 'settle: the winning answer, exactly as written in the prediction.' },
     confidence: { type: 'number', description: 'settle: 0 to 1, how sure you are that this answer won.' },
-    evidence: { type: 'array', items: { type: 'string' }, description: 'settle: exact lines copied from the transcript or chat that prove it.' },
+    evidence: { type: 'array', items: { type: 'string' }, description: 'settle: whole transcript lines, copied exactly (without the time), where the streamer says the result.' },
   },
 } as const;
 
 const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
 /** Checks the AI's answer. Never throws; a bad answer becomes an error message. */
-export function parseDecision(raw: unknown): { ok: true; decision: Decision } | { ok: false; error: string } {
+/** `defaultWindow`: voting time when the AI sends none. */
+export function parseDecision(raw: unknown, defaultWindow = DEFAULT_WINDOW): { ok: true; decision: Decision } | { ok: false; error: string } {
   let r: any = raw;
   if (typeof r === 'string') {
     try {
@@ -59,7 +60,7 @@ export function parseDecision(raw: unknown): { ok: true; decision: Decision } | 
     const title = str(r.title, 200);
     const outcomes = (Array.isArray(r.outcomes) ? r.outcomes : []).map((o: unknown) => str(o, 200)).filter(Boolean);
     let windowSeconds = Math.round(Number(r.window_seconds ?? r.windowSeconds));
-    if (!Number.isFinite(windowSeconds) || windowSeconds <= 0) windowSeconds = DEFAULT_WINDOW;
+    if (!Number.isFinite(windowSeconds) || windowSeconds <= 0) windowSeconds = defaultWindow;
     windowSeconds = Math.min(Math.max(windowSeconds, LIMITS.minWindow), LIMITS.maxWindow);
     const problem = checkNewPrediction({ title, outcomes, windowSeconds });
     if (problem) return { ok: false, error: `The AI's prediction didn't fit Twitch's rules: ${problem}` };
@@ -130,27 +131,36 @@ export interface SettleResult {
   why: string;
 }
 
+/** Shortest proof line that counts, in words. "yes" or "i won" alone proves nothing. */
+export const PROOF_MIN_WORDS = 3;
+
+/** The answer the AI named: exact text first, then ignoring case and symbols, but only when that is unambiguous. */
+export function findOutcome(prediction: Prediction, winner: string) {
+  const exact = prediction.outcomes.filter((o) => o.title.trim().toLowerCase() === winner.trim().toLowerCase());
+  if (exact.length === 1) return exact[0];
+  const loose = prediction.outcomes.filter((o) => normalize(o.title) === normalize(winner));
+  return loose.length === 1 ? loose[0] : null; // "<5 deaths" and ">5 deaths" look the same without symbols
+}
+
 /**
  * Decides whether a "settle" may run by itself. All of these must hold:
- *   - the winner is one of the prediction's answers
+ *   - the winner is one of the prediction's answers, unambiguously
  *   - confidence is at or above the threshold
- *   - at least one proof line is really in the transcript or chat, said after the prediction opened
+ *   - at least one proof line is a whole line of the streamer's transcript (not chat: viewers who bet
+ *     could type anything), at least 3 words long, said after the prediction opened
  * Anything less goes to the streamer as one-tap buttons.
  */
-export function settleGate(d: Extract<Decision, { action: 'settle' }>, prediction: Prediction, lines: Line[], threshold: number): SettleResult {
-  const outcome = prediction.outcomes.find((o) => normalize(o.title) === normalize(d.winner)) ?? null;
-  if (!outcome) return { auto: false, outcomeId: null, proof: [], why: `"${d.winner}" is not one of the answers` };
+export function settleGate(d: Extract<Decision, { action: 'settle' }>, prediction: Prediction, transcript: Line[], threshold: number): SettleResult {
+  const outcome = findOutcome(prediction, d.winner);
+  if (!outcome) return { auto: false, outcomeId: null, proof: [], why: `"${d.winner}" is not exactly one of the answers` };
   const since = Date.parse(prediction.createdAt) || 0;
-  const heard = lines
-    .filter((l) => l.t >= since)
-    .map((l) => normalize(l.text))
-    .join(' \n ');
+  const heard = new Set(transcript.filter((l) => l.t >= since).map((l) => normalize(l.text)));
   const proof = d.evidence.filter((e) => {
     const n = normalize(e);
-    return n.length >= 3 && heard.includes(n);
+    return n.split(' ').length >= PROOF_MIN_WORDS && heard.has(n);
   });
   const pct = Math.round(d.confidence * 100);
-  if (!proof.length) return { auto: false, outcomeId: outcome.id, proof, why: `${pct}% sure, but none of its proof was said or typed after voting opened` };
+  if (!proof.length) return { auto: false, outcomeId: outcome.id, proof, why: `${pct}% sure, but it quoted nothing you said after voting opened` };
   if (d.confidence < threshold) return { auto: false, outcomeId: outcome.id, proof, why: `only ${pct}% sure (settles by itself at ${Math.round(threshold * 100)}%)` };
   return { auto: true, outcomeId: outcome.id, proof, why: `${pct}% sure` };
 }

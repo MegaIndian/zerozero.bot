@@ -73,6 +73,8 @@ test('parseDecision: voting time is clamped to 30-1800 s, missing becomes 120', 
   assert.equal(w(99999), LIMITS.maxWindow);
   assert.equal(w(undefined), 120);
   assert.equal(w(0), 120);
+  const r = parseDecision({ action: 'open', title: 'Q?', outcomes: ['A', 'B'], window_seconds: 0 }, 300);
+  assert.ok(r.ok && r.decision.action === 'open' && r.decision.windowSeconds === 300);
 });
 
 test('parseDecision: settle needs a winner; confidence 0-100 becomes 0-1 and is clamped', () => {
@@ -120,7 +122,7 @@ test('openProblem: caps how many per hour', () => {
 // ---------- confidence gate ----------
 
 const settle = (over: Partial<Extract<Decision, { action: 'settle' }>> = {}): Extract<Decision, { action: 'settle' }> => ({
-  action: 'settle', reason: 'They said so', winner: 'Yes', confidence: 0.95, evidence: ['I beat the boss on the first try'], ...over,
+  action: 'settle', reason: 'They said so', winner: 'Yes', confidence: 0.95, evidence: ['Okay, I beat the boss on the first try'], ...over,
 });
 const after = 1_000_000 + 30_000;
 const lines = [{ t: after, text: 'Okay, I BEAT the boss on the first try!!' }];
@@ -145,9 +147,32 @@ test('settleGate: exactly at the threshold settles', () => {
 test('settleGate: proof the AI made up, or said before voting opened, does not count', () => {
   const madeUp = settleGate(settle({ evidence: ['chat says yes'] }), prediction(), lines, 0.9);
   assert.equal(madeUp.auto, false);
-  assert.match(madeUp.why, /none of its proof/);
-  const early = settleGate(settle(), prediction(), [{ t: 1_000_000 - 5000, text: 'I beat the boss on the first try' }], 0.9);
+  assert.match(madeUp.why, /quoted nothing you said/);
+  const early = settleGate(settle(), prediction(), [{ t: 1_000_000 - 5000, text: 'Okay, I beat the boss on the first try' }], 0.9);
   assert.equal(early.auto, false);
+});
+
+test('settleGate: a piece of a line is not proof ("I didn’t beat the boss" does not prove "beat the boss")', () => {
+  const said = [{ t: after, text: "No, I didn't beat the boss" }];
+  assert.equal(settleGate(settle({ evidence: ['beat the boss'] }), prediction(), said, 0.9).auto, false);
+  assert.equal(settleGate(settle({ evidence: ["No, I didn't beat the boss"], winner: 'No' }), prediction(), said, 0.9).auto, true);
+});
+
+test('settleGate: proof shorter than 3 words never counts', () => {
+  const said = [{ t: after, text: 'I won' }];
+  assert.equal(settleGate(settle({ evidence: ['I won'] }), prediction(), said, 0.5).auto, false);
+});
+
+test('settleGate: answers that differ only by symbols are matched exactly or not at all', () => {
+  const p = prediction({ outcomes: [
+    { id: 'lt', title: '<5 deaths', color: 'BLUE', users: 0, points: 0 },
+    { id: 'gt', title: '>5 deaths', color: 'PINK', users: 0, points: 0 },
+  ] });
+  const said = [{ t: after, text: 'I died seven times in total' }];
+  const ev = { evidence: ['I died seven times in total'] };
+  assert.equal(settleGate(settle({ winner: '>5 deaths', ...ev }), p, said, 0.9).outcomeId, 'gt');
+  const loose = settleGate(settle({ winner: '5 deaths', ...ev }), p, said, 0.9);
+  assert.deepEqual([loose.auto, loose.outcomeId], [false, null]);
 });
 
 test('settleGate: a winner that is not one of the answers never settles', () => {

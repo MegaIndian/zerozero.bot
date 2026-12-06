@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {
   addTranscript,
   autoState,
+  featureSwitchedOff,
+  featureSwitchedOn,
   onChatForAuto,
   reloadAutoPredictions,
   saveAutoSettings,
@@ -157,7 +159,7 @@ test('settles by itself when sure and the proof was really said, after locking',
   answer({ action: 'open', title: 'Beat the boss?', outcomes: ['Yes', 'No'], window_seconds: 60 });
   await tick(true);
   addTranscript('c1', 'LETS GO I beat the boss!');
-  answer({ action: 'settle', reason: 'He said he won.', winner: 'yes', confidence: 0.96, evidence: ['I beat the boss'] });
+  answer({ action: 'settle', reason: 'He said he won.', winner: 'yes', confidence: 0.96, evidence: ['LETS GO I beat the boss!'] });
   await tick(true);
   assert.deepEqual(calls.slice(1), ['lock', 'resolve:o1']);
   const log = autoState().log[0];
@@ -261,4 +263,72 @@ test('only one window can send the transcript at a time', async () => {
   assert.deepEqual(addTranscript('window-a', 'one'), { accepted: true });
   assert.deepEqual(addTranscript('window-b', 'two'), { accepted: false });
   assert.deepEqual(autoState().transcript.map((l) => l.text), ['one']);
+});
+
+test("viewers' chat is never proof for paying out by itself", async () => {
+  await saveAutoSettings({ enabled: true });
+  addTranscript('c1', 'boss time');
+  answer({ action: 'open', title: 'Beat the boss?', outcomes: ['Yes', 'No'], window_seconds: 60 });
+  await tick(true);
+  onChatForAuto(chat('bettor', 'he beat the boss gg easy'));
+  answer({ action: 'settle', winner: 'Yes', confidence: 0.99, evidence: ['he beat the boss gg easy'] });
+  await tick(true);
+  assert.deepEqual(calls.slice(1), []);
+  assert.ok(autoState().pending);
+});
+
+test('locks voting on its own prediction, never on yours', async () => {
+  await saveAutoSettings({ enabled: true });
+  current = fakePrediction('Mine', ['A', 'B']);
+  addTranscript('c1', 'fight starts');
+  answer({ action: 'lock' });
+  await tick(true);
+  assert.deepEqual(calls, []);
+
+  current = null;
+  answer({ action: 'open', title: 'Win?', outcomes: ['Yes', 'No'], window_seconds: 60 });
+  await tick(true);
+  addTranscript('c1', 'here we go');
+  answer({ action: 'lock', reason: 'Fight started.' });
+  await tick(true);
+  assert.deepEqual(calls.slice(1), ['lock']);
+  assert.equal(autoState().log[0].kind, 'locked');
+});
+
+test('a failed AI call is tried again next round even when nothing new was said', async () => {
+  await saveAutoSettings({ enabled: true });
+  addTranscript('c1', 'boss time');
+  let n = 0;
+  setTestDeps({
+    decide: async () => { n++; if (n === 1) throw new Error('rate limited'); return { action: 'none', reason: 'ok' }; },
+    signedIn: () => true, aiProblem: () => null, currentPrediction: () => null, save: async () => {}, addActivity: (() => {}) as any,
+  });
+  await tick();
+  assert.equal(autoState().log[0].kind, 'error');
+  await tick(); // nothing new, but the last round failed
+  assert.equal(n, 2);
+  await tick(); // nothing new and the last round worked: skipped
+  assert.equal(n, 2);
+});
+
+test('switching the feature off and back on in the profile picks up where it was', async () => {
+  await saveAutoSettings({ enabled: true });
+  featureSwitchedOff();
+  assert.equal(autoState().status, 'Off.');
+  featureSwitchedOn();
+  assert.match(autoState().status, /^On\./);
+  addTranscript('c1', 'boss time');
+  answer({ action: 'open', title: 'Win?', outcomes: ['Yes', 'No'], window_seconds: 60 });
+  await tick(true);
+  assert.equal(calls.length, 1);
+});
+
+test('transcript lines keep when they were said, at most 30 s back', async () => {
+  await saveAutoSettings({ enabled: true });
+  const t = Date.now();
+  addTranscript('c1', 'said a moment ago', t - 5000);
+  addTranscript('c1', 'claims to be old', t - 600_000);
+  const lines = autoState().transcript;
+  assert.ok(Math.abs(lines.find((l) => l.text === 'said a moment ago')!.t - (t - 5000)) < 50);
+  assert.ok(lines.find((l) => l.text === 'claims to be old')!.t >= t - 30_000 - 50);
 });

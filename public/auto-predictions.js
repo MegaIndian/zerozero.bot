@@ -45,7 +45,7 @@
   dlg.setAttribute('aria-labelledby', 'ap-title');
   dlg.innerHTML = `
     <div class="dlg-head"><h2 id="ap-title">AI auto-Predictions</h2><button type="button" data-close aria-label="Close">✕</button></div>
-    <p class="hint">The AI listens to what you say and reads chat, then opens a Twitch Prediction when something is about to happen, locks it, and pays out when the result is clear. It pays out by itself only when it's sure and can quote proof; otherwise it asks you.</p>
+    <p class="hint">The AI listens to what you say and reads chat, then opens a Twitch Prediction when something is about to happen, locks it, and pays out when the result is clear. It pays out by itself only when it's sure and can quote you saying who won; otherwise it asks you.</p>
 
     <div class="ap-main">
       <label class="toggle ap-big"><input type="checkbox" data-main><span class="switch" aria-hidden="true"></span> <b>Let the AI run predictions</b></label>
@@ -76,7 +76,7 @@
       </div>
       <div class="ap-mic"><button type="button" data-mic-start class="primary" hidden>Start listening</button><span class="ap-meter" aria-hidden="true"><i data-meter></i></span><span class="status" data-mic-status>Microphone off.</span></div>
       <div class="ap-transcript" data-transcript aria-live="off"></div>
-      <p class="hint">Speech is turned into text on this computer (Whisper). The first time, the speech model downloads once (from Hugging Face). Audio is never sent anywhere; the text of the last few minutes goes only to the AI model below, and nothing is saved.</p>
+      <p class="hint">Speech is turned into text on this computer (Whisper). The first time, the speech library (jsDelivr) and model (Hugging Face) download once. Audio is never sent anywhere; the text of the last few minutes goes only to the AI model below, and nothing is saved.</p>
     </details>
 
     <details>
@@ -101,6 +101,10 @@
         <label>Minutes between AI predictions<input name="cooldownMin" type="number" min="1" max="30"></label>
         <label>Most per hour<input name="maxPerHour" type="number" min="1" max="12"></label>
         <label>Minutes of talk and chat it sees<input name="memoryMin" type="number" min="1" max="15"></label>
+        <label>Voting time if the AI doesn't pick one<select name="windowSeconds">
+          <option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option>
+          <option value="300">5 minutes</option><option value="600">10 minutes</option>
+        </select></label>
       </div>
       <label class="check"><input type="checkbox" name="announce"> Post a short line in Twitch chat when it opens one</label>
       <p class="hint">It never opens one while another prediction is running, and it only locks and pays out the ones it opened.</p>
@@ -133,7 +137,7 @@
 
   // Inputs save as soon as they change.
   for (const name of ['listen', 'suggestOn', 'announce']) field(name).onchange = (e) => save({ [name]: e.target.checked });
-  for (const name of ['suggestCooldownSec', 'cooldownMin', 'maxPerHour', 'memoryMin']) field(name).onchange = (e) => save({ [name]: Number(e.target.value) });
+  for (const name of ['suggestCooldownSec', 'cooldownMin', 'maxPerHour', 'memoryMin', 'windowSeconds']) field(name).onchange = (e) => save({ [name]: Number(e.target.value) });
   for (const name of ['suggestCommand', 'claudeModel', 'localModel', 'provider', 'speechModel', 'micId']) field(name).onchange = (e) => save({ [name]: e.target.value });
   field('thresholdPct').oninput = (e) => { $('[data-threshold-label]').textContent = `${e.target.value}%`; };
   field('thresholdPct').onchange = (e) => save({ thresholdPct: Number(e.target.value) });
@@ -163,7 +167,7 @@
     const s = state.settings;
     $('[data-main]').checked = s.enabled;
     document.getElementById('auto-live').hidden = !(s.enabled && state.active);
-    for (const k of ['listen', 'suggestOn', 'announce', 'suggestCommand', 'suggestCooldownSec', 'cooldownMin', 'maxPerHour', 'memoryMin', 'provider', 'claudeModel', 'localModel', 'speechModel', 'thresholdPct']) setVal(k, s[k]);
+    for (const k of ['listen', 'suggestOn', 'announce', 'suggestCommand', 'suggestCooldownSec', 'cooldownMin', 'maxPerHour', 'memoryMin', 'windowSeconds', 'provider', 'claudeModel', 'localModel', 'speechModel', 'thresholdPct']) setVal(k, s[k]);
     $('[data-threshold-label]').textContent = `${s.thresholdPct}%`;
     if (![...field('micId').options].some((o) => o.value === s.micId)) field('micId').append(el('option', { value: s.micId, textContent: 'Saved microphone' }));
     setVal('micId', s.micId);
@@ -231,30 +235,30 @@
   const MODELS = { tiny: 'onnx-community/whisper-tiny.en', base: 'onnx-community/whisper-base.en', small: 'onnx-community/whisper-small.en', 'base-multi': 'onnx-community/whisper-base' };
 
   const mic = (() => {
-    let stream = null;
-    let ctx = null;
-    let worker = null;
-    let release = null; // frees the lock that makes only one window per browser listen
-    let running = false;
+    // Everything one start() made, so a stop (or a newer start) can clean up exactly that.
+    let cur = null; // { id, ctx, stream, worker, release }
+    let runId = 0;
     let hold = false; // waiting for a click, or it failed: don't retry on every update
     let want = null; // { micId, model }
     let n = 0;
     const micStatus = (t) => { $('[data-mic-status]').textContent = t; };
+    const isRunning = () => cur !== null;
 
     async function hasGpu() {
       try { return Boolean(navigator.gpu && (await navigator.gpu.requestAdapter())); } catch { return false; }
     }
 
+    function cleanup(r) {
+      r.stream?.getTracks().forEach((t) => t.stop());
+      r.ctx?.close().catch(() => {});
+      r.worker?.terminate();
+      r.release?.();
+    }
+
     function stop(reason = 'Microphone off.') {
-      running = false;
-      stream?.getTracks().forEach((t) => t.stop());
-      stream = null;
-      ctx?.close().catch(() => {});
-      ctx = null;
-      worker?.terminate();
-      worker = null;
-      release?.();
-      release = null;
+      runId++; // any start() still on its way sees this and cleans up after itself
+      if (cur) cleanup(cur);
+      cur = null;
       $('[data-meter]').style.width = '0';
       $('[data-mic-start]').hidden = true;
       micStatus(reason);
@@ -267,10 +271,12 @@
     }
 
     // Cuts the sound into phrases: starts on speech, ends after a short pause or 12 seconds.
+    // onPhrase gets the audio and when the phrase started (ms).
     function chunker(rate, onPhrase) {
       let parts = [];
       let speech = 0;
       let quiet = 0;
+      let startedAt = 0;
       let floor = 0.004;
       const FRAME = rate / 10; // 100 ms
       let frame = [];
@@ -290,6 +296,7 @@
         $('[data-meter]').style.width = `${Math.min(100, Math.round(rms * 600))}%`;
         const talking = rms > Math.max(0.012, floor * 3);
         if (!talking) floor = floor * 0.95 + rms * 0.05;
+        if (talking && !speech) startedAt = Date.now() - 100;
         if (talking || speech) parts.push(f);
         if (talking) { speech++; quiet = 0; } else if (speech) quiet++;
         if (speech && (quiet >= 7 || parts.length >= 120)) {
@@ -297,7 +304,7 @@
             const all = new Float32Array(parts.reduce((a, p) => a + p.length, 0));
             let k = 0;
             for (const p of parts) { all.set(p, k); k += p.length; }
-            onPhrase(all);
+            onPhrase(all, startedAt);
           }
           parts = [];
           speech = 0;
@@ -308,64 +315,75 @@
 
     async function start(fromClick = false) {
       if (fromClick) hold = false;
-      if (running || !want) return;
+      if (cur || !want) return;
       if (!navigator.mediaDevices?.getUserMedia) return micStatus('This browser has no microphone access.');
-      running = true;
-      // Made first, while a click still counts: browsers only start sound right after one.
-      ctx = new AudioContext({ sampleRate: 16000 });
-      ctx.resume().catch(() => {});
-      // Only one window per browser listens (two windows would hear the same words twice).
-      if (navigator.locks) {
-        const got = await new Promise((resolve) => {
-          navigator.locks.request('zzb-autopredict-mic', { ifAvailable: true }, (lock) => {
-            if (!lock) { resolve(false); return; }
-            resolve(true);
-            return new Promise((r) => { release = r; });
-          });
-        });
-        if (!got) { running = false; ctx.close().catch(() => {}); ctx = null; return micStatus('Another window of the app is listening.'); }
-      }
+      const r = { id: ++runId };
+      cur = r;
+      const gone = () => r.id !== runId; // stopped, or a newer start took over
+      const quit = () => { cleanup(r); if (cur === r) cur = null; };
       try {
+        // Made first, while a click still counts: browsers only start sound right after one.
+        r.ctx = new AudioContext({ sampleRate: 16000 });
+        r.ctx.resume().catch(() => {});
+        // Only one window per browser listens (two windows would hear the same words twice).
+        if (navigator.locks) {
+          const got = await new Promise((resolve) => {
+            navigator.locks.request('zzb-autopredict-mic', { ifAvailable: true }, (lock) => {
+              if (!lock) { resolve(false); return; }
+              resolve(true);
+              return new Promise((done) => { r.release = done; });
+            });
+          });
+          if (gone()) return quit();
+          if (!got) {
+            quit();
+            hold = true; // don't ask again on every update; Start listening tries again
+            $('[data-mic-start]').hidden = false;
+            return micStatus('Another window of the app is listening. Close it, or click Start listening here once it stops.');
+          }
+        }
         // Without a recent click the browser keeps sound paused; ask for one instead of waiting.
-        await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 400))]).catch(() => {});
-        if (ctx.state !== 'running') return needClick();
+        await Promise.race([r.ctx.resume(), new Promise((res) => setTimeout(res, 400))]).catch(() => {});
+        if (gone()) return quit();
+        if (r.ctx.state !== 'running') { quit(); return needClick(); }
         micStatus('Asking for the microphone…');
-        stream = await navigator.mediaDevices.getUserMedia({
+        r.stream = await navigator.mediaDevices.getUserMedia({
           audio: { deviceId: want.micId ? { exact: want.micId } : undefined, channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         });
-        if (!running) return stop();
+        if (gone()) return quit();
         listMics();
         const gpu = await hasGpu();
+        if (gone()) return quit();
         const key = want.model === 'auto' ? (gpu ? 'base' : 'tiny') : want.model;
-        worker = new Worker('/stt-worker.js', { type: 'module' });
+        r.worker = new Worker('/stt-worker.js', { type: 'module' });
         const ready = new Promise((resolve, reject) => {
-          worker.onmessage = (e) => {
+          r.worker.onmessage = (e) => {
             const m = e.data;
             if (m.type === 'progress') micStatus(`Downloading the speech model (once): ${m.percent}%`);
             else if (m.type === 'note') micStatus(m.message);
             else if (m.type === 'ready') resolve(m.device);
             else if (m.type === 'error') reject(new Error(m.message));
           };
-          worker.onerror = (e) => reject(new Error(e.message || 'The speech worker stopped.'));
+          r.worker.onerror = (e) => reject(new Error(e.message || 'The speech worker stopped.'));
         });
         micStatus('Loading the speech model…');
-        worker.postMessage({ type: 'load', model: MODELS[key], device: gpu ? 'webgpu' : 'wasm' });
+        r.worker.postMessage({ type: 'load', model: MODELS[key], device: gpu ? 'webgpu' : 'wasm' });
         const dev = await ready;
-        if (!running) return stop();
+        if (gone()) return quit();
 
         let busy = false;
         const backlog = [];
         const next = () => {
-          if (busy || !backlog.length || !worker) return;
+          if (busy || !backlog.length || gone()) return;
           busy = true;
-          const audio = backlog.shift();
-          worker.postMessage({ type: 'audio', id: ++n, audio, multilingual: key === 'base-multi' }, [audio.buffer]);
+          const { audio, at } = backlog.shift();
+          r.worker.postMessage({ type: 'audio', id: ++n, at, audio, multilingual: key === 'base-multi' }, [audio.buffer]);
         };
-        worker.onmessage = (e) => {
+        r.worker.onmessage = (e) => {
           const m = e.data;
           if (m.type === 'text') {
             busy = false;
-            if (m.text) post('/api/autopredict/transcript', { clientId, text: m.text }).catch(() => {});
+            if (m.text && !gone()) post('/api/autopredict/transcript', { clientId, text: m.text, spokenAt: m.at }).catch(() => {});
             next();
           } else if (m.type === 'error') {
             busy = false;
@@ -374,28 +392,34 @@
           }
         };
 
-        if (!ctx) return stop();
-        if (ctx.state !== 'running') return needClick();
         const code = `registerProcessor('zzb-tap', class extends AudioWorkletProcessor {
           process(inputs) { const c = inputs[0] && inputs[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; }
         });`;
-        await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
-        const src = ctx.createMediaStreamSource(stream);
-        const tap = new AudioWorkletNode(ctx, 'zzb-tap');
-        const feed = chunker(ctx.sampleRate, (audio) => {
+        await r.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+        if (gone()) return quit();
+        let src;
+        try {
+          src = r.ctx.createMediaStreamSource(r.stream);
+        } catch (err) {
+          if (err.name === 'NotSupportedError') throw new Error('this browser can\'t record at the rate speech to text needs. Use the desktop app, Chrome or Edge.');
+          throw err;
+        }
+        const tap = new AudioWorkletNode(r.ctx, 'zzb-tap');
+        const feed = chunker(r.ctx.sampleRate, (audio, at) => {
           if (backlog.length > 3) backlog.shift(); // falling behind: drop the oldest
-          backlog.push(audio);
+          backlog.push({ audio, at });
           next();
         });
         tap.port.onmessage = (e) => feed(e.data);
         src.connect(tap);
         $('[data-mic-start]').hidden = true;
-        const label = stream.getAudioTracks()[0]?.label || 'microphone';
+        const label = r.stream.getAudioTracks()[0]?.label || 'microphone';
         micStatus(`Listening to ${label} · ${key === 'base-multi' ? 'base, any language' : key} model on the ${dev === 'webgpu' ? 'GPU' : 'CPU'}`);
         if (fromClick) store.set(LISTENER_KEY, '1');
       } catch (err) {
+        if (gone()) return quit();
         const msg = err.name === 'NotAllowedError'
-          ? 'The microphone is blocked. Allow it for this app (in the browser bar, or in your computer\'s privacy settings), then switch Listen off and on.'
+          ? 'The microphone is blocked. Allow it for this app (in the browser bar, or in your computer\'s privacy settings), then click Start listening.'
           : err.name === 'NotFoundError' || err.name === 'OverconstrainedError'
             ? 'That microphone is not plugged in. Pick another one.'
             : `Could not start listening: ${err.message}`;
@@ -425,13 +449,13 @@
       const changed = JSON.stringify(next) !== JSON.stringify(want);
       want = next;
       if (!on) {
-        if (running || stream) stop(s.enabled && s.listen ? 'Listening in another window.' : 'Microphone off.');
+        if (isRunning()) stop(s.enabled && s.listen ? 'Listening in another window.' : 'Microphone off.');
         if (state.active && s.enabled && s.listen && store.get(LISTENER_KEY) !== '1') { $('[data-mic-start]').hidden = false; micStatus('Click Start listening to use the microphone in this window.'); }
         return;
       }
       if (changed) hold = false;
-      if (changed && running) stop('Switching…');
-      if (!running && !hold) start(click);
+      if (changed && isRunning()) stop('Switching…');
+      if (!isRunning() && !hold) start(click);
     }
 
     navigator.mediaDevices?.addEventListener?.('devicechange', listMics);

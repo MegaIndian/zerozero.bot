@@ -90,6 +90,7 @@ import {
   autoState,
   clearSuggestions,
   featureSwitchedOff as autoSwitchedOff,
+  featureSwitchedOn as autoSwitchedOn,
   initAutoPredictions,
   onChatForAuto,
   reloadAutoPredictions,
@@ -298,7 +299,10 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         if (!isFeatureId(f) || typeof body.on !== 'boolean') throw new Error('Unknown feature.');
         await setFeature(f, body.on);
         if (f === 'tts' && !body.on) ttsStopAll();
-        if ((f === 'autoPredictions' || f === 'predictions') && !body.on) autoSwitchedOff();
+        if (f === 'autoPredictions' || f === 'predictions') {
+          if (!body.on) autoSwitchedOff();
+          else if (autoOn()) autoSwitchedOn();
+        }
         if (f === 'obs') {
           obsProfileChanged();
           applyHotkeys();
@@ -361,9 +365,7 @@ const server = createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify(ttsState())}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'obs', ...obsState() })}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'obs-hotkeys', hotkeys: listHotkeys(), status: hotkeyStatus() })}\n\n`);
-      if (autoOn()) res.write(`data: ${JSON.stringify(autoState())}
-
-`);
+      if (autoOn()) res.write(`data: ${JSON.stringify(autoState())}\n\n`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
       for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
@@ -461,7 +463,7 @@ const server = createServer(async (req, res) => {
           case '/api/autopredict/settings':
             return sendJson(res, 200, await saveAutoSettings(body));
           case '/api/autopredict/transcript':
-            return sendJson(res, 200, addTranscript(String(body.clientId ?? '').slice(0, 64), String(body.text ?? '')));
+            return sendJson(res, 200, addTranscript(String(body.clientId ?? '').slice(0, 64), String(body.text ?? ''), Number(body.spokenAt)));
           case '/api/autopredict/settle':
             await settleByHand(body.outcomeId ? String(body.outcomeId) : null);
             return sendJson(res, 200, autoState());
