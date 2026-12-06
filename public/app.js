@@ -235,8 +235,8 @@ if (params.has('demo')) {
   const text = (t) => [{ type: 'text', text: t }];
   [
     { platform: 'twitch', user: 'NightOwl', color: '#9ad0ff', badges: ['Sub'], parts: text('that cop came out of nowhere') },
-    { platform: 'youtube', user: 'Priya', badges: [], parts: text('habanero next 🌶️') },
-    { platform: 'twitch', user: 'modbot', color: '#3ccf7a', badges: ['Mod'], parts: text('!ladder to see the rules') },
+    { platform: 'youtube', user: 'Priya', badges: [], parts: text('that jump was clean') },
+    { platform: 'twitch', user: 'modbot', color: '#3ccf7a', badges: ['Mod'], parts: text('!discord for the server link') },
     { platform: 'youtube', user: 'Marcus', badges: ['Member'], kind: 'highlight', amount: '$5.00', parts: text('get milk ready') },
   ].forEach((m, i) => addMessage({ type: 'chat', id: `demo${i}`, kind: 'message', time: now, ...m }));
 }

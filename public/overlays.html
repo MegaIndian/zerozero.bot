@@ -12,10 +12,7 @@
     <div class="studio-bar-row">
       <a class="button" href="/">← Chat</a>
       <strong class="page-title">Overlays</strong>
-      <div class="tabs" role="tablist">
-        <button type="button" role="tab" data-source="ladder" aria-selected="true">Challenge ladder</button>
-        <button type="button" role="tab" data-source="chat" aria-selected="false">Chat</button>
-      </div>
+      <span class="hint">Chat on stream</span>
     </div>
   </header>
 
@@ -61,61 +58,15 @@
           <input type="color" id="bg-color" class="swatch-input" hidden>
         </div>
 
-        <div class="only-ladder">
-          <label class="field inline">Card colour <input type="color" id="card"></label>
-          <label class="field">Card opacity <output id="cardAlpha-out"></output>
-            <input type="range" id="cardAlpha" min="0" max="100" step="1">
-          </label>
-          <label class="field inline">Highlight colour <input type="color" id="accent"></label>
-        </div>
         <label class="field inline">Text colour <input type="color" id="text"></label>
 
-        <label class="field only-ladder">Size <output id="scale-out"></output>
-          <input type="range" id="scale" min="50" max="250" step="5">
-        </label>
-        <label class="field only-chat">Text size <output id="size-out"></output>
+        <label class="field">Text size <output id="size-out"></output>
           <input type="range" id="size" min="10" max="40" step="1">
         </label>
-
-        <div class="field only-ladder">
-          <span>Rung icon</span>
-          <div class="seg">
-            <label><input type="radio" name="icon" value="pepper"> Pepper</label>
-            <label><input type="radio" name="icon" value="dot"> Dot</label>
-          </div>
-        </div>
-        <label class="check only-ladder"><input type="checkbox" id="counter"> Show the “Caught” count</label>
-        <label class="check only-chat"><input type="checkbox" id="shadow"> Text shadow (easier to read over games)</label>
-        <label class="check only-chat"><input type="checkbox" id="viewers"> Show live viewer counts</label>
+        <label class="check"><input type="checkbox" id="shadow"> Text shadow (easier to read over games)</label>
+        <label class="check"><input type="checkbox" id="viewers"> Show live viewer counts</label>
 
         <button type="button" id="reset-look">Back to default look</button>
-      </div>
-
-      <div class="panel only-ladder" id="ladder-live">
-        <h3>Run the ladder</h3>
-        <p class="status" id="ladder-status">Connecting…</p>
-        <button type="button" class="primary big" data-act="caught">Caught: one rung up</button>
-        <button type="button" class="big" data-act="escape">Clean escape: one rung down</button>
-        <div class="row"><button type="button" data-act="undo">Undo</button><button type="button" data-act="reset" id="reset-ladder">Reset</button></div>
-        <p class="hint">Also in OBS: right-click the source → Interact, then C caught, E escape, U undo, R reset.</p>
-        <div class="dock-link">
-          <span class="hint">These buttons as an OBS dock (Docks → Custom Browser Docks):</span>
-          <div class="copy-row"><input id="dock-link" readonly><button type="button" id="copy-dock">Copy</button></div>
-        </div>
-      </div>
-
-      <div class="panel only-ladder">
-        <h3>Ladder</h3>
-        <label class="field">Title on the card (empty hides it)
-          <input id="ladder-title" maxlength="40" autocomplete="off">
-        </label>
-        <div id="rungs"></div>
-        <div class="row left">
-          <button type="button" id="add-rung">+ Add rung</button>
-          <button type="button" id="default-rungs">Pepper ladder</button>
-          <button type="button" class="primary" id="save-rungs">Save ladder</button>
-        </div>
-        <p class="hint" id="rungs-msg"></p>
       </div>
     </section>
   </div>

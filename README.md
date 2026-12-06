@@ -118,9 +118,7 @@ Click **Stream** in the sidebar.
 
 ### Overlays page (preview, colours, copy link)
 
-Click **Overlays** in the sidebar. Pick a Browser Source (**Challenge ladder** or **Chat**), change the background (transparent, black or any colour), colours and size, and watch the live preview change. Press **Copy link** and paste it into an OBS Browser Source, at the width and height shown under the link.
-
-**Challenge ladder:** an on-stream card for challenges like "every time I get caught, I eat a hotter pepper". Caught = one rung up, clean escape = one rung down, with Undo and Reset. Edit the rungs (name, detail, colour) on the same page; the default is a five-pepper ladder. Run it from the Overlays page, from an OBS dock (link on the page), or with keys C / E / U / R after right-clicking the source and choosing Interact. Progress is saved, so a restart picks up where you left off.
+Click **Overlays** in the sidebar. Change how the chat overlay looks: the background (transparent, black or any colour), colours and size, and watch the live preview change. Press **Copy link** and paste it into an OBS Browser Source, at the width and height shown under the link.
 
 ### On stream: text and alerts
 
