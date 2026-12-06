@@ -220,6 +220,15 @@ function newer(a, b) {
   return false;
 }
 
+// electron-updater throws these when GitHub has no published release yet, e.g.
+// while the newest release is still a draft (its files aren't public, so
+// latest.yml is a 404). There's nothing newer, so say so rather than an error.
+const NO_RELEASE_CODES = new Set(['ERR_UPDATER_NO_PUBLISHED_VERSIONS', 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND']);
+function setUpdateError(err) {
+  if (NO_RELEASE_CODES.has(err?.code)) setUpdate({ state: 'none' });
+  else setUpdate({ state: 'error', detail: err?.message });
+}
+
 let updater = null;
 async function checkForUpdates(manual = false) {
   if (!app.isPackaged || process.env.ZZ_SNAPSHOT) return;
@@ -252,7 +261,7 @@ async function checkForUpdates(manual = false) {
         });
         updater.on('update-not-available', () => setUpdate({ state: 'none' }));
         updater.on('update-downloaded', (i) => setUpdate({ state: 'ready', version: i.version }));
-        updater.on('error', (err) => setUpdate({ state: 'error', detail: err?.message }));
+        updater.on('error', setUpdateError);
       }
       const result = await updater.checkForUpdates();
       // The background download reports failure through the 'error' event;
@@ -260,7 +269,7 @@ async function checkForUpdates(manual = false) {
       result?.downloadPromise?.catch(() => {});
     }
   } catch (err) {
-    setUpdate({ state: 'error', detail: err?.message });
+    setUpdateError(err);
   }
   if (!manual) return;
   if (update.state === 'none') {
