@@ -106,8 +106,19 @@ dialog input {
 
 .empty { color: var(--muted); text-align: center; padding: 40px 20px; }
 
+.viewers { font-variant-numeric: tabular-nums; font-weight: 700; }
+.viewers::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); margin: 0 5px 1px 0; }
+.pill.total { background: #2b2f3a; }
+#overlay-viewers {
+  display: none; padding: 4px 10px; font-weight: 800; font-size: 1.1em;
+  text-shadow: 0 1px 2px #000, 0 0 4px #000;
+}
+body.overlay.show-viewers #overlay-viewers:not([hidden]) { display: block; }
+#overlay-viewers .t { color: var(--twitch); margin-right: 12px; }
+#overlay-viewers .y { color: var(--youtube); margin-right: 12px; }
+
 /* ?overlay=1 : for an OBS Browser Source — transparent, no top bar, newest at the bottom */
 body.overlay { background: transparent; }
 body.overlay #bar, body.overlay #resume, body.overlay .empty { display: none; }
-body.overlay #chat { overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+body.overlay #chat { flex: 1; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
 body.overlay .msg { text-shadow: 0 1px 2px #000, 0 0 4px #000; }

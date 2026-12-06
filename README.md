@@ -17,12 +17,14 @@ Your browser opens the chat screen. Click **Channels**, type your Twitch channel
 - **Twitch** connects straight away (read-only, anonymous).
 - **YouTube** finds your stream on its own whenever you go live, and checks again every minute when you're offline.
 - Purple bar = Twitch, red bar = YouTube. Super Chats, memberships, subs and bits are highlighted.
+- **Live viewer counts** for each platform (and a total when both are live) sit in the top bar, refreshed every 30 seconds.
 - Scroll up to read back; a **New messages** button takes you back down.
 
 ### In OBS
 
 - **As a dock:** Docks → Custom Browser Docks → URL `http://127.0.0.1:4777`
 - **On stream:** add a Browser Source with URL `http://127.0.0.1:4777/?overlay=1` (transparent background, no buttons)
+- **On stream with viewer counts:** `http://127.0.0.1:4777/?overlay=1&viewers=1`
 
 ## Privacy
 

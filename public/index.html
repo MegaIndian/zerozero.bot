@@ -9,8 +9,9 @@
 <body>
   <header id="bar">
     <div class="pills">
-      <span class="pill" id="status-twitch" data-state="off"><i class="dot"></i>Twitch <small>off</small></span>
-      <span class="pill" id="status-youtube" data-state="off"><i class="dot"></i>YouTube <small>off</small></span>
+      <span class="pill" id="status-twitch" data-state="off"><i class="dot"></i>Twitch <b class="viewers" hidden></b> <small>off</small></span>
+      <span class="pill" id="status-youtube" data-state="off"><i class="dot"></i>YouTube <b class="viewers" hidden></b> <small>off</small></span>
+      <span class="pill total" id="viewers-total" hidden title="Live viewers on both platforms">Total <b class="viewers"></b></span>
     </div>
     <div class="actions">
       <label class="toggle"><input type="checkbox" id="opt-time"> Times</label>
@@ -18,6 +19,7 @@
     </div>
   </header>
 
+  <div id="overlay-viewers" hidden></div>
   <main id="chat" aria-live="polite"></main>
   <button id="resume" type="button" hidden>New messages ↓</button>
 

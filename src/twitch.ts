@@ -1,9 +1,29 @@
 // Twitch chat, read-only, with no login: Twitch allows anonymous "justinfan"
 // connections to read any public channel's chat over its WebSocket chat server.
 // Sending messages will need a login later (EventSub + Send Chat Message API).
-import type { ChatSource, Emit, MessagePart } from './types.ts';
+import { VIEWER_POLL_MS, type ChatSource, type Emit, type MessagePart } from './types.ts';
 
 const CHAT_URL = 'wss://irc-ws.chat.twitch.tv:443';
+
+// Viewer count, no login: the public GraphQL endpoint and client ID the Twitch
+// website itself uses. The official Helix API would need a client secret.
+const GQL_URL = 'https://gql.twitch.tv/gql';
+const WEB_CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
+
+async function fetchTwitchViewers(channel: string): Promise<number | null> {
+  const res = await fetch(GQL_URL, {
+    method: 'POST',
+    headers: { 'Client-Id': WEB_CLIENT_ID, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: 'query($login: String!) { user(login: $login) { stream { viewersCount } } }',
+      variables: { login: channel },
+    }),
+  });
+  if (!res.ok) throw new Error(`Twitch answered ${res.status}`);
+  const data: any = await res.json();
+  const count = data?.data?.user?.stream?.viewersCount;
+  return typeof count === 'number' ? count : null;
+}
 
 export function normalizeTwitchChannel(input: string): string {
   let s = input.trim();
@@ -170,10 +190,27 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
     return { stop() {} };
   }
   connect();
+
+  let lastCount: number | null | undefined;
+  const pollViewers = async () => {
+    try {
+      const count = await fetchTwitchViewers(channel);
+      if (stopped) return;
+      lastCount = count;
+      emit({ type: 'viewers', platform: 'twitch', count });
+    } catch {
+      // Keep showing the last number on a one-off network hiccup.
+      if (!stopped && lastCount === undefined) emit({ type: 'viewers', platform: 'twitch', count: null });
+    }
+  };
+  pollViewers();
+  const viewerTimer = setInterval(pollViewers, VIEWER_POLL_MS);
+
   return {
     stop() {
       stopped = true;
       clearTimeout(retryTimer);
+      clearInterval(viewerTimer);
       ws?.close();
     },
   };

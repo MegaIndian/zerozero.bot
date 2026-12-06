@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { loadSettings, saveSettings, dataDir, type Settings } from './settings.ts';
 import { startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
-import type { BotEvent, ChatSource, Platform, StatusEvent } from './types.ts';
+import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -19,11 +19,13 @@ const HISTORY_SIZE = 200;
 const clients = new Set<ServerResponse>();
 const history: BotEvent[] = [];
 const lastStatus: Partial<Record<Platform, StatusEvent>> = {};
+const lastViewers: Partial<Record<Platform, ViewersEvent>> = {};
 let sources: ChatSource[] = [];
 let settings: Settings = await loadSettings();
 
 function emit(event: BotEvent) {
   if (event.type === 'status') lastStatus[event.platform] = event;
+  else if (event.type === 'viewers') lastViewers[event.platform] = event;
   else {
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
@@ -34,6 +36,7 @@ function emit(event: BotEvent) {
 
 function restartSources() {
   for (const s of sources) s.stop();
+  for (const p of ['twitch', 'youtube'] as const) emit({ type: 'viewers', platform: p, count: null });
   sources = [startTwitch(settings.twitchChannel, emit), startYouTube(settings.youtubeChannel, emit)];
 }
 
@@ -69,6 +72,7 @@ const server = createServer(async (req, res) => {
         Connection: 'keep-alive',
       });
       for (const s of Object.values(lastStatus)) res.write(`data: ${JSON.stringify(s)}\n\n`);
+      for (const v of Object.values(lastViewers)) res.write(`data: ${JSON.stringify(v)}\n\n`);
       for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 25_000);

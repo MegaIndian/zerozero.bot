@@ -2,6 +2,8 @@
 const params = new URLSearchParams(location.search);
 const overlay = params.has('overlay');
 if (overlay) document.body.classList.add('overlay');
+// ?overlay=1&viewers=1 also shows the viewer counts above the chat on stream.
+if (params.has('viewers')) document.body.classList.add('show-viewers');
 
 const chat = document.getElementById('chat');
 const resume = document.getElementById('resume');
@@ -132,12 +134,42 @@ resume.addEventListener('click', () => {
   resume.hidden = true;
 });
 
+const viewers = { twitch: null, youtube: null };
+const fmt = (n) => n.toLocaleString();
+
+function setViewers(ev) {
+  viewers[ev.platform] = ev.count;
+  const pill = document.getElementById(`status-${ev.platform}`);
+  const b = pill?.querySelector('.viewers');
+  if (b) {
+    b.hidden = ev.count == null;
+    b.textContent = ev.count == null ? '' : fmt(ev.count);
+    b.title = 'Live viewers';
+  }
+  const live = Object.values(viewers).filter((n) => n != null);
+  const total = document.getElementById('viewers-total');
+  total.hidden = live.length < 2;
+  total.querySelector('.viewers').textContent = fmt(live.reduce((a, n) => a + n, 0));
+
+  const ov = document.getElementById('overlay-viewers');
+  ov.replaceChildren();
+  for (const [p, cls, label] of [['twitch', 't', 'Twitch'], ['youtube', 'y', 'YouTube']]) {
+    if (viewers[p] == null) continue;
+    const span = document.createElement('span');
+    span.className = cls;
+    span.textContent = `${label} ${fmt(viewers[p])}`;
+    ov.appendChild(span);
+  }
+  ov.hidden = live.length === 0;
+}
+
 function connect() {
   const events = new EventSource('/events');
   events.onmessage = (e) => {
     const ev = JSON.parse(e.data);
     if (ev.type === 'chat') addMessage(ev);
     else if (ev.type === 'status') setStatus(ev);
+    else if (ev.type === 'viewers') setViewers(ev);
   };
   events.onerror = () => {
     for (const p of ['twitch', 'youtube']) {

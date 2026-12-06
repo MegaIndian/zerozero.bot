@@ -28,7 +28,17 @@ export interface StatusEvent {
   detail: string;
 }
 
-export type BotEvent = ChatMessage | StatusEvent;
+export interface ViewersEvent {
+  type: 'viewers';
+  platform: Platform;
+  /** Live viewers right now, or null when the channel is offline / unknown. */
+  count: number | null;
+}
+
+export type BotEvent = ChatMessage | StatusEvent | ViewersEvent;
+
+/** How often viewer counts are refreshed. */
+export const VIEWER_POLL_MS = 30_000;
 
 export type Emit = (event: BotEvent) => void;
 

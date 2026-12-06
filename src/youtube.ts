@@ -3,7 +3,7 @@
 // (like other open-source chat readers do). This avoids the official API's
 // Google Cloud project setup and its 10,000-unit daily quota. If YouTube
 // changes its website, this file is the one place to fix.
-import type { ChatSource, Emit, MessagePart } from './types.ts';
+import { VIEWER_POLL_MS, type ChatSource, type Emit, type MessagePart } from './types.ts';
 
 const HEADERS = {
   'User-Agent':
@@ -61,6 +61,29 @@ async function openChat(videoId: string): Promise<ChatSession | null> {
   };
 }
 
+/** "Watching now" count, from the same feed the YouTube watch page refreshes. */
+async function fetchYouTubeViewers(videoId: string, clientVersion: string): Promise<number | null> {
+  const res = await fetch('https://www.youtube.com/youtubei/v1/updated_metadata?prettyPrint=false', {
+    method: 'POST',
+    headers: { ...HEADERS, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      context: { client: { clientName: 'WEB', clientVersion, hl: 'en', gl: 'US' } },
+      videoId,
+    }),
+  });
+  if (!res.ok) throw new Error(`YouTube answered ${res.status}`);
+  const data: any = await res.json();
+  for (const action of data?.actions ?? []) {
+    const r = action.updateViewershipAction?.viewCount?.videoViewCountRenderer;
+    if (!r) continue;
+    if (r.isLive === false) return null;
+    const raw = r.originalViewCount ?? simple(r.viewCount).replace(/[^\d]/g, '');
+    const n = Number(raw);
+    return raw !== '' && Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
 type Run = {
   text?: string;
   emoji?: { image?: { thumbnails?: { url: string }[] }; shortcuts?: string[]; emojiId?: string; isCustomEmoji?: boolean };
@@ -105,7 +128,27 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
   const liveUrl = youtubeLiveUrl(input);
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
+  let viewerTimer: NodeJS.Timeout | undefined;
   const seen = new Set<string>();
+
+  const startViewers = (videoId: string, clientVersion: string) => {
+    clearInterval(viewerTimer);
+    const poll = async () => {
+      try {
+        const count = await fetchYouTubeViewers(videoId, clientVersion);
+        if (!stopped) emit({ type: 'viewers', platform: 'youtube', count });
+      } catch {
+        /* keep the last number on a one-off hiccup */
+      }
+    };
+    poll();
+    viewerTimer = setInterval(poll, VIEWER_POLL_MS);
+  };
+  const stopViewers = () => {
+    clearInterval(viewerTimer);
+    viewerTimer = undefined;
+    if (!stopped) emit({ type: 'viewers', platform: 'youtube', count: null });
+  };
 
   const status = (state: 'connecting' | 'connected' | 'waiting' | 'error', detail: string) =>
     emit({ type: 'status', platform: 'youtube', state, detail });
@@ -163,6 +206,7 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
       const chat = data?.continuationContents?.liveChatContinuation;
       if (!chat) {
         status('waiting', 'stream ended, checking for the next one');
+        stopViewers();
         later(start, NOT_LIVE_RETRY_MS);
         return;
       }
@@ -175,6 +219,7 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
         next?.invalidationContinuationData ?? next?.timedContinuationData ?? next?.reloadContinuationData;
       if (!c?.continuation) {
         status('waiting', 'stream ended, checking for the next one');
+        stopViewers();
         later(start, NOT_LIVE_RETRY_MS);
         return;
       }
@@ -194,16 +239,19 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
       const videoId = await findVideoId(liveUrl);
       if (!videoId) {
         status('waiting', 'not live right now; checking every minute');
+        stopViewers();
         later(start, NOT_LIVE_RETRY_MS);
         return;
       }
       const session = await openChat(videoId);
       if (!session) {
         status('waiting', 'no live chat on this stream yet; checking every minute');
+        stopViewers();
         later(start, NOT_LIVE_RETRY_MS);
         return;
       }
       status('connected', `video ${videoId}`);
+      startViewers(videoId, session.clientVersion);
       poll(session, videoId);
     } catch (err) {
       status('error', `${(err as Error).message}; retrying in 10 s`);
@@ -220,6 +268,7 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
     stop() {
       stopped = true;
       clearTimeout(timer);
+      clearInterval(viewerTimer);
     },
   };
 }
