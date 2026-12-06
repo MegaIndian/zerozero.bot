@@ -1,6 +1,6 @@
 {
   "name": "zerozero-bot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Open-source streamer bot: Twitch and YouTube chat in one window, with AI answers about your streams.",
   "license": "GPL-3.0-or-later",
   "type": "module",

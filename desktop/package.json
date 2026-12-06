@@ -1,7 +1,7 @@
 {
   "name": "zerozero-bot-desktop",
   "productName": "zerozero.bot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "zerozero.bot as a desktop app for Windows, macOS and Linux.",
   "license": "GPL-3.0-or-later",
   "author": "zerozero.bot contributors",
