@@ -173,16 +173,19 @@ button.confirming { background: var(--warning); color: #000; border-color: var(-
 .msg.twitch { border-left-color: color-mix(in srgb, var(--twitch) 70%, transparent); }
 .msg.youtube { border-left-color: color-mix(in srgb, var(--youtube) 70%, transparent); }
 .msg.highlight { background: var(--highlight); }
-/* Time, platform logo, badges and name: one strip, every item centred on the first line
-   of the message (height = the row's line-height). The ": " and the message stay outside
+/* Time, platform logo, badges, name and its colon: one strip, every item centred on the
+   first line of the message (height = the row's line-height). The message stays outside
    it so long messages wrap as normal text. A Super Chat amount gets its own box of the
    same height (.paid), so it can drop to the next line rather than squeeze the name.
    Sizes in em follow the overlay size=. */
 .msg .head, .msg .paid {
   display: inline-flex; align-items: center; gap: 4px; vertical-align: top;
-  white-space: nowrap; max-width: calc(100% - .6em); height: 1.5em;
+  white-space: nowrap; max-width: 100%; height: 1.5em;
 }
 .msg .head > * { flex: none; }
+/* The colon touches the name (cancels the strip's gap); app.js fitName() moves it left
+   onto the "..." of a name cut short. */
+.msg .head .sep { position: relative; margin-left: -4px; line-height: 1.2; }
 .msg .time { color: var(--muted-foreground); font: 11px var(--font-mono); line-height: 1; margin-right: 4px; display: none; }
 body.show-time .msg .time { display: inline; }
 .msg .src {

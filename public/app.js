@@ -32,6 +32,7 @@ document.body.classList.toggle('show-time', timeBox.checked);
 timeBox.addEventListener('change', () => {
   prefs.showTime = timeBox.checked;
   document.body.classList.toggle('show-time', timeBox.checked);
+  fitNames();
   savePrefs();
 });
 
@@ -169,9 +170,11 @@ function renderMessage(msg) {
   user.style.color = nameColor(msg);
   head.appendChild(user);
 
-  // "Name: message". A paid message reads "Name [$5.00] message": the pill sits in its
-  // own centred box after the header, so in a narrow window it moves to the next line
-  // instead of squeezing the name down to "...".
+  // "Name: message". The colon sits in the header right after the name, so a name cut
+  // short reads "Name…:" rather than leaving a gap before the colon. A paid message
+  // reads "Name [$5.00] message" (no colon): the pill sits in its own centred box after
+  // the header, so in a narrow window it moves to the next line instead of squeezing
+  // the name down to "...".
   if (msg.amount) {
     const paid = document.createElement('span');
     paid.className = 'paid';
@@ -181,7 +184,11 @@ function renderMessage(msg) {
     paid.appendChild(amt);
     row.append(' ', paid, ' ');
   } else {
-    row.appendChild(document.createTextNode(': '));
+    const sep = document.createElement('span');
+    sep.className = 'sep';
+    sep.textContent = ':';
+    head.appendChild(sep);
+    row.appendChild(document.createTextNode(' '));
   }
 
   for (const part of msg.parts || []) {
@@ -200,10 +207,49 @@ function renderMessage(msg) {
   return row;
 }
 
+// A name cut short with "..." ends at a whole letter, which can leave up to a letter's
+// width of empty space at the end of its box. Pull the colon back over that space so it
+// sits right after the "...". Rechecked whenever the chat changes width.
+let measureCtx;
+function fitName(user) {
+  const sep = user.nextElementSibling;
+  if (!sep?.classList.contains('sep')) return;
+  let pull = 0;
+  const box = user.clientWidth;
+  const text = user.firstChild;
+  if (text && user.scrollWidth > box) {
+    measureCtx ||= document.createElement('canvas').getContext('2d');
+    measureCtx.font = getComputedStyle(user).font;
+    const dots = measureCtx.measureText('…').width;
+    const range = document.createRange();
+    let shown = 0;
+    for (let i = 1; i <= text.length; i++) {
+      range.setStart(text, 0);
+      range.setEnd(text, i);
+      const w = range.getBoundingClientRect().width;
+      if (w + dots > box) break;
+      shown = w;
+    }
+    pull = Math.max(0, box - shown - dots);
+  }
+  sep.style.left = pull >= 0.5 ? `${-pull.toFixed(1)}px` : '';
+}
+const fitNames = () => chat.querySelectorAll('.msg .head .user').forEach(fitName);
+let lastChatWidth = 0;
+new ResizeObserver(() => {
+  if (chat.clientWidth === lastChatWidth) return;
+  lastChatWidth = chat.clientWidth;
+  fitNames();
+}).observe(chat);
+document.fonts?.ready.then(fitNames);
+
 function addMessage(msg) {
   const empty = chat.querySelector('.empty');
   if (empty) empty.remove();
-  chat.appendChild(renderMessage(msg));
+  const row = renderMessage(msg);
+  chat.appendChild(row);
+  const user = row.querySelector('.head .user');
+  if (user) fitName(user);
   while (chat.children.length > MAX_MESSAGES) chat.firstChild.remove();
   if (stickToBottom || overlay) chat.scrollTop = chat.scrollHeight;
   else resume.hidden = false;
