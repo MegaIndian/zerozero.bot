@@ -29,6 +29,7 @@
     ai: '#open-ask',
     onstream: '#open-onstream',
     activity: '#open-activity',
+    tts: '#open-tts',
   };
 
   function apply(s) {

@@ -251,6 +251,7 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         kind: bits > 0 ? 'highlight' : 'message',
         amount: bits > 0 ? `${bits} bits` : undefined,
         event: bits > 0 ? { type: 'bits', amount: bits } : undefined,
+        rewardId: tags['custom-reward-id'] || undefined,
       });
     } else if (command === 'USERNOTICE') {
       // Subs, resubs, gifts and raids. system-msg says what happened.

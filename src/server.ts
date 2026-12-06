@@ -66,6 +66,21 @@ import { deleteTimer, initTimers, noteChat, listTimers, postNow, reloadTimers, T
 import { initModeration, moderate, moderationState } from './moderation.ts';
 import { ACTIVITY_KINDS, initActivity, loadActivity, summarize } from './activity.ts';
 import { FEED_SCOPES, feedState, startTwitchEvents } from './twitch-eventsub.ts';
+import {
+  handleChatForTts,
+  initTts,
+  reloadTts,
+  listRewards,
+  listVoices,
+  removeFromQueue,
+  setCapture,
+  skip as ttsSkip,
+  stopAll as ttsStopAll,
+  testVoice,
+  ttsLog,
+  ttsState,
+  updateSettings as updateTts,
+} from './tts.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -99,9 +114,11 @@ function emit(event: BotEvent) {
     event.type === 'poll' ||
     event.type === 'activity' ||
     event.type === 'activity-feed' ||
-    event.type === 'profile'
+    event.type === 'profile' ||
+    event.type === 'tts' ||
+    event.type === 'tts-log'
   ) {
-    /* replayed from authState() / feedState(); activity is loaded from /api/activity */
+    /* replayed from authState() / feedState() / ttsState(); activity and the TTS log are loaded by their windows */
   } else {
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
@@ -112,6 +129,7 @@ function emit(event: BotEvent) {
     handleChat(event);
     noteChat(event);
   }
+  if (event.type === 'chat' && featureOn('tts')) handleChatForTts(event);
 }
 
 function restartSources() {
@@ -124,6 +142,7 @@ initActivity(emit);
 // Follows and ban details need the Twitch sign-in: restart that feed when it changes.
 let lastSignIn = '';
 onAuthChange(() => {
+  emit(ttsState() as BotEvent); // the TTS window's reward list needs the sign-in
   const key = `${signedInUser()?.login ?? ''}|${hasScope(FEED_SCOPES.follows)}|${hasScope(FEED_SCOPES.bans)}`;
   if (key === lastSignIn) return;
   lastSignIn = key;
@@ -201,7 +220,7 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts()]);
     resetChangeLog();
     history.length = 0;
     restartSources();
@@ -241,6 +260,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         const f = String(body.feature ?? '');
         if (!isFeatureId(f) || typeof body.on !== 'boolean') throw new Error('Unknown feature.');
         await setFeature(f, body.on);
+        if (f === 'tts' && !body.on) ttsStopAll();
         break;
       }
       default:
@@ -264,6 +284,7 @@ const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/ai/', 'ai'],
   ['/api/onstream/', 'onstream'],
   ['/api/activity', 'activity'],
+  ['/api/tts', 'tts'],
 ];
 
 function sendJson(res: ServerResponse, status: number, body: unknown) {
@@ -291,6 +312,7 @@ const server = createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify(youtubeAuthState())}\n\n`);
       res.write(`data: ${JSON.stringify(currentPolls())}\n\n`);
       res.write(`data: ${JSON.stringify(feedState())}\n\n`);
+      res.write(`data: ${JSON.stringify(ttsState())}\n\n`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
       for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
@@ -404,6 +426,46 @@ const server = createServer(async (req, res) => {
           series: (['twitch', 'youtube'].includes(series ?? '') ? series : 'total') as Series,
         }),
       );
+    }
+
+    if (url.pathname.startsWith('/api/tts')) {
+      if (req.method === 'GET') {
+        if (url.pathname === '/api/tts') return sendJson(res, 200, { state: ttsState(), log: ttsLog() });
+        if (url.pathname === '/api/tts/voices') return sendJson(res, 200, { voices: await listVoices() });
+        if (url.pathname === '/api/tts/rewards') {
+          try {
+            return sendJson(res, 200, { rewards: await listRewards() });
+          } catch (err) {
+            return sendJson(res, 400, { error: (err as Error).message });
+          }
+        }
+        return sendJson(res, 404, { error: 'Unknown request.' });
+      }
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        switch (url.pathname) {
+          case '/api/tts/save':
+            return sendJson(res, 200, { state: await updateTts(body) });
+          case '/api/tts/capture':
+            return sendJson(res, 200, { state: setCapture(body.on !== false) });
+          case '/api/tts/skip':
+            ttsSkip();
+            return sendJson(res, 200, { state: ttsState() });
+          case '/api/tts/stop':
+            ttsStopAll();
+            return sendJson(res, 200, { state: ttsState() });
+          case '/api/tts/remove':
+            removeFromQueue(String(body.id ?? ''));
+            return sendJson(res, 200, { state: ttsState() });
+          case '/api/tts/test':
+            testVoice(String(body.text ?? '').slice(0, 500));
+            return sendJson(res, 200, { state: ttsState() });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
     if (url.pathname.startsWith('/api/timers')) {
@@ -532,6 +594,7 @@ server.listen(PORT, HOST, () => {
     featureOn('viewerGraph') ? { twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count } : null,
   );
   initCommands(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load commands:', (err as Error).message));
+  initTts(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load TTS settings:', (err as Error).message));
   initTimers(emit, () => lastViewers.twitch?.count != null, () => featureOn('commands')).catch((err) =>
     console.error('Could not load timed messages:', (err as Error).message),
   );

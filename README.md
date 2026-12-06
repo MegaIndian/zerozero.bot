@@ -78,6 +78,18 @@ In **Commands**, open the **Timed messages** tab and press **+ New timed message
 - **Post now** sends one straight away; the switch on each row turns it off without deleting it. Each row shows when it posts next and how many times it has posted.
 - Fill-ins: `{channel}`, `{count}` (times posted), `{random:a|b|c}`.
 - Posted as the bot account if one is connected, otherwise your main account; Twitch only for now. Saved in `timers.json` in the app-data folder.
+### Text to speech (TTS)
+
+Click **TTS**. Viewers get their message read out loud on your computer in two ways, and you can change either one at any moment: every change saves by itself and works straight away, no restart.
+
+- **Chat command:** type the command you want (`!tts`, `!say`, anything) and press Enter. Viewers type it and their message: `!tts hello chat`. Pick who can use it (everyone, subs/VIPs/members, mods, only you), how long each viewer waits between messages (mods and you skip the wait), and which platforms it listens on.
+- **Channel point reward:** make a reward on Twitch with **Require viewer to enter text** switched on, then pick it in the list (connect Twitch so the app can read your rewards), or press **Use the next one redeemed** and redeem it once. Pick another reward at any time; **No reward** turns it off. Works without a sign-in, because Twitch puts the reward on the chat line.
+- **Voice:** any voice installed on the computer (macOS voices, Windows voices, espeak on Linux), speed, volume, and a **Test** box. It plays through the default speakers, so OBS records it as desktop audio. Nothing to install.
+- **Rules:** how it's read (`{user} says {message}`; `{platform}` too), longest message, how many may wait at once, links left out, emote names off by default, long repeats squashed (`looooool` → `loool`), and a list of words that stop a message from being read.
+- **Panic buttons:** the **TTS on** switch, **Skip** and **Stop all** in the window; mods can type `!ttsskip` or `!ttsstop` in chat. The queue shows who is waiting, and ✕ drops one.
+- **Recent** shows every try: read, waiting (cooldown), not allowed, blocked, queue full.
+- Each profile keeps its own TTS settings (`tts.json` in that profile's app-data folder, never in this project folder). TTS is a new feature: it's on in **Test**; switch it on for **Stream** in **Profile → Features…**.
+
 ### Ask AI about your streams
 
 While it runs, the app saves your viewer counts (every 30 seconds while you're live) and your chat on your computer. Then you can just ask:
@@ -161,7 +173,7 @@ Twitch follows aren't available yet (they need a different Twitch connection).
 
 Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to switch between setups. Make as many as you like.
 
-- **What a profile holds:** your channels, chat commands, timed messages, Ask AI settings, on-stream text and alerts, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
+- **What a profile holds:** your channels, chat commands, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
 - **What every profile shares:** your sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat and the activity log.
 - **The menu:** pick a profile (✓ marks the one in use), **New…** (starts empty), **Duplicate…** (a copy of the one in use), **Rename…**, **Remove** (asks twice) and **Features…** (switch parts of the app on or off for this profile).
 - Two come ready-made: **Stream** (only features marked ready; can't be removed) and **Test** (new features switched on as they arrive). Any profile but Stream shows its name in orange so you always know where you are.
