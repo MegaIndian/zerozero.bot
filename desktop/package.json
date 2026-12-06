@@ -29,7 +29,8 @@
       "main.mjs",
       "build/server/**",
       "build/public/**",
-      "build/icons/tray*.png"
+      "build/icons/tray*.png",
+      "build/icons/icon.png"
     ],
     "mac": {
       "category": "public.app-category.entertainment",
