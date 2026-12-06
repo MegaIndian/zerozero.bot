@@ -210,31 +210,44 @@ function renderMessage(msg) {
 // A name cut short with "..." ends at a whole letter, which can leave up to a letter's
 // width of empty space at the end of its box. Pull the colon back over that space so it
 // sits right after the "...". Rechecked whenever the chat changes width.
+// Chrome cuts between whole characters as people see them (an emoji family is one), so
+// step through those, not single code units. Right-to-left names are cut from the other
+// side, so they keep the colon where it is.
 let measureCtx;
-function fitName(user) {
+const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+function namePull(user) {
   const sep = user.nextElementSibling;
-  if (!sep?.classList.contains('sep')) return;
-  let pull = 0;
+  if (!sep?.classList.contains('sep')) return null;
   const box = user.clientWidth;
   const text = user.firstChild;
-  if (text && user.scrollWidth > box) {
-    measureCtx ||= document.createElement('canvas').getContext('2d');
-    measureCtx.font = getComputedStyle(user).font;
-    const dots = measureCtx.measureText('…').width;
-    const range = document.createRange();
-    let shown = 0;
-    for (let i = 1; i <= text.length; i++) {
-      range.setStart(text, 0);
-      range.setEnd(text, i);
-      const w = range.getBoundingClientRect().width;
-      if (w + dots > box) break;
-      shown = w;
-    }
-    pull = Math.max(0, box - shown - dots);
+  if (!text || user.scrollWidth <= box || RTL.test(text.data)) return { sep, pull: 0 };
+  measureCtx ||= document.createElement('canvas').getContext('2d');
+  measureCtx.font = getComputedStyle(user).font;
+  const dots = measureCtx.measureText('…').width;
+  const range = document.createRange();
+  range.setStart(text, 0);
+  let shown = 0;
+  let end = 0;
+  const parts = graphemes ? Array.from(graphemes.segment(text.data), (g) => g.segment) : Array.from(text.data);
+  for (const part of parts) {
+    end += part.length;
+    range.setEnd(text, end);
+    const w = range.getBoundingClientRect().width;
+    if (w + dots > box) break;
+    shown = w;
   }
-  sep.style.left = pull >= 0.5 ? `${-pull.toFixed(1)}px` : '';
+  return { sep, pull: Math.max(0, box - shown - dots) };
 }
-const fitNames = () => chat.querySelectorAll('.msg .head .user').forEach(fitName);
+const setPull = (fit) => {
+  if (fit) fit.sep.style.left = fit.pull >= 0.5 ? `${-fit.pull.toFixed(1)}px` : '';
+};
+const fitName = (user) => setPull(namePull(user));
+// Measure every row first, then move the colons, so the page is laid out once, not once per row.
+const fitNames = () => {
+  const fits = Array.from(chat.querySelectorAll('.msg .head .user'), namePull);
+  fits.forEach(setPull);
+};
 let lastChatWidth = 0;
 new ResizeObserver(() => {
   if (chat.clientWidth === lastChatWidth) return;
