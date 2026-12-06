@@ -21,6 +21,19 @@ Your browser opens the chat screen. Click **Channels**, type your Twitch channel
 - **Viewer graph:** click **Viewer graph** to see your viewers over the last N minutes, hours, days, weeks or months (presets 1h, 24h, 7d, 30d, 90d, 1y), with a **rolling average** over any window you pick (say, the last 7 days). Tiles show the rolling average right now, the average while live, the peak and total time live; filter by Twitch, YouTube or both; hover for exact values, or open the table. Counts are saved every 30 seconds while you're live and the app is open, in the app-data folder (`viewer-history/`, one small file per month). Offline time is left out of every average.
 - Scroll up to read back; a **New messages** button takes you back down.
 
+### Moderate from the chat screen
+
+Hover any message (or Tab to it) and buttons appear on the right, so you never open another tab to deal with someone:
+
+- **Delete** removes that one message (Twitch).
+- **Time out 10m** in one click; **▾** for 1 min, 1 hour, 24 hours or 7 days.
+- **Ban** needs a second click within 3 seconds, so a slip of the mouse never bans anyone.
+- A line at the bottom says what happened, with **Undo** for timeouts and bans.
+- Removed messages turn grey and crossed out in the app, and **disappear from the OBS overlay**, so nothing removed stays on stream. This also happens when another mod, or Twitch or YouTube itself, removes someone.
+- No buttons on your own messages, and none on the overlay.
+
+**Twitch** uses your main Twitch sign-in. If you connected before moderation existed, the first click asks you to **Reconnect Twitch** once (two new permissions). **YouTube** uses the Stream window's YouTube sign-in: time out and ban work; single messages can't be deleted from here (YouTube's website feed and its API use different message IDs), so use Time out. Unban on YouTube works for bans made in this app since it was started.
+
 ### Twitch Predictions
 
 Click **Predictions**, then **Connect Twitch** once: the app shows a code, you approve it on twitch.tv/activate, and it stays signed in. Your channel must be Affiliate or Partner.

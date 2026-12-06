@@ -70,6 +70,12 @@ const BADGE_SET = { Streamer: 'broadcaster', Mod: 'moderator', VIP: 'vip', Sub: 
 function renderMessage(msg) {
   const row = document.createElement('div');
   row.className = `msg ${msg.platform}${msg.kind === 'highlight' ? ' highlight' : ''}`;
+  // Used by moderation.js (buttons) and applyModeration (greying out removed messages).
+  row.dataset.platform = msg.platform;
+  row.dataset.id = msg.id;
+  if (msg.userId) row.dataset.userId = msg.userId;
+  row.dataset.user = msg.user;
+  if ((msg.badges || []).includes('Streamer')) row.dataset.streamer = '1';
 
   const time = document.createElement('span');
   time.className = 'time';
@@ -141,6 +147,30 @@ function addMessage(msg) {
   else resume.hidden = false;
 }
 
+// A timeout, ban or deleted message (from this app, another mod or the site itself).
+// The app greys the messages out so you can see what was removed; the OBS overlay
+// drops them, so nothing removed stays on stream.
+const MOD_LABEL = { timeout: 'timed out', ban: 'removed', delete: 'deleted', clear: 'chat cleared' };
+function applyModeration(ev) {
+  if (ev.action === 'unban') return;
+  const rows = [...chat.querySelectorAll(`.msg[data-platform="${ev.platform}"]`)].filter((row) => {
+    if (ev.action === 'clear') return true;
+    if (ev.messageId && row.dataset.id === ev.messageId) return true;
+    return ev.action !== 'delete' && ev.userId && row.dataset.userId === ev.userId;
+  });
+  // YouTube's own feed says only "removed by author" for both timeouts and bans.
+  const label = ev.action === 'ban' && (ev.platform === 'twitch' || ev.by === 'app') ? 'banned' : MOD_LABEL[ev.action];
+  for (const row of rows) {
+    if (overlay) { row.remove(); continue; }
+    if (row.classList.contains('removed')) continue;
+    row.classList.add('removed');
+    const tag = document.createElement('span');
+    tag.className = 'removed-tag';
+    tag.textContent = label;
+    row.appendChild(tag);
+  }
+}
+
 function setStatus(ev) {
   const pill = document.getElementById(`status-${ev.platform}`);
   if (!pill) return;
@@ -195,6 +225,7 @@ function connect() {
     if (ev.type === 'chat') addMessage(ev);
     else if (ev.type === 'status') setStatus(ev);
     else if (ev.type === 'viewers') setViewers(ev);
+    else if (ev.type === 'moderation') applyModeration(ev);
     window.dispatchEvent(new CustomEvent('zzb-event', { detail: ev }));
   };
   events.onerror = () => {

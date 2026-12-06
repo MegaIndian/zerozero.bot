@@ -18,6 +18,8 @@ export interface ChatMessage {
   platform: Platform;
   id: string;
   user: string;
+  /** Account ID for moderation: Twitch user ID, or YouTube channel ID (UC…). */
+  userId?: string;
   color?: string;
   /** Role names used for permissions, e.g. ["Mod", "Sub"]. */
   badges: string[];
@@ -63,7 +65,25 @@ export interface OtherEvent {
   [key: string]: unknown;
 }
 
-export type BotEvent = ChatMessage | StatusEvent | ViewersEvent | OtherEvent;
+/**
+ * Someone was timed out, banned or unbanned, or a message was deleted: from this app
+ * (by: 'app') or seen in chat from another mod or the site itself (by: 'platform').
+ * The chat screen greys out (and the overlay removes) the matching messages.
+ */
+export interface ModerationEvent {
+  type: 'moderation';
+  platform: Platform;
+  action: 'timeout' | 'ban' | 'unban' | 'delete' | 'clear';
+  /** Whose messages; absent for 'clear' (whole chat cleared) and some deletes. */
+  userId?: string;
+  messageId?: string;
+  seconds?: number;
+  by: 'app' | 'platform';
+  /** Result line, e.g. "Timed out NightOwl for 10 minutes" (app actions only). */
+  text?: string;
+}
+
+export type BotEvent = ChatMessage | StatusEvent | ViewersEvent | ModerationEvent | OtherEvent;
 
 /** How often viewer counts are refreshed. */
 export const VIEWER_POLL_MS = 30_000;

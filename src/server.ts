@@ -39,6 +39,7 @@ import { handleControls } from './controls-routes.ts';
 import { initYouTubeAuth, youtubeAuthState } from './google-auth.ts';
 import { currentPolls, initStreamControls } from './stream-controls.ts';
 import { deleteTimer, initTimers, noteChat, listTimers, postNow, TIMER_LIMITS, timerState, upsertTimer } from './timers.ts';
+import { initModeration, moderate, moderationState } from './moderation.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -210,6 +211,16 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
+    if (url.pathname === '/api/moderation') {
+      if (req.method === 'GET') return sendJson(res, 200, moderationState());
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      try {
+        return sendJson(res, 200, await moderate(JSON.parse((await readBody(req)) || '{}')));
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+    }
+
     if (await handleControls(req, res, url, { allowedChange, readBody, sendJson })) return;
 
     if (url.pathname === '/api/viewers/history' && req.method === 'GET') {
@@ -349,6 +360,7 @@ server.listen(PORT, HOST, () => {
   restartSources();
   initPredictions(emit);
   initStreamControls(emit);
+  initModeration(emit);
   initYouTubeAuth(emit).catch((err) => console.error('YouTube sign-in check failed:', (err as Error).message));
   startRecorder(() => ({ twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count }));
   initCommands(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load commands:', (err as Error).message));

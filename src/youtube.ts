@@ -198,6 +198,7 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
       platform: 'youtube',
       id: r.id,
       user: simple(r.authorName).replace(/^@/, '') || 'YouTube',
+      userId: typeof r.authorExternalChannelId === 'string' ? r.authorExternalChannelId : undefined,
       badges: badges(r),
       badgeIcons: badgeIcons(r),
       parts,
@@ -234,6 +235,11 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
       for (const action of chat.actions ?? []) {
         const item = action.addChatItemAction?.item;
         if (item) handleItem(item);
+        // Removed by a mod (here, in YouTube Studio, or YouTube's own filter).
+        const gone = action.removeChatItemAction?.targetItemId;
+        if (gone) emit({ type: 'moderation', platform: 'youtube', action: 'delete', messageId: gone, by: 'platform' });
+        const byAuthor = action.removeChatItemByAuthorAction?.externalChannelId ?? action.markChatItemsByAuthorAsDeletedAction?.externalChannelId;
+        if (byAuthor) emit({ type: 'moderation', platform: 'youtube', action: 'ban', userId: byAuthor, by: 'platform' });
       }
       const next = chat.continuations?.[0];
       const c =

@@ -163,6 +163,7 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         platform: 'twitch',
         id: tags.id || `${Date.now()}-${Math.random()}`,
         user: tags['display-name'] || nick,
+        userId: tags['user-id'] || undefined,
         color: tags.color || undefined,
         badges: badgeNames(tags.badges),
         badgeIcons: twitchBadgeIcons(channel, tags.badges, tags['badge-info']),
@@ -183,6 +184,7 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         platform: 'twitch',
         id: tags.id || `${Date.now()}-${Math.random()}`,
         user: tags['display-name'] || tags.login || 'Twitch',
+        userId: tags['user-id'] || undefined,
         color: tags.color || undefined,
         badges: badgeNames(tags.badges),
         badgeIcons: twitchBadgeIcons(channel, tags.badges, tags['badge-info']),
@@ -191,6 +193,22 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         kind: 'highlight',
         event: noticeEvent(tags),
       });
+    } else if (command === 'CLEARCHAT') {
+      // A timeout or ban (from this app, another mod, or Twitch itself), or /clear with no user.
+      const target = tags['target-user-id'];
+      const seconds = Number(tags['ban-duration']) || undefined;
+      emit({
+        type: 'moderation',
+        platform: 'twitch',
+        action: !target ? 'clear' : seconds ? 'timeout' : 'ban',
+        userId: target || undefined,
+        seconds,
+        by: 'platform',
+      });
+    } else if (command === 'CLEARMSG') {
+      if (tags['target-msg-id']) {
+        emit({ type: 'moderation', platform: 'twitch', action: 'delete', messageId: tags['target-msg-id'], by: 'platform' });
+      }
     } else if (command === 'RECONNECT') {
       ws?.close();
     } else if (command === 'NOTICE' && /login|authentication/i.test(body)) {

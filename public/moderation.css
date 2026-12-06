@@ -1,0 +1,50 @@
+/* Moderation buttons on chat messages (moderation.js) and removed messages (app.js). */
+.msg { position: relative; }
+.msg:focus-visible { outline-offset: -2px; }
+
+#mod-tools {
+  position: absolute; right: 10px; top: -14px; z-index: 5;
+  display: flex; gap: 2px; padding: 2px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+  font-size: 12px;
+}
+.msg:first-child #mod-tools { top: 2px; }
+#mod-tools > button {
+  font: 600 12px var(--font-sans); padding: 3px 8px; border-radius: 6px;
+  background: transparent; border: 1px solid transparent; color: var(--foreground); cursor: pointer;
+}
+#mod-tools > button:hover { background: var(--hover); border-color: var(--border); }
+#mod-tools > button.ban { color: var(--destructive); }
+#mod-tools > button.ban.confirming { background: var(--destructive); border-color: var(--destructive); color: #fff; }
+#mod-tools .mod-menu {
+  position: absolute; right: 0; top: calc(100% + 4px);
+  display: flex; flex-direction: column; min-width: 150px; padding: 4px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+}
+#mod-tools .mod-menu[hidden] { display: none; }
+#mod-tools .mod-menu button {
+  text-align: left; font: 13px var(--font-sans); padding: 6px 10px; border-radius: 6px;
+  background: transparent; border: 0; color: var(--foreground); cursor: pointer;
+}
+#mod-tools .mod-menu button:hover, #mod-tools .mod-menu button:focus-visible { background: var(--hover); }
+
+.msg.removed { opacity: .45; }
+.msg.removed > :not(.removed-tag):not(#mod-tools) { text-decoration: line-through; }
+.msg.removed img { filter: grayscale(1); }
+.removed-tag {
+  margin-left: 8px; font: 600 10px var(--font-mono); text-transform: uppercase; letter-spacing: .02em;
+  color: var(--destructive); text-decoration: none;
+}
+
+#mod-result {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px);
+  padding: 8px 10px 8px 14px; border-radius: 10px;
+  background: var(--card); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+  font-size: 13px;
+}
+#mod-result.error { border-color: color-mix(in srgb, var(--destructive) 50%, transparent); background: var(--destructive-surface); }
+#mod-result button { font: 600 12px var(--font-sans); padding: 3px 10px; border-radius: 6px; cursor: pointer; }
+#mod-result button.x { background: transparent; border: 0; color: var(--muted-foreground); padding: 3px 6px; }
