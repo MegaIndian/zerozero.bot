@@ -312,7 +312,7 @@
 
   function itemLine(item, removable) {
     const li = el('li', { className: `tts-item ${item.platform}` },
-      el('span', { className: `src ${item.platform}`, textContent: item.platform === 'twitch' ? 'T' : 'Y' }),
+      platformBadge(item.platform),
       el('b', { textContent: item.user }),
       el('span', { className: 'tts-via', textContent: item.source === 'reward' ? ' (reward)' : item.source === 'test' ? ' (test)' : '' }),
       el('span', { className: 'tts-text', textContent: item.text }),

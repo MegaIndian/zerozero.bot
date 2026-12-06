@@ -205,7 +205,7 @@
     const multiDay = Number(filter.days) > 1;
     const tr = el('tr', { className: `${a.kind} ${a.platform}` },
       el('td', { className: 'when', textContent: fmtTime(a.time, multiDay), title: new Date(a.time).toLocaleString() }),
-      el('td', {}, el('span', { className: `src ${a.platform}`, textContent: a.platform === 'twitch' ? 'T' : 'Y', title: a.platform === 'twitch' ? 'Twitch' : 'YouTube' })),
+      el('td', {}, platformBadge(a.platform)),
       el('td', { className: 'what' }, el('span', { className: 'act-ico', textContent: KINDS[a.kind]?.icon ?? '' }), kindLabel(a)),
       el('td', { className: 'who', textContent: a.user }),
       el('td', { className: 'who', textContent: a.kind === 'gift' ? a.recipient || '' : '' }),

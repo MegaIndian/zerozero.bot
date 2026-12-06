@@ -292,6 +292,15 @@ body.overlay .msg:hover { background: transparent; }
 body.overlay .msg.twitch .src { background: var(--twitch); color: #fff; }
 body.overlay .msg.youtube .src { background: var(--youtube); color: #fff; }
 
+/* Platform logos (YouTube, Twitch) in place of the letter badge, as tall as the name text.
+   span.src.icon outranks the letter-badge rules here and in activity.css / tts.css. */
+span.src.icon {
+  display: inline-block; width: auto; height: 1em; padding: 0; margin-right: 4px;
+  font-size: inherit; line-height: 1; border-radius: 0; background: none !important;
+  vertical-align: -0.125em; position: static;
+}
+span.src.icon svg { display: block; height: 1em; width: auto; }
+
 body.overlay { color: #f5f5f5; }
 
 /* Viewer graph (public/viewers.js). Chart colors checked for colorblind separation on both themes. */

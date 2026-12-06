@@ -67,6 +67,35 @@ function nameColor(msg) {
 // Which badge picture stands for each role label.
 const BADGE_SET = { Streamer: 'broadcaster', Mod: 'moderator', VIP: 'vip', Sub: 'subscriber', Founder: 'founder', Verified: 'partner', Member: 'member' };
 
+// The platform logo shown before a name (chat, overlay, Activity, TTS queue).
+// Inline SVG in the brand colours; any other platform keeps a letter badge.
+const PLATFORM_ICONS = {
+  youtube: {
+    label: 'YouTube',
+    svg: '<svg viewBox="0 0 28 20" aria-hidden="true" focusable="false"><path fill="#FF0000" d="M27.4 3.1A3.5 3.5 0 0 0 24.9.6C22.7 0 14 0 14 0S5.3 0 3.1.6A3.5 3.5 0 0 0 .6 3.1C0 5.3 0 10 0 10s0 4.7.6 6.9a3.5 3.5 0 0 0 2.5 2.5C5.3 20 14 20 14 20s8.7 0 10.9-.6a3.5 3.5 0 0 0 2.5-2.5C28 14.7 28 10 28 10s0-4.7-.6-6.9z"/><path fill="#FFFFFF" d="M11.2 14.3 18.5 10l-7.3-4.3z"/></svg>',
+  },
+  twitch: {
+    label: 'Twitch',
+    svg: '<svg viewBox="0 0 2400 2800" aria-hidden="true" focusable="false"><path fill="#FFFFFF" d="M2200 1300l-400 400h-400l-350 350v-350H600V200h1600z"/><path fill="#9146FF" d="M500 0L0 500v1800h600v500l500-500h400l900-900V0H500zm1700 1300l-400 400h-400l-350 350v-350H600V200h1600v1100z"/><path fill="#9146FF" d="M1700 550h200v600h-200zM1150 550h200v600h-200z"/></svg>',
+  },
+};
+function platformBadge(platform) {
+  const span = document.createElement('span');
+  const icon = PLATFORM_ICONS[platform];
+  span.className = `src ${platform || ''}${icon ? ' icon' : ''}`.trim();
+  if (icon) {
+    span.setAttribute('role', 'img');
+    span.setAttribute('aria-label', icon.label);
+    span.title = icon.label;
+    span.innerHTML = icon.svg;
+  } else {
+    const name = String(platform || '?');
+    span.textContent = name.charAt(0).toUpperCase();
+    span.title = name;
+  }
+  return span;
+}
+
 function renderMessage(msg) {
   const row = document.createElement('div');
   row.className = `msg ${msg.platform}${msg.kind === 'highlight' ? ' highlight' : ''}`;
@@ -82,11 +111,7 @@ function renderMessage(msg) {
   time.textContent = new Date(msg.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   row.appendChild(time);
 
-  const src = document.createElement('span');
-  src.className = 'src';
-  src.textContent = msg.platform === 'twitch' ? 'T' : 'Y';
-  src.title = msg.platform === 'twitch' ? 'Twitch' : 'YouTube';
-  row.appendChild(src);
+  row.appendChild(platformBadge(msg.platform));
 
   // Badge pictures from the platform; a text label only for roles without one.
   const icons = msg.badgeIcons || [];
