@@ -9,7 +9,7 @@ export interface Settings {
   youtubeChannel: string;
 }
 
-const APP_FOLDER = 'OpenStreamBot';
+const APP_FOLDER = 'OpenStreamBot'; // Old name kept on purpose: saved settings live in this folder.
 
 export function dataDir(): string {
   if (process.env.OPEN_STREAM_BOT_DATA) return process.env.OPEN_STREAM_BOT_DATA;

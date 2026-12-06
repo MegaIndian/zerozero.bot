@@ -246,7 +246,7 @@ server.on('error', (err: NodeJS.ErrnoException) => {
 
 server.listen(PORT, HOST, () => {
   const link = `http://${HOST}:${PORT}`;
-  console.log(`Open Stream Bot is running: ${link}`);
+  console.log(`zerozero.bot is running: ${link}`);
   console.log(`OBS overlay version: ${link}/?overlay=1`);
   console.log(`Settings are saved in: ${dataDir().replace(homedir(), '~')} (outside the project, never committed)`);
   restartSources();

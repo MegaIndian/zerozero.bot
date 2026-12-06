@@ -9,7 +9,7 @@ import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dataDir } from './settings.ts';
 
-const SERVICE = 'OpenStreamBot';
+const SERVICE = 'OpenStreamBot'; // Old name kept on purpose: saved sign-ins are stored under it.
 
 function run(cmd: string, args: string[], input?: string): Promise<string> {
   return new Promise((resolve, reject) => {

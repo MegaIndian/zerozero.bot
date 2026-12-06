@@ -5,7 +5,7 @@
 import { deleteSecret, loadSecret, saveSecret } from './secrets.ts';
 import type { Emit } from './types.ts';
 
-// Public identifier of the "Open Stream Bot" Twitch app. Not a secret.
+// Public identifier of the zerozero.bot Twitch app (registered as "Open Stream Bot"). Not a secret.
 // Forks can use their own: set OSB_TWITCH_CLIENT_ID.
 export const CLIENT_ID = process.env.OSB_TWITCH_CLIENT_ID || 'piw5gfmmibq4jrqgatmyu9vpjyvslm';
 const ID_BASE = process.env.OSB_TWITCH_ID_BASE || 'https://id.twitch.tv';

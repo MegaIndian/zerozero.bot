@@ -18,7 +18,7 @@ if (!existsSync(listFile)) {
   writeFileSync(
     listFile,
     [
-      '# Private word list for the Open Stream Bot privacy guard.',
+      '# Private word list for the zerozero.bot privacy guard.',
       '# This file is outside the repo and is never committed.',
       '# One per line, not case-sensitive: your real name, emails, usernames,',
       '# channel names, street, city, phone, computer names. A commit containing any is blocked.',

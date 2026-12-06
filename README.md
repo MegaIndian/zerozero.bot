@@ -1,6 +1,6 @@
-# Open Stream Bot
+# zerozero.bot
 
-An open-source streamer bot for Windows, macOS and Linux. Working name.
+An open-source streamer bot for Windows, macOS and Linux.
 
 **Right now it does one thing well:** shows your Twitch chat and YouTube live chat together in one window. No logins, no API keys.
 
