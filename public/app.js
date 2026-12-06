@@ -131,7 +131,7 @@ function renderMessage(msg) {
   if ((msg.badges || []).includes('Streamer')) row.dataset.streamer = '1';
 
   // Everything before the message sits in one centred strip (.head), so the logo,
-  // badges, name and amount line up with each other and with the first line of text.
+  // badges and name line up with each other and with the first line of text.
   const head = document.createElement('span');
   head.className = 'head';
   row.appendChild(head);
@@ -165,16 +165,24 @@ function renderMessage(msg) {
   const user = document.createElement('span');
   user.className = 'user';
   user.textContent = msg.user;
+  user.title = msg.user; // a long name is cut short with ...; the full name on hover
   user.style.color = nameColor(msg);
   head.appendChild(user);
 
+  // "Name: message". A paid message reads "Name [$5.00] message": the pill sits in its
+  // own centred box after the header, so in a narrow window it moves to the next line
+  // instead of squeezing the name down to "...".
   if (msg.amount) {
+    const paid = document.createElement('span');
+    paid.className = 'paid';
     const amt = document.createElement('span');
     amt.className = 'amount';
     amt.textContent = msg.amount;
-    head.appendChild(amt);
+    paid.appendChild(amt);
+    row.append(' ', paid, ' ');
+  } else {
+    row.appendChild(document.createTextNode(': '));
   }
-  row.appendChild(document.createTextNode(': '));
 
   for (const part of msg.parts || []) {
     if (part.type === 'emote') {

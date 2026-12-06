@@ -173,10 +173,12 @@ button.confirming { background: var(--warning); color: #000; border-color: var(-
 .msg.twitch { border-left-color: color-mix(in srgb, var(--twitch) 70%, transparent); }
 .msg.youtube { border-left-color: color-mix(in srgb, var(--youtube) 70%, transparent); }
 .msg.highlight { background: var(--highlight); }
-/* Time, platform logo, badges, name and amount: one strip, every item centred on the
-   first line of the message (height = the row's line-height). The ": " and the message
-   stay outside it so long messages wrap as normal text. Sizes in em follow the overlay size=. */
-.msg .head {
+/* Time, platform logo, badges and name: one strip, every item centred on the first line
+   of the message (height = the row's line-height). The ": " and the message stay outside
+   it so long messages wrap as normal text. A Super Chat amount gets its own box of the
+   same height (.paid), so it can drop to the next line rather than squeeze the name.
+   Sizes in em follow the overlay size=. */
+.msg .head, .msg .paid {
   display: inline-flex; align-items: center; gap: 4px; vertical-align: top;
   white-space: nowrap; max-width: calc(100% - .6em); height: 1.5em;
 }
@@ -199,10 +201,15 @@ body.show-time .msg .time { display: inline; }
 .msg .role-icon.VIP { color: var(--primary); }
 .msg .role-icon.Member, .msg .role-icon.Sub, .msg .role-icon.Founder { color: var(--twitch); }
 .user { font-weight: 600; }
-.msg .head .user { line-height: 1.2; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+/* A long name is cut short with ... (full name on hover); it keeps at least a few
+   letters however many badges come before it. */
+.msg .head .user {
+  line-height: 1.2; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis;
+  min-width: min(4em, 40%);
+}
 .msg .amount {
   font: 700 .9em/1 var(--font-sans); font-variant-numeric: tabular-nums;
-  padding: .15em 6px; border-radius: 999px; margin-left: 2px;
+  padding: .15em 6px; border-radius: 999px;
   background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning);
 }
 .msg img.emote { height: 1.6em; vertical-align: middle; margin: -0.3em 1px; }

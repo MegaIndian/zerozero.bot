@@ -39,7 +39,7 @@
       el('span', { className: 'head' },
         el('span', { className: 'time', textContent: new Date(ev.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }),
         el('span', { className: 'src', textContent: 'AI', title: 'Answered by Ask AI' }),
-        el('span', { className: 'user', textContent: ev.user })),
+        el('span', { className: 'user', textContent: ev.user, title: ev.user })),
       el('span', { className: 'q', textContent: ` asked: ${ev.question}` }),
       el('span', { className: 'a', textContent: ev.status === 'thinking' ? 'Thinking…' : ev.answer || '' }),
     );
