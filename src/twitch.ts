@@ -2,15 +2,26 @@
 // connections to read any public channel's chat over its WebSocket chat server.
 // Sending messages will need a login later (EventSub + Send Chat Message API).
 import { VIEWER_POLL_MS, type ChatSource, type Emit, type MessagePart } from './types.ts';
+import { helix, signedInUser } from './twitch-auth.ts';
 
 const CHAT_URL = 'wss://irc-ws.chat.twitch.tv:443';
 
-// Viewer count, no login: the public GraphQL endpoint and client ID the Twitch
-// website itself uses. The official Helix API would need a client secret.
+// Viewer count: the official API when you're signed in to Twitch; otherwise the
+// public GraphQL endpoint and client ID the Twitch website itself uses.
 const GQL_URL = 'https://gql.twitch.tv/gql';
 const WEB_CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
 
 async function fetchTwitchViewers(channel: string): Promise<number | null> {
+  // Signed in to Twitch: use the official API (any channel, no extra permission needed).
+  if (signedInUser()) {
+    try {
+      const data = await helix('GET', `/streams?user_login=${encodeURIComponent(channel)}`);
+      const count = data?.data?.[0]?.viewer_count;
+      return typeof count === 'number' ? count : null;
+    } catch {
+      /* fall back to the no-login route below */
+    }
+  }
   const res = await fetch(GQL_URL, {
     method: 'POST',
     headers: { 'Client-Id': WEB_CLIENT_ID, 'Content-Type': 'application/json' },
