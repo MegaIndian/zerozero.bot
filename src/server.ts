@@ -30,6 +30,9 @@ import {
   sendState,
   upsertCommand,
 } from './commands.ts';
+import { handleControls } from './controls-routes.ts';
+import { initYouTubeAuth, youtubeAuthState } from './google-auth.ts';
+import { currentPolls, initStreamControls } from './stream-controls.ts';
 import { deleteTimer, initTimers, noteChat, listTimers, postNow, TIMER_LIMITS, timerState, upsertTimer } from './timers.ts';
 
 const HOST = '127.0.0.1';
@@ -50,7 +53,7 @@ function emit(event: BotEvent) {
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
   else if (event.type === 'prediction') lastPredictionEvent = event;
-  else if (event.type === 'auth' || event.type === 'bot-auth') {
+  else if (event.type === 'auth' || event.type === 'bot-auth' || event.type === 'youtube-auth' || event.type === 'poll') {
     /* replayed from authState() */
   } else {
     history.push(event);
@@ -129,6 +132,8 @@ const server = createServer(async (req, res) => {
       for (const v of Object.values(lastViewers)) res.write(`data: ${JSON.stringify(v)}\n\n`);
       res.write(`data: ${JSON.stringify(authState())}\n\n`);
       res.write(`data: ${JSON.stringify(bot.authState())}\n\n`);
+      res.write(`data: ${JSON.stringify(youtubeAuthState())}\n\n`);
+      res.write(`data: ${JSON.stringify(currentPolls())}\n\n`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
       for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
@@ -188,6 +193,8 @@ const server = createServer(async (req, res) => {
       }
       return sendJson(res, 404, { error: 'Unknown request.' });
     }
+
+    if (await handleControls(req, res, url, { allowedChange, readBody, sendJson })) return;
 
     if (url.pathname === '/api/viewers/history' && req.method === 'GET') {
       const clamp = (v: string | null, min: number, fallback: number) => {
@@ -321,6 +328,8 @@ server.listen(PORT, HOST, () => {
   console.log(`Settings are saved in: ${dataDir().replace(homedir(), '~')} (outside the project, never committed)`);
   restartSources();
   initPredictions(emit);
+  initStreamControls(emit);
+  initYouTubeAuth(emit).catch((err) => console.error('YouTube sign-in check failed:', (err as Error).message));
   startRecorder(() => ({ twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count }));
   initCommands(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load commands:', (err as Error).message));
   initTimers(emit, () => lastViewers.twitch?.count != null).catch((err) =>

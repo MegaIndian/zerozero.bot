@@ -57,6 +57,9 @@ const SECRET_PATTERNS: [string, RegExp][] = [
   ['Twitch OAuth token', /oauth:[a-z0-9]{30}/i],
   ['GitHub token', /\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})/],
   ['Google API key', /AIza[0-9A-Za-z_\-]{35}/],
+  // The project's Google client must never be public (docs/google-project.md).
+  ['Google OAuth client ID', /\d{6,}-[a-z0-9]{20,}\.apps\.googleusercontent\.com/],
+  ['Google OAuth client secret', /GOCSPX-[A-Za-z0-9_-]{20,}/],
   ['Discord webhook URL', /discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+/i],
   ['Slack token', /xox[abprs]-[A-Za-z0-9-]{10,}/],
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],

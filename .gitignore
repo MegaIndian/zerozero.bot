@@ -7,6 +7,8 @@
 *.p12
 *.pfx
 settings.json
+google-client.json
+client_secret*.json
 *.db
 *.sqlite
 

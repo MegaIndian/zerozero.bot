@@ -1,0 +1,20 @@
+/* Stream window (title, category, polls) */
+.ctl-accounts { display: grid; gap: 6px; margin: 0 0 14px; font-size: 13px; }
+.ctl-acct { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; border-left: 3px solid var(--border); }
+.ctl-acct.twitch { border-left-color: var(--twitch); }
+.ctl-acct.youtube { border-left-color: var(--youtube); }
+.ctl-acct button { margin-left: 6px; padding: 2px 10px; font-size: 12px; }
+.ctl-acct code { font: 700 14px var(--font-mono); letter-spacing: .08em; }
+.ctl-targets { border: 0; padding: 0; margin: 0 0 10px; }
+#controls label.inline { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; color: var(--foreground); font-size: 13px; }
+#controls label.inline input { width: auto; margin: 0; }
+.hint-inline { font-weight: 400; }
+.ctl-cats { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 12px; }
+.ctl-cats button { font-size: 12px; padding: 3px 10px; }
+.ctl-poll { border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+.ctl-poll.twitch { border-left-color: var(--twitch); }
+.ctl-poll.youtube { border-left-color: var(--youtube); }
+.ctl-poll .bar-fill { background: var(--primary); }
+.ctl-poll.twitch .bar-fill { background: var(--twitch); }
+.ctl-poll.youtube .bar-fill { background: var(--youtube); }
+#ctl-add-option { margin-bottom: 12px; }

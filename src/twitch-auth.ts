@@ -17,8 +17,9 @@ export const CLIENT_ID = process.env.ZZB_TWITCH_CLIENT_ID || 'piw5gfmmibq4jrqgat
 const ID_BASE = process.env.ZZB_TWITCH_ID_BASE || 'https://id.twitch.tv';
 export const HELIX_BASE = process.env.ZZB_TWITCH_HELIX_BASE || 'https://api.twitch.tv/helix';
 
-// user:write:chat lets chat commands post replies.
-export const SCOPES = ['channel:manage:predictions', 'user:write:chat'];
+// user:write:chat lets chat commands post replies; channel:manage:broadcast and
+// channel:manage:polls let the Stream window change the title and category and run polls.
+export const SCOPES = ['channel:manage:predictions', 'user:write:chat', 'channel:manage:broadcast', 'channel:manage:polls'];
 export const BOT_SCOPES = ['user:write:chat'];
 
 export type Role = 'main' | 'bot';

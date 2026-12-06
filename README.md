@@ -55,6 +55,15 @@ In **Commands**, open the **Timed messages** tab and press **+ New timed message
 - Fill-ins: `{channel}`, `{count}` (times posted), `{random:a|b|c}`.
 - Posted as the bot account if one is connected, otherwise your main account; Twitch only for now. Saved in `timers.json` in the app-data folder.
 
+### Stream window: title, category and polls
+
+Click **Stream** in the sidebar.
+
+- **Title:** type the new title, tick Twitch, YouTube or both, pick a Twitch category if you want, and press **Update title**. Each platform reports back separately.
+- **Poll:** question, 2 to 5 answers (4 if YouTube is included), poll time, then **Start poll**. Twitch votes show live; YouTube's show when the poll ends. **End poll now** stops it everywhere.
+- Twitch needs extra permissions for this: if you connected Twitch before, the window shows **Reconnect Twitch**.
+- YouTube needs **Connect YouTube** (Google sign-in). Reading chat and viewer counts still needs no sign-in. See [docs/google-project.md](docs/google-project.md) for why the project's Google keys are not in this repo.
+
 ### In OBS
 
 - **As a dock:** Docks → Custom Browser Docks → URL `http://127.0.0.1:4777`
