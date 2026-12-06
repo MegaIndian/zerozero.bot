@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs the privacy guard before every commit. Works on macOS, Linux and Git for Windows.
+exec node "$(git rev-parse --show-toplevel)/scripts/hooks/pre-commit.ts"

@@ -1,0 +1,179 @@
+// The chat screen. Gets chat from the local server and shows both platforms in one list.
+const params = new URLSearchParams(location.search);
+const overlay = params.has('overlay');
+if (overlay) document.body.classList.add('overlay');
+
+const chat = document.getElementById('chat');
+const resume = document.getElementById('resume');
+const dialog = document.getElementById('settings');
+const form = document.getElementById('settings-form');
+const MAX_MESSAGES = 500;
+
+let stickToBottom = true;
+
+const prefs = (() => {
+  try { return JSON.parse(localStorage.getItem('osb-prefs') || '{}'); } catch { return {}; }
+})();
+const savePrefs = () => { try { localStorage.setItem('osb-prefs', JSON.stringify(prefs)); } catch {} };
+const timeBox = document.getElementById('opt-time');
+timeBox.checked = !!prefs.showTime;
+document.body.classList.toggle('show-time', timeBox.checked);
+timeBox.addEventListener('change', () => {
+  prefs.showTime = timeBox.checked;
+  document.body.classList.toggle('show-time', timeBox.checked);
+  savePrefs();
+});
+
+function showEmpty() {
+  if (chat.children.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = 'Waiting for chat… Set your channels with the Channels button.';
+    chat.appendChild(p);
+  }
+}
+
+// Readable on the dark background even when a Twitch name color is very dark.
+function readableColor(hex) {
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return null;
+  const n = parseInt(hex.slice(1), 16);
+  const r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (lum >= 90) return hex;
+  const lift = (c) => Math.round(c + (255 - c) * 0.45);
+  return `rgb(${lift(r)}, ${lift(g)}, ${lift(b)})`;
+}
+
+const YT_NAME_COLORS = ['#ff8a80', '#ffd180', '#a7ffeb', '#80d8ff', '#b388ff', '#ccff90', '#ff80ab', '#ffe57f'];
+function nameColor(msg) {
+  const c = readableColor(msg.color);
+  if (c) return c;
+  let h = 0;
+  for (const ch of msg.user) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return YT_NAME_COLORS[h % YT_NAME_COLORS.length];
+}
+
+function renderMessage(msg) {
+  const row = document.createElement('div');
+  row.className = `msg ${msg.platform}${msg.kind === 'highlight' ? ' highlight' : ''}`;
+
+  const time = document.createElement('span');
+  time.className = 'time';
+  time.textContent = new Date(msg.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  row.appendChild(time);
+
+  const src = document.createElement('span');
+  src.className = 'src';
+  src.textContent = msg.platform === 'twitch' ? 'T' : 'Y';
+  src.title = msg.platform === 'twitch' ? 'Twitch' : 'YouTube';
+  row.appendChild(src);
+
+  for (const b of msg.badges || []) {
+    const badge = document.createElement('span');
+    badge.className = `badge ${b}`;
+    badge.textContent = b;
+    row.appendChild(badge);
+  }
+
+  if (msg.amount) {
+    const amt = document.createElement('span');
+    amt.className = 'amount';
+    amt.textContent = msg.amount;
+    row.appendChild(amt);
+  }
+
+  const user = document.createElement('span');
+  user.className = 'user';
+  user.textContent = msg.user;
+  user.style.color = nameColor(msg);
+  row.appendChild(user);
+  row.appendChild(document.createTextNode(': '));
+
+  for (const part of msg.parts || []) {
+    if (part.type === 'emote') {
+      const img = document.createElement('img');
+      img.className = 'emote';
+      img.src = part.url;
+      img.alt = part.alt;
+      img.title = part.alt;
+      img.referrerPolicy = 'no-referrer';
+      row.appendChild(img);
+    } else {
+      row.appendChild(document.createTextNode(part.text));
+    }
+  }
+  return row;
+}
+
+function addMessage(msg) {
+  const empty = chat.querySelector('.empty');
+  if (empty) empty.remove();
+  chat.appendChild(renderMessage(msg));
+  while (chat.children.length > MAX_MESSAGES) chat.firstChild.remove();
+  if (stickToBottom || overlay) chat.scrollTop = chat.scrollHeight;
+  else resume.hidden = false;
+}
+
+function setStatus(ev) {
+  const pill = document.getElementById(`status-${ev.platform}`);
+  if (!pill) return;
+  pill.dataset.state = ev.state;
+  pill.querySelector('small').textContent = ev.detail;
+  pill.title = ev.detail;
+}
+
+chat.addEventListener('scroll', () => {
+  stickToBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+  if (stickToBottom) resume.hidden = true;
+});
+resume.addEventListener('click', () => {
+  chat.scrollTop = chat.scrollHeight;
+  stickToBottom = true;
+  resume.hidden = true;
+});
+
+function connect() {
+  const events = new EventSource('/events');
+  events.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    if (ev.type === 'chat') addMessage(ev);
+    else if (ev.type === 'status') setStatus(ev);
+  };
+  events.onerror = () => {
+    for (const p of ['twitch', 'youtube']) {
+      setStatus({ platform: p, state: 'error', detail: 'app not running' });
+    }
+  };
+}
+
+async function openSettings() {
+  const s = await fetch('/api/settings').then((r) => r.json());
+  form.twitchChannel.value = s.twitchChannel || '';
+  form.youtubeChannel.value = s.youtubeChannel || '';
+  dialog.showModal();
+}
+
+document.getElementById('open-settings').addEventListener('click', openSettings);
+document.getElementById('cancel-settings').addEventListener('click', () => dialog.close());
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await fetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      twitchChannel: form.twitchChannel.value,
+      youtubeChannel: form.youtubeChannel.value,
+    }),
+  });
+  chat.replaceChildren();
+  showEmpty();
+  dialog.close();
+});
+
+showEmpty();
+connect();
+if (!overlay) {
+  fetch('/api/settings').then((r) => r.json()).then((s) => {
+    if (!s.twitchChannel && !s.youtubeChannel) openSettings();
+  });
+}

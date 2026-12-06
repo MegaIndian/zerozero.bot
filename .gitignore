@@ -1,0 +1,34 @@
+# Secrets and personal settings never go in the repo
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+settings.json
+*.db
+*.sqlite
+
+# Logs, recordings, crash dumps
+*.log
+logs/
+*.dmp
+*.mp4
+*.mkv
+
+# Dependencies and builds
+node_modules/
+dist/
+build/
+target/
+.cache/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp

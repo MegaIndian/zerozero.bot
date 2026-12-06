@@ -1,0 +1,225 @@
+// YouTube live chat, read-only, with no API key or Google login.
+// It reads the same public chat feed the YouTube website's chat box uses
+// (like other open-source chat readers do). This avoids the official API's
+// Google Cloud project setup and its 10,000-unit daily quota. If YouTube
+// changes its website, this file is the one place to fix.
+import type { ChatSource, Emit, MessagePart } from './types.ts';
+
+const HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Accept-Language': 'en-US,en;q=0.9',
+  // Skips the cookie-consent page some regions get.
+  Cookie: 'CONSENT=YES+1; SOCS=CAI',
+};
+
+const NOT_LIVE_RETRY_MS = 60_000;
+
+/** Turns what the user typed into the page that shows the current live stream. */
+export function youtubeLiveUrl(input: string): string | null {
+  const s = input.trim();
+  if (!s) return null;
+  const video = s.match(/(?:v=|youtu\.be\/|\/live\/|\/shorts\/)([\w-]{11})/);
+  if (video) return `https://www.youtube.com/watch?v=${video[1]}`;
+  if (/^[\w-]{11}$/.test(s) && !s.startsWith('@')) return `https://www.youtube.com/watch?v=${s}`;
+  const channelId = s.match(/(UC[\w-]{22})/);
+  if (channelId) return `https://www.youtube.com/channel/${channelId[1]}/live`;
+  const handle = s.match(/@([\w.\-]+)/) ?? s.match(/^([\w.\-]+)$/);
+  if (handle) return `https://www.youtube.com/@${handle[1]}/live`;
+  return null;
+}
+
+async function getText(url: string): Promise<string> {
+  const res = await fetch(url, { headers: HEADERS, redirect: 'follow' });
+  if (!res.ok) throw new Error(`YouTube answered ${res.status}`);
+  return res.text();
+}
+
+/** Finds the video ID of the channel's current (or upcoming) stream, or null if none. */
+async function findVideoId(liveUrl: string): Promise<string | null> {
+  const direct = liveUrl.match(/watch\?v=([\w-]{11})/);
+  if (direct) return direct[1];
+  const html = await getText(liveUrl);
+  const canonical = html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})"/);
+  return canonical ? canonical[1] : null;
+}
+
+interface ChatSession {
+  apiKey?: string;
+  clientVersion: string;
+  continuation: string;
+}
+
+async function openChat(videoId: string): Promise<ChatSession | null> {
+  const html = await getText(`https://www.youtube.com/live_chat?is_popout=1&v=${videoId}`);
+  const continuation = html.match(/"continuation":"([^"]+)"/)?.[1];
+  if (!continuation) return null; // chat is off, or the stream has no live chat
+  return {
+    apiKey: html.match(/"INNERTUBE_API_KEY":"([^"]+)"/)?.[1],
+    clientVersion: html.match(/"INNERTUBE_CONTEXT_CLIENT_VERSION":"([^"]+)"/)?.[1] ?? '2.20241201.00.00',
+    continuation,
+  };
+}
+
+type Run = {
+  text?: string;
+  emoji?: { image?: { thumbnails?: { url: string }[] }; shortcuts?: string[]; emojiId?: string; isCustomEmoji?: boolean };
+};
+
+function runsToParts(runs: Run[] | undefined): MessagePart[] {
+  const parts: MessagePart[] = [];
+  for (const r of runs ?? []) {
+    if (r.text !== undefined) parts.push({ type: 'text', text: r.text });
+    else if (r.emoji) {
+      const url = r.emoji.image?.thumbnails?.at(-1)?.url;
+      const alt = r.emoji.shortcuts?.[0] ?? r.emoji.emojiId ?? '';
+      // Standard emoji use the character itself as their ID, so show it as text;
+      // channel emotes (isCustomEmoji) are images.
+      if (r.emoji.isCustomEmoji && url) parts.push({ type: 'emote', url, alt });
+      else parts.push({ type: 'text', text: r.emoji.emojiId ?? alt });
+    }
+  }
+  return parts;
+}
+
+function simple(t: any): string {
+  if (!t) return '';
+  if (typeof t.simpleText === 'string') return t.simpleText;
+  return (t.runs ?? []).map((r: Run) => r.text ?? '').join('');
+}
+
+function badges(item: any): string[] {
+  const out: string[] = [];
+  for (const b of item.authorBadges ?? []) {
+    const r = b.liveChatAuthorBadgeRenderer;
+    const icon = r?.icon?.iconType;
+    if (icon === 'OWNER') out.push('Streamer');
+    else if (icon === 'MODERATOR') out.push('Mod');
+    else if (icon === 'VERIFIED') out.push('Verified');
+    else if (r?.customThumbnail) out.push('Member');
+  }
+  return out;
+}
+
+export function startYouTube(input: string, emit: Emit): ChatSource {
+  const liveUrl = youtubeLiveUrl(input);
+  let stopped = false;
+  let timer: NodeJS.Timeout | undefined;
+  const seen = new Set<string>();
+
+  const status = (state: 'connecting' | 'connected' | 'waiting' | 'error', detail: string) =>
+    emit({ type: 'status', platform: 'youtube', state, detail });
+
+  const later = (fn: () => void, ms: number) => {
+    if (!stopped) timer = setTimeout(fn, ms);
+  };
+
+  const handleItem = (item: any) => {
+    const text = item.liveChatTextMessageRenderer;
+    const paid = item.liveChatPaidMessageRenderer;
+    const sticker = item.liveChatPaidStickerRenderer;
+    const member = item.liveChatMembershipItemRenderer;
+    const r = text ?? paid ?? sticker ?? member;
+    if (!r?.id || seen.has(r.id)) return;
+    seen.add(r.id);
+    if (seen.size > 5000) seen.delete(seen.values().next().value!);
+
+    let parts = runsToParts(r.message?.runs);
+    if (member) {
+      const header = simple(member.headerSubtext) || simple(member.headerPrimaryText);
+      parts = [{ type: 'text', text: header }, ...(parts.length ? [{ type: 'text' as const, text: ' — ' }, ...parts] : [])];
+    }
+    if (sticker && parts.length === 0) parts = [{ type: 'text', text: 'sent a Super Sticker' }];
+
+    emit({
+      type: 'chat',
+      platform: 'youtube',
+      id: r.id,
+      user: simple(r.authorName).replace(/^@/, '') || 'YouTube',
+      badges: badges(r),
+      parts,
+      time: r.timestampUsec ? Math.floor(Number(r.timestampUsec) / 1000) : Date.now(),
+      kind: text ? 'message' : 'highlight',
+      amount: simple(r.purchaseAmountText) || undefined,
+    });
+  };
+
+  const poll = async (session: ChatSession, videoId: string) => {
+    if (stopped) return;
+    try {
+      const url =
+        'https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?prettyPrint=false' +
+        (session.apiKey ? `&key=${session.apiKey}` : '');
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { ...HEADERS, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          context: { client: { clientName: 'WEB', clientVersion: session.clientVersion, hl: 'en', gl: 'US' } },
+          continuation: session.continuation,
+        }),
+      });
+      if (!res.ok) throw new Error(`YouTube answered ${res.status}`);
+      const data: any = await res.json();
+      const chat = data?.continuationContents?.liveChatContinuation;
+      if (!chat) {
+        status('waiting', 'stream ended, checking for the next one');
+        later(start, NOT_LIVE_RETRY_MS);
+        return;
+      }
+      for (const action of chat.actions ?? []) {
+        const item = action.addChatItemAction?.item;
+        if (item) handleItem(item);
+      }
+      const next = chat.continuations?.[0];
+      const c =
+        next?.invalidationContinuationData ?? next?.timedContinuationData ?? next?.reloadContinuationData;
+      if (!c?.continuation) {
+        status('waiting', 'stream ended, checking for the next one');
+        later(start, NOT_LIVE_RETRY_MS);
+        return;
+      }
+      session.continuation = c.continuation;
+      const wait = Math.min(Math.max(Number(c.timeoutMs) || 2000, 1000), 10000);
+      later(() => poll(session, videoId), wait);
+    } catch (err) {
+      status('error', `${(err as Error).message}; retrying`);
+      later(start, 15_000);
+    }
+  };
+
+  const start = async () => {
+    if (stopped || !liveUrl) return;
+    status('connecting', 'looking for the live stream');
+    try {
+      const videoId = await findVideoId(liveUrl);
+      if (!videoId) {
+        status('waiting', 'not live right now; checking every minute');
+        later(start, NOT_LIVE_RETRY_MS);
+        return;
+      }
+      const session = await openChat(videoId);
+      if (!session) {
+        status('waiting', 'no live chat on this stream yet; checking every minute');
+        later(start, NOT_LIVE_RETRY_MS);
+        return;
+      }
+      status('connected', `video ${videoId}`);
+      poll(session, videoId);
+    } catch (err) {
+      status('error', `${(err as Error).message}; retrying in 10 s`);
+      later(start, 10_000);
+    }
+  };
+
+  if (!liveUrl) {
+    emit({ type: 'status', platform: 'youtube', state: 'off', detail: 'no channel set' });
+    return { stop() {} };
+  }
+  start();
+  return {
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+    },
+  };
+}

@@ -1,0 +1,16 @@
+{
+  "name": "open-stream-bot",
+  "version": "0.1.0",
+  "description": "Open-source streamer bot. Step one: Twitch and YouTube chat in one window.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "setup": "node scripts/setup.ts",
+    "check-privacy": "node scripts/hooks/pre-commit.ts --all"
+  }
+}

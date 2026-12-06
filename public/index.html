@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Stream Bot · Chat</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header id="bar">
+    <div class="pills">
+      <span class="pill" id="status-twitch" data-state="off"><i class="dot"></i>Twitch <small>off</small></span>
+      <span class="pill" id="status-youtube" data-state="off"><i class="dot"></i>YouTube <small>off</small></span>
+    </div>
+    <div class="actions">
+      <label class="toggle"><input type="checkbox" id="opt-time"> Times</label>
+      <button id="open-settings" type="button">Channels</button>
+    </div>
+  </header>
+
+  <main id="chat" aria-live="polite"></main>
+  <button id="resume" type="button" hidden>New messages ↓</button>
+
+  <dialog id="settings">
+    <form method="dialog" id="settings-form">
+      <h2>Channels to read</h2>
+      <label>Twitch channel
+        <input name="twitchChannel" placeholder="channel name or twitch.tv link" autocomplete="off">
+      </label>
+      <label>YouTube channel
+        <input name="youtubeChannel" placeholder="@handle, channel link or video link" autocomplete="off">
+      </label>
+      <p class="hint">No logins needed. YouTube is found automatically whenever the channel goes live. Saved on this computer only.</p>
+      <div class="row">
+        <button value="cancel" type="button" id="cancel-settings">Cancel</button>
+        <button value="save" class="primary">Save and connect</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>
