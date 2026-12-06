@@ -608,7 +608,7 @@
     if (dlg.open && tab === 'timers' && editingTimer === null) refreshTimers().catch(() => {});
   }, 15_000);
 
-  window.addEventListener('osb-event', (e) => {
+  window.addEventListener('zzb-event', (e) => {
     const ev = e.detail;
     if (ev.type === 'command' && ev.source === 'timer') {
       addCommandLine(ev);
