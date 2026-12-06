@@ -2,7 +2,7 @@
 // so your channel names can never end up in a Git commit.
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { FEATURES, activeDir, activeProfile, appDataRoot, baseDir, type FeatureId } from './profiles.ts';
 import { join } from 'node:path';
 
 export interface Settings {
@@ -10,18 +10,17 @@ export interface Settings {
   youtubeChannel: string;
 }
 
-const APP_FOLDER = 'ZeroZeroBot';
 // Folder used before the app was called zerozero.bot; moved over once on start.
 const OLD_APP_FOLDER = 'OpenStreamBot';
 
-function appDataRoot(): string {
-  if (process.platform === 'win32') return process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming');
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support');
-  return process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config');
+/** The app's folder: sign-ins, viewer history, saved chat (the same in every profile). */
+export function dataDir(): string {
+  return baseDir();
 }
 
-export function dataDir(): string {
-  return process.env.ZEROZERO_BOT_DATA || join(appDataRoot(), APP_FOLDER);
+/** The profile in use's folder: channels, commands, timed messages, AI settings, features. */
+export function profileDataDir(): string {
+  return activeDir();
 }
 
 // One-time move of settings, viewer history and Windows sign-ins from the old folder.
@@ -34,7 +33,7 @@ export async function moveOldDataDir(): Promise<void> {
   }
 }
 
-const settingsFile = () => join(dataDir(), 'settings.json');
+const settingsFile = () => join(profileDataDir(), 'settings.json');
 
 export async function loadSettings(): Promise<Settings> {
   try {
@@ -49,6 +48,33 @@ export async function loadSettings(): Promise<Settings> {
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {
-  await mkdir(dataDir(), { recursive: true });
+  await mkdir(profileDataDir(), { recursive: true });
   await writeFile(settingsFile(), JSON.stringify(settings, null, 2), 'utf8');
+}
+
+// Which features are on in the profile in use. Only switches you changed are saved;
+// the rest follow the feature's stage (see profiles.ts).
+const featuresFile = () => join(profileDataDir(), 'features.json');
+let featureChoices: Partial<Record<FeatureId, boolean>> = {};
+
+export async function loadFeatureChoices(): Promise<void> {
+  featureChoices = {};
+  try {
+    const raw = JSON.parse(await readFile(featuresFile(), 'utf8'));
+    for (const id of Object.keys(FEATURES) as FeatureId[]) {
+      if (typeof raw[id] === 'boolean') featureChoices[id] = raw[id];
+    }
+  } catch {
+    /* none changed */
+  }
+}
+
+export function featureOn(id: FeatureId): boolean {
+  return featureChoices[id] ?? (FEATURES[id].stage === 'ready' || activeProfile().newFeaturesOn);
+}
+
+export async function setFeature(id: FeatureId, on: boolean): Promise<void> {
+  featureChoices[id] = on;
+  await mkdir(profileDataDir(), { recursive: true });
+  await writeFile(featuresFile(), JSON.stringify(featureChoices, null, 2), 'utf8');
 }

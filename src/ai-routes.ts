@@ -9,13 +9,15 @@
 //   POST /api/ai/settings           change Ask AI settings
 //   POST /api/ai/key                {key} saves the Anthropic key to the password store
 //   POST /api/ai/key/remove         forgets it
+//   POST /api/ai/local-models       {url} lists the models a local server (Ollama, LM Studio) offers
 // Changes need a same-origin JSON POST (see server.ts), so other websites can't use them.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { AI_TOOLS, runTool } from './ai-tools.ts';
 import { handleMcp } from './mcp.ts';
 import { listChanges, undoChange } from './ai-build.ts';
-import { aiStatus, ask, removeApiKey, saveAiSettings, saveApiKey } from './ask.ts';
+import { aiSettings, aiStatus, ask, removeApiKey, saveAiSettings, saveApiKey } from './ask.ts';
+import { cleanLocalUrl, listLocalModels, LOCAL_PRESETS } from './local-llm.ts';
 
 interface Helpers {
   allowedChange: boolean;
@@ -86,7 +88,7 @@ export async function handleAiRoutes(req: IncomingMessage, res: ServerResponse, 
       args: [desktopScript ?? fileURLToPath(new URL('./mcp-stdio.ts', import.meta.url))],
       ...(desktopScript ? { env: { ELECTRON_RUN_AS_NODE: '1' } } : {}),
     };
-    h.sendJson(res, 200, { ...aiStatus(), mcp });
+    h.sendJson(res, 200, { ...aiStatus(), mcp, localPresets: LOCAL_PRESETS });
     return true;
   }
 
@@ -112,6 +114,12 @@ export async function handleAiRoutes(req: IncomingMessage, res: ServerResponse, 
           await saveApiKey(body.key);
           h.sendJson(res, 200, aiStatus());
           return true;
+        case '/api/ai/local-models': {
+          const url = body.url === undefined ? aiSettings().localUrl : cleanLocalUrl(body.url);
+          if (!url) throw new Error('Type the local server address, e.g. http://127.0.0.1:11434/v1');
+          h.sendJson(res, 200, { url, models: await listLocalModels(url) });
+          return true;
+        }
         case '/api/ai/key/remove':
           await removeApiKey();
           h.sendJson(res, 200, aiStatus());

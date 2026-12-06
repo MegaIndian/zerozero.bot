@@ -33,6 +33,8 @@ export interface ChatMessage {
   amount?: string;
   /** What happened, for subs, gifts, raids, bits, Super Chats and memberships (alerts use it). */
   event?: StreamEvent;
+  /** Twitch channel point reward this message came with (rewards that ask the viewer for text). */
+  rewardId?: string;
 }
 
 export type StreamEventType = 'sub' | 'resub' | 'gift' | 'bits' | 'raid' | 'superchat' | 'member';
@@ -59,9 +61,9 @@ export interface ViewersEvent {
   count: number | null;
 }
 
-/** Twitch sign-in, prediction and chat-command and Ask AI updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts). */
+/** Twitch sign-in, prediction, chat-command, Ask AI and activity updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts). */
 export interface OtherEvent {
-  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask';
+  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log';
   [key: string]: unknown;
 }
 

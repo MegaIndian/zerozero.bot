@@ -10,7 +10,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { dataDir } from './settings.ts';
+import { profileDataDir } from './settings.ts';
 import { fill, sendState, sendTwitchChat } from './commands.ts';
 import type { ChatMessage, Emit } from './types.ts';
 
@@ -44,7 +44,7 @@ let wasLive = false;
 /** Per timer: when it last posted (or when its clock was last reset) and chat lines since. */
 const clock = new Map<string, { at: number; lines: number }>();
 
-const file = () => join(dataDir(), 'timers.json');
+const file = () => join(profileDataDir(), 'timers.json');
 const resetClock = (id: string) => clock.set(id, { at: Date.now(), lines: 0 });
 
 const int = (v: unknown, min: number, max: number, fallback: number) => {
@@ -88,7 +88,7 @@ async function load(): Promise<void> {
 
 async function save(): Promise<void> {
   clearTimeout(saveTimer);
-  await mkdir(dataDir(), { recursive: true });
+  await mkdir(profileDataDir(), { recursive: true });
   await writeFile(file(), JSON.stringify({ version: 1, timers }, null, 2), 'utf8');
 }
 
@@ -162,6 +162,7 @@ export function noteChat(msg: ChatMessage): void {
 }
 
 function tick() {
+  if (!enabled()) return; // switched off in this profile
   const now = Date.now();
   const live = isLive();
   // Going live starts every clock fresh, so nothing fires the moment the stream starts.
@@ -177,8 +178,17 @@ function tick() {
   if (due[0]) void post(due[0].t);
 }
 
-export async function initTimers(emitter: Emit, liveNow: () => boolean): Promise<void> {
+let enabled: () => boolean = () => true;
+
+/** Loads the timed messages of the profile in use (after a profile switch); clocks start fresh. */
+export async function reloadTimers(): Promise<void> {
+  await load();
+  clock.clear();
+}
+
+export async function initTimers(emitter: Emit, liveNow: () => boolean, isEnabled?: () => boolean): Promise<void> {
   emit = emitter;
+  if (isEnabled) enabled = isEnabled;
   isLive = liveNow;
   wasLive = liveNow();
   await load();

@@ -4,6 +4,7 @@
 // Google Cloud project setup and its 10,000-unit daily quota. If YouTube
 // changes its website, this file is the one place to fix.
 import { VIEWER_POLL_MS, type ChatSource, type BadgeIcon, type Emit, type MessagePart } from './types.ts';
+import { addActivity } from './activity.ts';
 
 const HEADERS = {
   'User-Agent':
@@ -143,6 +144,74 @@ function badgeIcons(item: any): BadgeIcon[] {
   return out;
 }
 
+const usecToMs = (v: unknown) => (v ? Math.floor(Number(v) / 1000) : Date.now());
+const textOf = (parts: MessagePart[]) => parts.map((p) => (p.type === 'text' ? p.text : p.alt)).join('').trim();
+
+/** "Member for 1 year, 2 months" / "Member for 6 months" -> months. */
+function monthsFrom(text: string): number | undefined {
+  const y = Number(text.match(/(\d+)\s*year/i)?.[1] ?? 0);
+  const m = Number(text.match(/(\d+)\s*month/i)?.[1] ?? 0);
+  return y || m ? y * 12 + m : undefined;
+}
+
+/** Memberships, gifted memberships and Super Chats as Activity rows. */
+export function recordYouTubeItem(item: any): void {
+  const member = item.liveChatMembershipItemRenderer;
+  const paid = item.liveChatPaidMessageRenderer;
+  const sticker = item.liveChatPaidStickerRenderer;
+  const giftBuy = item.liveChatSponsorshipsGiftPurchaseAnnouncementRenderer;
+  const giftGot = item.liveChatSponsorshipsGiftRedemptionAnnouncementRenderer;
+  if (member) {
+    const primary = simple(member.headerPrimaryText);
+    const sub = simple(member.headerSubtext);
+    const milestone = /member for/i.test(primary);
+    const message = textOf(runsToParts(member.message?.runs));
+    addActivity({
+      platform: 'youtube',
+      kind: milestone ? 'resub' : 'sub',
+      id: `youtube-${member.id}`,
+      user: simple(member.authorName).replace(/^@/, '') || 'YouTube',
+      tier: (milestone ? sub : sub.match(/welcome to (.+?)!?$/i)?.[1]) || undefined,
+      months: milestone ? monthsFrom(primary) : undefined,
+      message: message || undefined,
+      time: usecToMs(member.timestampUsec),
+    });
+  } else if (paid || sticker) {
+    const r = paid ?? sticker;
+    addActivity({
+      platform: 'youtube',
+      kind: 'superchat',
+      id: `youtube-${r.id}`,
+      user: simple(r.authorName).replace(/^@/, '') || 'YouTube',
+      amount: simple(r.purchaseAmountText) || undefined,
+      message: paid ? textOf(runsToParts(paid.message?.runs)) || undefined : 'Super Sticker',
+      time: usecToMs(r.timestampUsec),
+    });
+  } else if (giftBuy) {
+    const h = giftBuy.header?.liveChatSponsorshipsHeaderRenderer ?? {};
+    const line = simple(h.primaryText);
+    addActivity({
+      platform: 'youtube',
+      kind: 'gift-bomb',
+      id: `youtube-${giftBuy.id}`,
+      user: simple(h.authorName).replace(/^@/, '') || 'YouTube',
+      count: Number(line.match(/\d+/)?.[0]) || undefined,
+      time: usecToMs(giftBuy.timestampUsec),
+    });
+  } else if (giftGot) {
+    const line = simple(giftGot.message);
+    addActivity({
+      platform: 'youtube',
+      kind: 'gift',
+      id: `youtube-${giftGot.id}`,
+      user: line.match(/gift(?:ed)? membership by (.+)$/i)?.[1]?.replace(/^@/, '').trim() || 'Someone',
+      recipient: simple(giftGot.authorName).replace(/^@/, '') || 'YouTube',
+      fromBomb: true, // YouTube gifts always come as a batch, counted on the gift-bomb row
+      time: usecToMs(giftGot.timestampUsec),
+    });
+  }
+}
+
 export function startYouTube(input: string, emit: Emit): ChatSource {
   const liveUrl = youtubeLiveUrl(input);
   let stopped = false;
@@ -176,7 +245,16 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
     if (!stopped) timer = setTimeout(fn, ms);
   };
 
+  // Names by YouTube channel ID, so "messages removed" actions can say who.
+  const names = new Map<string, string>();
+
   const handleItem = (item: any) => {
+    const r0 = Object.values(item ?? {})[0] as any;
+    if (r0?.authorExternalChannelId && r0.authorName) {
+      names.set(r0.authorExternalChannelId, simple(r0.authorName).replace(/^@/, ''));
+      if (names.size > 20000) names.delete(names.keys().next().value!);
+    }
+    recordYouTubeItem(item);
     const text = item.liveChatTextMessageRenderer;
     const paid = item.liveChatPaidMessageRenderer;
     const sticker = item.liveChatPaidStickerRenderer;
@@ -240,6 +318,17 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
         if (gone) emit({ type: 'moderation', platform: 'youtube', action: 'delete', messageId: gone, by: 'platform' });
         const byAuthor = action.removeChatItemByAuthorAction?.externalChannelId ?? action.markChatItemsByAuthorAsDeletedAction?.externalChannelId;
         if (byAuthor) emit({ type: 'moderation', platform: 'youtube', action: 'ban', userId: byAuthor, by: 'platform' });
+        // A mod banned or timed out someone: YouTube removes their messages (it doesn't say which of the two).
+        const removed = action.markChatItemsByAuthorAsDeletedAction ?? action.removeChatItemByAuthorAction;
+        if (removed?.externalChannelId) {
+          addActivity({
+            platform: 'youtube',
+            kind: 'ban',
+            id: `youtube-removed-${removed.externalChannelId}-${Math.floor(Date.now() / 60_000)}`,
+            user: names.get(removed.externalChannelId) ?? `channel ${removed.externalChannelId}`,
+            reason: 'Messages removed by a mod (ban or timeout; YouTube doesn\'t say which)',
+          });
+        }
       }
       const next = chat.continuations?.[0];
       const c =

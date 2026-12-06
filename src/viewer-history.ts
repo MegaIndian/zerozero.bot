@@ -195,9 +195,10 @@ export async function viewerHistory(opts: {
 }
 
 /** Saves the latest counts every SAMPLE_MS. Returns a stop function. */
-export function startRecorder(latest: () => Partial<Record<Platform, number | null>>): () => void {
+export function startRecorder(latest: () => Partial<Record<Platform, number | null>> | null): () => void {
   const timer = setInterval(() => {
     const v = latest();
+    if (!v) return; // switched off in this profile
     recordSample(Date.now(), v.twitch ?? null, v.youtube ?? null).catch((err) =>
       console.error('Could not save viewer history:', (err as Error).message),
     );

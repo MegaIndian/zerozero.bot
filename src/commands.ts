@@ -9,7 +9,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { dataDir } from './settings.ts';
+import { profileDataDir } from './settings.ts';
 import { bot, hasScope, helix, onAuthChange, signedInUser } from './twitch-auth.ts';
 import { normalizeTwitchChannel } from './twitch.ts';
 import type { ChatMessage, Emit, Platform } from './types.ts';
@@ -59,7 +59,7 @@ const recentReplies = new Map<string, number>();
 const broadcasterIds = new Map<string, string>();
 let saveTimer: NodeJS.Timeout | undefined;
 
-const file = () => join(dataDir(), 'commands.json');
+const file = () => join(profileDataDir(), 'commands.json');
 
 /** "link", "!Link " -> "!link". Words with no symbol in front get "!". */
 export function normalizeTrigger(input: string): string {
@@ -120,7 +120,7 @@ async function load(): Promise<void> {
 
 async function save(): Promise<void> {
   clearTimeout(saveTimer);
-  await mkdir(dataDir(), { recursive: true });
+  await mkdir(profileDataDir(), { recursive: true });
   await writeFile(file(), JSON.stringify({ version: 1, commands }, null, 2), 'utf8');
 }
 
@@ -289,6 +289,9 @@ export function handleChat(msg: ChatMessage): void {
     .then(() => report('sent', `answered in Twitch chat as ${sender()?.user.login ?? 'you'}`, reply))
     .catch((err) => report('error', (err as Error).message, reply));
 }
+
+/** Loads the commands of the profile in use (after a profile switch). */
+export const reloadCommands = () => load();
 
 export async function initCommands(emitter: Emit, getTwitchChannel: () => string): Promise<void> {
   emit = emitter;

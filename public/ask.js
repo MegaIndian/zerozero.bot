@@ -44,13 +44,11 @@
     );
     if (nearBottom || overlay) chat.scrollTop = chat.scrollHeight;
   }
-  const events = new EventSource('/events');
-  events.onmessage = (e) => {
-    try {
-      const ev = JSON.parse(e.data);
-      if (ev.type === 'ask') showAsk(ev);
-    } catch { /* not for us */ }
-  };
+  // Uses app.js's event stream: a second EventSource per page uses up the browser's
+  // 6 connections per host with three windows open, and then every request hangs.
+  window.addEventListener('zzb-event', (e) => {
+    if (e.detail?.type === 'ask') showAsk(e.detail);
+  });
   if (overlay) return; // the overlay only shows answers, no buttons
 
   // ---------- the button ----------
@@ -85,10 +83,31 @@
       <div class="change-list"></div>
     </details>
     <details data-key>
-      <summary>Anthropic API key</summary>
-      <p class="hint">Ask AI uses Claude with your own key from <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. It is kept in your computer's password store, never in a file, and this page never sees it again.</p>
-      <div class="key-row"><label>API key<input name="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label><button type="button" data-save-key class="primary">Save</button><button type="button" data-remove-key>Remove</button></div>
-      <p class="status" data-key-status></p>
+      <summary>AI model</summary>
+      <form class="provider">
+        <div class="choice">
+          <label class="check"><input type="radio" name="provider" value="anthropic"> Claude (your Anthropic API key)</label>
+          <label class="check"><input type="radio" name="provider" value="local"> Local model (Ollama, LM Studio…), free and private</label>
+        </div>
+        <div data-for="anthropic">
+          <p class="hint">Uses Claude with your own key from <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. It is kept in your computer's password store, never in a file, and this page never sees it again.</p>
+          <div class="key-row"><label>API key<input name="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label><button type="button" data-save-key class="primary">Save key</button><button type="button" data-remove-key>Remove</button></div>
+          <p class="status" data-key-status></p>
+          <label>Claude model<input name="model" maxlength="80"></label>
+        </div>
+        <div data-for="local">
+          <p class="hint">Runs on your own computer, or another one on your network. No key, and your chat never leaves your network. Pick a model that can use tools (for example <code>qwen3:8b</code> or <code>llama3.1:8b</code> in Ollama); small models get more answers wrong than Claude.</p>
+          <div class="grid">
+            <label>App<select name="preset"><option value="ollama">Ollama</option><option value="lmstudio">LM Studio</option><option value="llamacpp">llama.cpp server</option><option value="jan">Jan</option><option value="other">Other (OpenAI-style)</option></select></label>
+            <label class="wide-cell">Server address<input name="localUrl" maxlength="300" placeholder="http://127.0.0.1:11434/v1"></label>
+          </div>
+          <div class="key-row"><label>Model<input name="localModel" maxlength="160" list="ask-local-models" autocomplete="off" placeholder="qwen3:8b"></label><button type="button" data-find-models>Find models</button></div>
+          <datalist id="ask-local-models"></datalist>
+          <p class="status" data-local-status></p>
+        </div>
+        <div class="row"><button class="primary">Use this model</button></div>
+        <p class="status" data-provider-status></p>
+      </form>
     </details>
     <details>
       <summary>!ask in chat</summary>
@@ -105,7 +124,6 @@
         <label class="check"><input type="checkbox" name="saveChat"> Save chat on this computer (needed for chat questions)</label>
         <label>Who can have it build commands from chat<select name="chatBuilders"><option value="streamer">Only me</option><option value="mods">Me and my mods</option><option value="nobody">Nobody (only in this window)</option></select></label>
         <label class="check"><input type="checkbox" name="mcpCanBuild"> Let AI apps (MCP) build commands too</label>
-        <label>Claude model<input name="model" maxlength="80"></label>
         <p class="hint">Answers to YouTube questions show here and on the overlay; posting in YouTube chat isn't supported yet.</p>
         <div class="row"><button class="primary">Save settings</button></div>
         <p class="status" data-settings-status></p>
@@ -119,6 +137,9 @@
       <pre data-mcp-claude></pre>
       <p class="hint">Claude Desktop (Settings → Developer → Edit Config), works even when this app is closed:</p>
       <pre data-mcp-desktop></pre>
+      <p class="hint">Local models: LM Studio (Program → Install → Edit mcp.json), Jan, Msty, Open WebUI or any MCP app that runs a model on your own computer, using the address above:</p>
+      <pre data-mcp-local></pre>
+      <p class="hint">Or with the same command as Claude Desktop, for apps that start MCP servers themselves (works when this app is closed).</p>
       <p class="hint">Plain HTTP for scripts: <code>GET /api/stats</code> lists the questions, e.g. <code>/api/stats/get_viewer_stats?from=this%20hour</code>.</p>
     </details>`;
   document.body.append(dlg);
@@ -166,16 +187,59 @@
     $('.chips').append(chip);
   }
 
+  const providerForm = $('.provider');
+  let presets = {};
+  const presetFor = (url) => Object.keys(presets).find((k) => presets[k] === url) ?? 'other';
+  function showProvider() {
+    const p = providerForm.provider.value;
+    for (const d of providerForm.querySelectorAll('[data-for]')) d.hidden = d.dataset.for !== p;
+  }
+  for (const r of providerForm.provider) r.onchange = showProvider;
+  providerForm.preset.onchange = () => {
+    const url = presets[providerForm.preset.value];
+    if (url) providerForm.localUrl.value = url;
+    findModels();
+  };
+  providerForm.localUrl.oninput = () => { providerForm.preset.value = presetFor(providerForm.localUrl.value.trim()); };
+
+  async function findModels() {
+    const out = $('[data-local-status]');
+    out.textContent = 'Looking for models…';
+    out.className = 'status';
+    try {
+      const { models } = await post('/api/ai/local-models', { url: providerForm.localUrl.value });
+      $('#ask-local-models').replaceChildren(...models.map((m) => el('option', { value: m })));
+      if (!models.length) {
+        out.textContent = 'The server is running but has no models. In Ollama: ollama pull qwen3:8b';
+        return;
+      }
+      if (!providerForm.localModel.value) providerForm.localModel.value = models[0];
+      out.textContent = `Found ${models.length} model${models.length === 1 ? '' : 's'}: ${models.slice(0, 6).join(', ')}${models.length > 6 ? '…' : ''}`;
+      out.className = 'status good';
+    } catch (err) {
+      out.textContent = err.message;
+    }
+  }
+  $('[data-find-models]').onclick = findModels;
+
   let status = null;
   function render(s) {
     status = s;
+    presets = s.localPresets ?? presets;
     $('[data-key-status]').textContent = s.hasKey ? `Key saved (${s.keySource}).` : 'No key yet.';
     $('[data-key-status]').className = `status${s.hasKey ? ' good' : ''}`;
     $('[data-remove-key]').hidden = s.keySource !== 'password store';
-    $('details[data-key]').open = !s.hasKey;
+    $('details[data-key]').open = !s.ready;
+    const pf = providerForm;
+    pf.provider.value = s.settings.provider;
+    pf.model.value = s.settings.model;
+    pf.localUrl.value = s.settings.localUrl;
+    pf.localModel.value = s.settings.localModel;
+    pf.preset.value = presetFor(s.settings.localUrl);
+    showProvider();
     const f = settingsForm;
     for (const k of ['chatCommand', 'replyInTwitchChat', 'saveChat', 'mcpCanBuild']) f[k].checked = !!s.settings[k];
-    for (const k of ['command', 'whoCanAsk', 'userCooldownSec', 'maxPerHour', 'model', 'chatBuilders']) f[k].value = s.settings[k];
+    for (const k of ['command', 'whoCanAsk', 'userCooldownSec', 'maxPerHour', 'chatBuilders']) f[k].value = s.settings[k];
     const tw = $('[data-twitch-status]');
     tw.textContent = s.twitchReply === 'ready' ? 'Twitch is ready to post answers.' : s.twitchReply;
     tw.className = `status${s.twitchReply === 'ready' ? ' good' : ''}`;
@@ -187,6 +251,7 @@
         null,
         2,
       );
+      $('[data-mcp-local]').textContent = JSON.stringify({ mcpServers: { 'zerozero-bot': { url: s.mcp.url } } }, null, 2);
     }
   }
   const load = async () => render(await (await fetch('/api/ai')).json());
@@ -196,14 +261,17 @@
     const q = askForm.q.value.trim();
     if (!q) return;
     answer.hidden = false;
-    if (status && !status.hasKey) {
+    if (status && !status.ready) {
       answer.className = 'answer error';
-      answer.textContent = 'Add your Anthropic API key below first.';
+      answer.textContent = status.settings.provider === 'local' ? 'Pick a local model under AI model first.' : 'Add your Anthropic API key under AI model first.';
+      $('details[data-key]').open = true;
       return;
     }
     built.hidden = true;
     answer.className = 'answer thinking';
-    answer.textContent = 'Looking through your stream history…';
+    answer.textContent = status?.settings.provider === 'local'
+      ? 'Looking through your stream history with your local model (the first answer can take a while)…'
+      : 'Looking through your stream history…';
     askForm.querySelector('button').disabled = true;
     try {
       const { answer: text, changes } = await post('/api/ai/ask', { question: q });
@@ -234,6 +302,31 @@
   };
   $('[data-remove-key]').onclick = async () => render({ ...status, ...(await post('/api/ai/key/remove')) });
 
+  providerForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pf = providerForm;
+    const out = $('[data-provider-status]');
+    try {
+      render({
+        ...status,
+        ...(await post('/api/ai/settings', {
+          provider: pf.provider.value,
+          model: pf.model.value,
+          localUrl: pf.localUrl.value,
+          localModel: pf.localModel.value,
+        })),
+      });
+      const s = status.settings;
+      out.textContent = s.provider === 'local'
+        ? (s.localModel ? `Ask AI and !ask now use ${s.localModel} on ${s.localUrl}.` : 'Saved, but pick a model first.')
+        : `Ask AI and !ask now use ${s.model}.`;
+      out.className = `status${status.ready ? ' good' : ''}`;
+    } catch (err) {
+      out.textContent = err.message;
+      out.className = 'status';
+    }
+  });
+
   settingsForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = settingsForm;
@@ -251,7 +344,6 @@
           whoCanAsk: f.whoCanAsk.value,
           userCooldownSec: Number(f.userCooldownSec.value),
           maxPerHour: Number(f.maxPerHour.value),
-          model: f.model.value,
         })),
       });
       out.textContent = 'Saved.';

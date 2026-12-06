@@ -4,6 +4,7 @@
 import { VIEWER_POLL_MS, type ChatSource, type Emit, type MessagePart, type StreamEvent } from './types.ts';
 import { helix, signedInUser } from './twitch-auth.ts';
 import { loadTwitchBadges, twitchBadgeIcons } from './twitch-badges.ts';
+import { addActivity, twitchTier } from './activity.ts';
 
 const CHAT_URL = 'wss://irc-ws.chat.twitch.tv:443';
 
@@ -123,6 +124,73 @@ function badgeNames(raw: string | undefined): string[] {
     .filter((b): b is string => Boolean(b));
 }
 
+/** Shared Chat: events from the partner channel arrive too; only keep this channel's own. */
+function fromOtherChannel(tags: Record<string, string>): boolean {
+  return Boolean(tags['source-room-id'] && tags['room-id'] && tags['source-room-id'] !== tags['room-id']);
+}
+
+const num = (v: string | undefined) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+
+/** Turns a sub, gift or raid notice into an Activity row. */
+export function recordUserNotice(tags: Record<string, string>, body: string): void {
+  const id = tags['msg-id'];
+  const who = tags['display-name'] || tags.login || 'Someone';
+  const anonymous = /^anon/.test(id ?? '') || tags.login === 'ananonymousgifter';
+  const base = {
+    platform: 'twitch' as const,
+    id: `twitch-${tags.id || `${Date.now()}-${Math.random()}`}`,
+    time: Number(tags['tmi-sent-ts']) || Date.now(),
+    tier: twitchTier(tags['msg-param-sub-plan']),
+  };
+  switch (id) {
+    case 'sub':
+      return void addActivity({ ...base, kind: 'sub', user: who, months: num(tags['msg-param-cumulative-months']), message: body || undefined });
+    case 'resub':
+      return void addActivity({ ...base, kind: 'resub', user: who, months: num(tags['msg-param-cumulative-months']), message: body || undefined });
+    case 'subgift':
+    case 'anonsubgift':
+      return void addActivity({
+        ...base,
+        kind: 'gift',
+        user: anonymous ? 'Anonymous' : who,
+        anonymous: anonymous || undefined,
+        recipient: tags['msg-param-recipient-display-name'] || tags['msg-param-recipient-user-name'],
+        months: num(tags['msg-param-gift-months']),
+        fromBomb: tags['msg-param-community-gift-id'] ? true : undefined,
+      });
+    case 'submysterygift':
+    case 'anonsubmysterygift':
+      return void addActivity({
+        ...base,
+        kind: 'gift-bomb',
+        user: anonymous ? 'Anonymous' : who,
+        anonymous: anonymous || undefined,
+        count: num(tags['msg-param-mass-gift-count']),
+      });
+    case 'giftpaidupgrade':
+    case 'anongiftpaidupgrade':
+    case 'primepaidupgrade':
+      return void addActivity({
+        ...base,
+        kind: 'gift-upgrade',
+        user: who,
+        tier: id === 'primepaidupgrade' ? 'Prime → paid' : base.tier,
+        recipient: tags['msg-param-sender-name'] || undefined, // who first gifted it
+      });
+    case 'raid':
+      return void addActivity({
+        ...base,
+        kind: 'raid',
+        tier: undefined,
+        user: tags['msg-param-displayName'] || who,
+        count: num(tags['msg-param-viewerCount']),
+      });
+  }
+}
+
 export function startTwitch(channelInput: string, emit: Emit): ChatSource {
   const channel = normalizeTwitchChannel(channelInput);
   let ws: WebSocket | undefined;
@@ -158,6 +226,17 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
       // /me messages arrive wrapped in \x01ACTION ... \x01
       if (text.startsWith('\u0001ACTION ') && text.endsWith('\u0001')) text = text.slice(8, -1);
       const bits = Number(tags.bits ?? 0);
+      if (bits > 0 && !fromOtherChannel(tags)) {
+        addActivity({
+          platform: 'twitch',
+          kind: 'cheer',
+          id: `twitch-cheer-${tags.id || Date.now()}`,
+          user: tags['display-name'] || nick,
+          amount: `${bits} bits`,
+          message: text.replace(/(^|\s)[A-Za-z]+\d+(?=\s|$)/g, ' ').trim() || undefined,
+          time: Number(tags['tmi-sent-ts']) || Date.now(),
+        });
+      }
       emit({
         type: 'chat',
         platform: 'twitch',
@@ -172,9 +251,11 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         kind: bits > 0 ? 'highlight' : 'message',
         amount: bits > 0 ? `${bits} bits` : undefined,
         event: bits > 0 ? { type: 'bits', amount: bits } : undefined,
+        rewardId: tags['custom-reward-id'] || undefined,
       });
     } else if (command === 'USERNOTICE') {
       // Subs, resubs, gifts and raids. system-msg says what happened.
+      if (!fromOtherChannel(tags)) recordUserNotice(tags, body);
       const what = tags['system-msg'];
       if (!what) return;
       const parts: MessagePart[] = [{ type: 'text', text: what }];
@@ -205,6 +286,19 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         seconds,
         by: 'platform',
       });
+      // A ban (no ban-duration) or a timeout of one viewer; without a name it's "chat cleared".
+      if (body && !fromOtherChannel(tags)) {
+        const duration = Number(tags['ban-duration']);
+        const time = Number(tags['tmi-sent-ts']) || Date.now();
+        addActivity({
+          platform: 'twitch',
+          kind: tags['ban-duration'] ? 'timeout' : 'ban',
+          id: `twitch-clear-${tags['target-user-id'] || body}-${time}`,
+          user: body.trim(),
+          duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
+          time,
+        });
+      }
     } else if (command === 'CLEARMSG') {
       if (tags['target-msg-id']) {
         emit({ type: 'moderation', platform: 'twitch', action: 'delete', messageId: tags['target-msg-id'], by: 'platform' });

@@ -1,0 +1,76 @@
+/* TTS window */
+dialog.tts-dlg { width: min(720px, 96vw); max-height: 90vh; display: none; flex-direction: column; }
+dialog.tts-dlg[open] { display: flex; }
+.tts-scroll { overflow-y: auto; flex: 1; padding-right: 4px; }
+
+.tts-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.tts-top .toggle.big { font-size: 14px; color: var(--foreground); margin: 0; }
+.tts-now { flex: 1; min-width: 180px; font-size: 13px; overflow-wrap: anywhere; }
+.tts-now .hint { margin: 0; }
+.tts-actions { display: flex; gap: 6px; }
+dialog.tts-dlg.is-off .tts-top { border-color: color-mix(in srgb, var(--destructive) 45%, transparent); background: var(--destructive-surface); }
+
+.tts-queue { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.tts-queue:empty { display: none; }
+.tts-item { display: flex; align-items: baseline; gap: 6px; font-size: 13px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.tts-item .tts-text { flex: 1; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.tts-item .tts-via { color: var(--muted-foreground); font-size: 11px; }
+.tts-x { padding: 0 6px; border: 0; background: transparent; color: var(--muted-foreground); }
+.tts-x:hover { color: var(--destructive); }
+.src { display: inline-block; width: 16px; text-align: center; border-radius: 4px; font: 700 10px/16px var(--font-mono); color: #fff; flex: none; }
+.src.twitch { background: var(--twitch); }
+.src.youtube { background: var(--youtube); }
+
+.tts-card { margin-top: 12px; padding: 10px 12px 2px; border: 1px solid var(--border); border-radius: 8px; }
+.tts-card > header, .tts-card > summary { display: flex; align-items: center; margin-bottom: 10px; }
+.tts-card > summary { cursor: pointer; list-style: none; }
+.tts-card > summary::before { content: "▸"; margin-right: 8px; color: var(--muted-foreground); }
+.tts-card[open] > summary::before { content: "▾"; }
+.tts-card h3 { margin: 0; font-size: 14px; color: var(--foreground); }
+.tts-card header .toggle { margin: 0; }
+
+.tts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 12px; }
+.tts-plats { font-size: 12px; color: var(--muted-foreground); margin-bottom: 12px; }
+.tts-plats .lbl { display: block; font-weight: 500; margin-bottom: 9px; }
+dialog.tts-dlg .tts-plats label.chk { display: inline-flex; margin-right: 14px; }
+dialog.tts-dlg label.chk { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--foreground); margin-bottom: 10px; }
+dialog.tts-dlg label.chk input { display: inline-block; width: auto; margin: 0; }
+dialog.tts-dlg input[type="range"] { padding: 0; border: 0; background: transparent; box-shadow: none; accent-color: var(--primary); }
+.tts-grid .val { float: right; font: 11px var(--font-mono); color: var(--foreground); }
+dialog.tts-dlg textarea {
+  display: block; width: 100%; margin-top: 5px; padding: 7px 10px; font: 13px var(--font-mono);
+  background: var(--background); color: var(--foreground); border: 1px solid var(--input); border-radius: 8px; resize: vertical; box-sizing: border-box;
+}
+
+.tts-reward-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.tts-reward-row select { flex: 1; min-width: 200px; margin: 0; }
+.tts-reward-hint, #tts-reward-hint { line-height: 1.6; }
+#tts-reward-hint button { padding: 2px 10px; font-size: 12px; margin-left: 4px; }
+#tts-reward-hint code, .tts-card code { font: 700 13px var(--font-mono); }
+.tts-warn { color: var(--warning); }
+
+.tts-test { display: flex; gap: 6px; margin-bottom: 8px; }
+.tts-test input { margin: 0; flex: 1; }
+
+.tts-log { list-style: none; margin: 0 0 8px; padding: 0; font-size: 12.5px; max-height: 220px; overflow-y: auto; }
+.tts-log li { padding: 3px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.tts-log li:last-child { border-bottom: 0; }
+.tts-log .when { font: 11px var(--font-mono); color: var(--muted-foreground); margin-right: 6px; }
+.tts-log .res { display: inline-block; min-width: 72px; font: 600 10px var(--font-mono); text-transform: uppercase; color: var(--muted-foreground); margin-right: 6px; }
+.tts-log .tts-log-queued .res { color: var(--success); }
+.tts-log .tts-log-captured .res { color: var(--primary); }
+.tts-log .tts-log-blocked .res, .tts-log .tts-log-not-allowed .res { color: var(--destructive); }
+.tts-log .tts-log-cooldown .res, .tts-log .tts-log-queue-full .res { color: var(--warning); }
+.tts-log .tts-text { color: var(--muted-foreground); }
+.tts-log .hint { margin: 0; }
+
+.tts-saved { margin: 6px 0 0; min-height: 16px; font-size: 12px; color: var(--success); text-align: right; }
+.tts-tag { background: var(--active, var(--hover)); color: var(--foreground); }
+.tts-tag.off { background: var(--destructive-surface); color: var(--destructive); }
+
+@media (max-width: 560px) {
+  .tts-actions { width: 100%; }
+  .tts-actions button { flex: 1; }
+}
+/* The hidden checkbox behind each switch would otherwise take the full field width and push the window sideways on phones. */
+.tts-dlg .toggle input { width: 1px; height: 1px; margin: 0; }

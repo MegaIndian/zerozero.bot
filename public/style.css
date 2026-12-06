@@ -267,6 +267,7 @@ dialog.wide { width: min(560px, 94vw); }
   #sidebar {
     width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px;
     border-right: 0; border-bottom: 1px solid var(--border); padding: 8px 10px;
+    overflow: visible; /* or the Profile menu is cut off at the bottom of this strip */
   }
   .brand { padding: 0 6px 0 2px; }
   .version, .section-label, #bar { display: none; }
@@ -342,3 +343,39 @@ dialog .g-pair select { width: auto; margin: 0; }
 #g-table th { color: var(--muted-foreground); font-weight: 500; position: sticky; top: 0; background: var(--card); }
 body.overlay.no-shadow .msg { text-shadow: none; }
 a.nav-item { text-decoration: none; }
+
+
+/* Profile menu (like OBS's) */
+.pf-switch { position: relative; padding: 0 0 10px; }
+#pf-button {
+  width: 100%; display: flex; align-items: center; gap: 6px; text-align: left;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+}
+#pf-button .pf-label { color: var(--muted-foreground); font-size: 12px; }
+#pf-button b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+body[data-profile="other"] #pf-button { border-color: var(--warning); }
+body[data-profile="other"] #pf-button b { color: var(--warning); }
+body[data-profile="other"] #sidebar { box-shadow: inset 3px 0 0 var(--warning); }
+.pf-menu {
+  position: absolute; left: 0; right: 0; top: calc(100% - 6px); z-index: 50;
+  background: var(--card); border: 1px solid var(--input); border-radius: 10px; padding: 4px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%); min-width: 200px;
+}
+.pf-menu-list { max-height: 50vh; overflow-y: auto; }
+.pf-menu hr, #pf-features hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+.pf-item {
+  width: 100%; display: flex; align-items: center; gap: 6px; text-align: left;
+  background: transparent; border: 0; border-radius: 6px; padding: 6px 8px;
+}
+.pf-item:hover:not(:disabled), .pf-item:focus-visible { background: var(--hover); }
+.pf-check { width: 14px; color: var(--primary); }
+.pf-danger { color: var(--destructive); }
+.pf-danger.armed { background: var(--destructive-surface); }
+.pf-list { display: flex; flex-direction: column; gap: 8px; }
+.pf-row { display: flex; align-items: center; gap: 8px; }
+.pf-alert { font-size: 12px; margin: 6px 0 0; }
+.profile-badge {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 6px; border-radius: 4px;
+  color: var(--warning); background: var(--warning-surface); border: 1px solid var(--warning);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 110px;
+}
