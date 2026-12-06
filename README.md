@@ -6,7 +6,7 @@ An open-source streamer bot for Windows, macOS and Linux.
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) 22.18 or newer. Nothing else to install.
+You need [Node.js](https://nodejs.org) 22.18 or newer. Chat, viewer counts and predictions need nothing else. Ask AI needs `npm install` once.
 
 ```sh
 npm start
@@ -54,6 +54,36 @@ In **Commands**, open the **Timed messages** tab and press **+ New timed message
 - **Post now** sends one straight away; the switch on each row turns it off without deleting it. Each row shows when it posts next and how many times it has posted.
 - Fill-ins: `{channel}`, `{count}` (times posted), `{random:a|b|c}`.
 - Posted as the bot account if one is connected, otherwise your main account; Twitch only for now. Saved in `timers.json` in the app-data folder.
+### Ask AI about your streams
+
+While it runs, the app saves your viewer counts (every 30 seconds while you're live) and your chat on your computer. Then you can just ask:
+
+- "How many viewers do I have right now?" / "What was my viewer count at 9 PM?"
+- "What was my average this hour?" / "When did I peak yesterday?"
+- "How did my last stream compare to the one before?"
+- "Who chatted the most last stream?" / "What did viewer_01 say about the boss fight?"
+
+Three ways to ask, all reading the same files:
+
+1. **Ask AI window.** Run `npm install` once, click **Ask AI**, paste your [Anthropic API key](https://console.anthropic.com/settings/keys) and ask. The key goes in your computer's password store (or set `ANTHROPIC_API_KEY`), never in a file here.
+2. **`!ask` in chat.** Turn it on under Ask AI → *!ask in chat*. Viewers type `!ask what's the peak today?` and the answer appears in the chat window and the overlay. On Twitch it's also posted in chat as a reply once you reconnect Twitch (Predictions → Connect Twitch) so the app may post. You choose who can ask (everyone, subs and up, or mods), a wait per viewer, and a limit per hour so the API bill stays predictable. Viewers can only ask about the stream. The AI has read-only tools and can't change anything.
+3. **Any AI app, over MCP.** Claude Desktop, Claude Code or any MCP client gets the same read-only tools, with no API key needed in this app:
+   - While the app runs: `claude mcp add --transport http zerozero-bot http://127.0.0.1:4777/mcp`
+   - Even when it's closed (reads the files directly): `node src/mcp-stdio.ts` as the server command. Ask AI → *Connect AI apps* shows the exact Claude Desktop config for your computer.
+
+Scripts can use the plain HTTP version: `GET /api/stats` lists the tools, and `GET /api/stats/get_viewer_stats?from=this%20hour` runs one.
+
+| Tool | Answers |
+|---|---|
+| `get_live_now` | Live right now? Current viewers per platform, plus the current time |
+| `get_viewers_at` | Viewers at one moment |
+| `get_viewer_stats` | Average, peak and lowest over a range, per 5 min, 15 min, hour or day |
+| `list_streams` | Past streams with length, average, peak, chat messages and chatters |
+| `get_chat_stats` | Messages, unique chatters, top chatters, busiest 5 minutes, Super Chats, bits and subs |
+| `search_chat` | Messages by words and/or by viewer |
+| `get_viewer_activity` | One viewer's first and last visit, messages and streams attended |
+
+Times can be written as `2026-12-05T21:00`, `2026-12-05`, `now`, `today`, `yesterday`, `this hour`, `this week`, `2h ago` and similar, in your computer's time zone. Data exists only for times the app was running. Turn off chat saving under *!ask in chat* if you'd rather not keep it.
 
 ### Stream window: title, category and polls
 
@@ -73,7 +103,7 @@ Click **Stream** in the sidebar.
 
 ## Privacy
 
-- Your channel names and viewer history are saved in your computer's app-data folder, never in this project folder.
+- Your channel names, viewer history and chat history are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`), never in this project folder, and never uploaded. When you use Ask AI, only your question and the numbers or messages it looks up are sent to Anthropic.
 - The app only listens on `127.0.0.1`, so nothing outside your computer can reach it.
 - No tracking or analytics of any kind.
 

@@ -11,6 +11,11 @@ import { startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
 import { authState, bot, cancelLogin, initAuth, signOut, startLogin } from './twitch-auth.ts';
+import { handleAiRoutes } from './ai-routes.ts';
+import { aiSettings, initAi, onChat, setTwitchChannel } from './ask.ts';
+import { logChat } from './chat-log.ts';
+import { setLiveSource } from './stats.ts';
+import { normalizeTwitchChannel } from './twitch.ts';
 import {
   currentPrediction,
   endPrediction,
@@ -50,6 +55,10 @@ let settings: Settings = await loadSettings();
 let lastPredictionEvent: BotEvent | null = null;
 
 function emit(event: BotEvent) {
+  if (event.type === 'chat') {
+    if (aiSettings().saveChat) logChat(event);
+    onChat(event);
+  }
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
   else if (event.type === 'prediction') lastPredictionEvent = event;
@@ -72,6 +81,11 @@ function restartSources() {
   for (const p of ['twitch', 'youtube'] as const) emit({ type: 'viewers', platform: p, count: null });
   sources = [startTwitch(settings.twitchChannel, emit), startYouTube(settings.youtubeChannel, emit)];
 }
+
+// Ask AI, the stats API and MCP (ai-routes.ts) read live counts and the channel from here.
+await initAi(emit);
+setLiveSource(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
+setTwitchChannel(() => normalizeTwitchChannel(settings.twitchChannel));
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -282,6 +296,8 @@ const server = createServer(async (req, res) => {
         return;
       }
     }
+
+    if (await handleAiRoutes(req, res, url, { allowedChange: allowedChange(req), sameOrigin: sameOrigin(req), readBody: () => readBody(req), sendJson })) return;
 
     // Static files from public/
     const file = normalize(join(PUBLIC_DIR, url.pathname === '/' ? 'index.html' : url.pathname));

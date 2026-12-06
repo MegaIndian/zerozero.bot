@@ -1,7 +1,7 @@
 {
   "name": "zerozero-bot",
   "version": "0.1.0",
-  "description": "Open-source streamer bot. Step one: Twitch and YouTube chat in one window.",
+  "description": "Open-source streamer bot: Twitch and YouTube chat in one window, with AI answers about your streams.",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "private": true,
@@ -11,6 +11,10 @@
   "scripts": {
     "start": "node src/server.ts",
     "setup": "node scripts/setup.ts",
-    "check-privacy": "node scripts/hooks/pre-commit.ts --all"
+    "check-privacy": "node scripts/hooks/pre-commit.ts --all",
+    "mcp": "node src/mcp-stdio.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0"
   }
 }

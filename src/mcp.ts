@@ -1,0 +1,70 @@
+// MCP (Model Context Protocol) server, so Claude Desktop, Claude Code or any MCP client
+// can answer questions from your stream files. Two ways to connect:
+//   - stdio:  node src/mcp-stdio.ts        (works even when the app isn't running)
+//   - HTTP:   http://127.0.0.1:4777/mcp    (while the app is running; live counts are exact)
+// Tools are read-only (see ai-tools.ts). No dependencies: MCP is JSON-RPC 2.0.
+import { AI_TOOLS, runTool } from './ai-tools.ts';
+import { timeZone } from './stats.ts';
+
+const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
+
+const INSTRUCTIONS =
+  'Answers questions about this streamer\'s Twitch and YouTube streams from files saved on their computer: ' +
+  'viewer counts every 30 seconds while live, and every chat message. ' +
+  `Times are in the streamer's time zone (${timeZone()}). Call get_live_now first for the current time. ` +
+  'Data exists only for times the zerozero.bot app was running.';
+
+interface Request {
+  jsonrpc: '2.0';
+  id?: string | number | null;
+  method: string;
+  params?: any;
+}
+
+const ok = (id: Request['id'], result: unknown) => ({ jsonrpc: '2.0' as const, id, result });
+const fail = (id: Request['id'], code: number, message: string) => ({ jsonrpc: '2.0' as const, id: id ?? null, error: { code, message } });
+
+async function handleOne(req: Request): Promise<object | null> {
+  if (!req || req.jsonrpc !== '2.0' || typeof req.method !== 'string') return fail(null, -32600, 'Invalid request');
+  const isNotification = req.id === undefined;
+  switch (req.method) {
+    case 'initialize': {
+      const asked = String(req.params?.protocolVersion ?? '');
+      return ok(req.id, {
+        protocolVersion: SUPPORTED.includes(asked) ? asked : SUPPORTED[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'zerozero-bot', title: 'zerozero.bot', version: '0.1.0' },
+        instructions: INSTRUCTIONS,
+      });
+    }
+    case 'ping':
+      return ok(req.id, {});
+    case 'tools/list':
+      return ok(req.id, {
+        tools: AI_TOOLS.map((t) => ({
+          name: t.name,
+          description: t.description,
+          inputSchema: t.inputSchema,
+          annotations: { readOnlyHint: true, openWorldHint: false },
+        })),
+      });
+    case 'tools/call': {
+      const name = String(req.params?.name ?? '');
+      const { ok: success, text } = await runTool(name, req.params?.arguments ?? {});
+      if (!success && text.startsWith('Unknown tool')) return fail(req.id, -32602, text);
+      return ok(req.id, { content: [{ type: 'text', text }], isError: !success });
+    }
+    default:
+      if (isNotification) return null; // notifications/initialized and friends need no answer
+      return fail(req.id, -32601, `Method not found: ${req.method}`);
+  }
+}
+
+/** Handles one JSON-RPC message (or a batch). Returns null when there's nothing to send back. */
+export async function handleMcp(message: unknown): Promise<object | null> {
+  if (Array.isArray(message)) {
+    const out = (await Promise.all(message.map((m) => handleOne(m)))).filter(Boolean);
+    return out.length ? out : null;
+  }
+  return handleOne(message as Request);
+}
