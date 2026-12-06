@@ -64,6 +64,7 @@ export const PROFILE_FILES = [
   'tts.json',
   'hotkeys.json',
   'obs-stage.json',
+  'auto-predictions.json',
 ];
 
 // ---- The list --------------------------------------------------------------------------
@@ -243,6 +244,7 @@ export const FEATURES = {
   activity: { label: 'Activity window', stage: 'ready' },
   tts: { label: 'Text to speech (TTS)', stage: 'new' },
   obs: { label: 'OBS scenes and hotkeys', stage: 'new' },
+  autoPredictions: { label: 'AI auto-Predictions', stage: 'new' },
 } satisfies Record<string, Feature>;
 
 export type FeatureId = keyof typeof FEATURES;

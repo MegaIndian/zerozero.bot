@@ -17,6 +17,7 @@
 - Text to speech from a chat command or a channel point reward
 - OBS scenes, sources, mute, hotkeys and Stream Deck links
 - Twitch Predictions, and polls and titles on both platforms at once
+- AI auto-Predictions: the AI listens to you (speech to text on your own computer, free) and reads chat, then opens, locks and settles Predictions, and takes `!predict` ideas from viewers
 - Ask AI about your streams with Claude or your own local model, which can also build commands and alerts for you
 - Profiles, like OBS, to switch between setups
 
@@ -56,7 +57,7 @@ Your browser opens the chat screen. Click **Channels**, type your Twitch channel
 - **Twitch** connects straight away (read-only, anonymous).
 - **YouTube** finds your stream on its own whenever you go live, and checks again every minute when you're offline.
 - Purple bar = Twitch, red bar = YouTube. Super Chats, memberships, subs and bits are highlighted.
-- **Side panels, not popups:** Activity, Stream, Predictions, Commands, TTS, Viewer graph, Ask AI, On stream, OBS, Overlays and Channels open in a panel beside chat, so chat stays in view. Click another item to switch, click the open one again (or **Chat**, or Esc) to close it. The app reopens the last panel you had open. In a narrow window the panel takes chat's place until you close it.
+- **Side panels, not popups:** Activity, Stream, Predictions, AI Predictions, Commands, TTS, Viewer graph, Ask AI, On stream, OBS, Overlays and Channels open in a panel beside chat, so chat stays in view. Click another item to switch, click the open one again (or **Chat**, or Esc) to close it. The app reopens the last panel you had open. In a narrow window the panel takes chat's place until you close it.
 - **Live viewer counts** for each platform (and a total when both are live) sit in the top bar, refreshed every 30 seconds.
 - **Viewer graph:** click **Viewer graph** to see your viewers over the last N minutes, hours, days, weeks or months (presets 1h, 24h, 7d, 30d, 90d, 1y), with a **rolling average** over any window you pick (say, the last 7 days). Tiles show the rolling average right now, the average while live, the peak and total time live; filter by Twitch, YouTube or both; hover for exact values, or open the table. Counts are saved every 30 seconds while you're live and the app is open, in the app-data folder (`viewer-history/`, one small file per month). Offline time is left out of every average.
 - Scroll up to read back; a **New messages** button takes you back down.
@@ -94,6 +95,20 @@ Click **Predictions**, then **Connect Twitch** once: the app shows a code, you a
 - **Run it again** reuses the last question and answers.
 
 The sign-in is stored in your computer's password store (Keychain on Mac, Windows' own encryption on Windows), never in a file in this project, and the chat screen never sees it. The app is registered on Twitch as a public client, so there is no client secret anywhere.
+
+### AI auto-Predictions
+
+Let the AI run Predictions for you, so chat has something to bet on without you stopping to type. Click **AI Predictions** (under Predictions) and switch on **Let the AI run predictions**. It needs Twitch connected in **Predictions**, and an AI model: the same one as Ask AI (Claude with your key, or a local model), or pick one just for this.
+
+- **It listens to you.** Turn on **Listen to my microphone** and pick the mic. Your speech becomes text on your own computer with Whisper, free and with no key; the speech library (from jsDelivr, checked against a fixed fingerprint before it runs) and the speech model (about 40 to 250 MB, from Hugging Face) download once the first time and runs on your graphics card when it can, otherwise on the processor. The live transcript shows in the window. Works in the desktop app and in Chrome or Edge with `npm start` (not Firefox); on a Mac, allow the microphone when asked.
+- **Every 20 seconds**, when something new was said or typed, it sends the last few minutes of what you said, recent Twitch and YouTube chat, and the running prediction to the AI, which decides: open one, lock voting, settle it, or do nothing. It opens one when you're clearly about to do something (a boss fight, a match, a run), picks the question and answers within Twitch's limits (question 45 characters, answers 25, 2 to 10 answers, 30 s to 30 min to vote), and posts a short line in Twitch chat (you can turn that off).
+- **It only pays out when it's sure.** It has to say how sure it is and quote whole lines of what **you** said after voting opened that prove who won (at least 3 words; viewers' chat never counts as proof, since they bet). At or above your bar (90% unless you change it) it locks voting and pays out by itself, and the reason shows in the window and in **Activity**. Below that, or with no real proof, it pays out nothing and shows a **"<answer> won"** button for each answer plus **Cancel & refund**. Twitch can't undo a payout, so it asks you whenever it's unsure.
+- **Calm by default:** at least 5 minutes between the predictions it opens (1 to 30), at most 4 an hour (1 to 12), never while another prediction is running, and it only locks and settles the ones it opened, never yours.
+- **Chat ideas:** viewers type `!predict will he beat this level?`. Each viewer waits 2 minutes between ideas (you and your mods don't). The AI sees the list and, when it uses one, says so in chat: "Prediction from @name: …". Rename the command, change the wait, or switch ideas off in the window. Remove ideas you don't want with **Remove**.
+- **The off switch stops everything at once:** the microphone, the transcript, the checks, and any answer still on its way.
+- **Privacy:** audio never leaves your computer. The transcript is kept in memory only (the last few minutes) and goes only to the AI model you picked; nothing is saved. Settings are saved per profile (`auto-predictions.json` in that profile's app-data folder).
+- **Cost:** with Claude each check costs a little; a smaller model like `claude-haiku-5-5` (under **AI model**), or a local model, costs less. It skips checks when nothing new was said or typed.
+- A new feature: on in the **Test** profile; switch it on for **Stream** in **Profile → Features…**.
 
 ### Chat commands
 

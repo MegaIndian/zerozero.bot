@@ -76,6 +76,41 @@ export interface LocalAskOptions {
   onToolResult?: (name: string, text: string) => void;
 }
 
+/**
+ * One answer as JSON that fits `schema` (no tools). Asks the server for structured output
+ * (Ollama, LM Studio and llama.cpp support json_schema); servers that ignore it still
+ * usually send JSON because the prompt asks for it, and the caller checks it anyway.
+ */
+export async function askLocalJson(o: { url: string; model: string; system: string; user: string; schema: object; timeoutMs?: number }): Promise<unknown> {
+  if (!o.model) throw new Error('Pick a local model first.');
+  const body = await call(
+    o.url,
+    '/chat/completions',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        model: o.model,
+        messages: [
+          { role: 'system', content: o.system },
+          { role: 'user', content: o.user },
+        ],
+        response_format: { type: 'json_schema', json_schema: { name: 'decision', strict: true, schema: o.schema } },
+        stream: false,
+        temperature: 0.1,
+      }),
+    },
+    o.timeoutMs ?? 60_000,
+  );
+  const text = stripThinking(String(body?.choices?.[0]?.message?.content ?? ''));
+  const json = text.match(/\{[\s\S]*\}/)?.[0];
+  if (!json) throw new Error('The local model did not send back JSON.');
+  try {
+    return JSON.parse(json);
+  } catch {
+    throw new Error('The local model sent back broken JSON.');
+  }
+}
+
 export async function askLocal(o: LocalAskOptions): Promise<{ text: string; stop: string }> {
   if (!o.model) throw new Error('Pick a local model in Ask AI → AI model first.');
   const tools = o.tools.map((t) => ({

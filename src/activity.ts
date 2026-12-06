@@ -19,10 +19,11 @@ export type ActivityKind =
   | 'unban'
   | 'raid'
   | 'cheer'
-  | 'superchat';
+  | 'superchat'
+  | 'ai-prediction'; // what AI auto-Predictions opened, locked or paid out, and why
 
 export const ACTIVITY_KINDS: ActivityKind[] = [
-  'sub', 'resub', 'gift', 'gift-bomb', 'gift-upgrade', 'follow', 'ban', 'timeout', 'unban', 'raid', 'cheer', 'superchat',
+  'sub', 'resub', 'gift', 'gift-bomb', 'gift-upgrade', 'follow', 'ban', 'timeout', 'unban', 'raid', 'cheer', 'superchat', 'ai-prediction',
 ];
 
 export interface Activity {
