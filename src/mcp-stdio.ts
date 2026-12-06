@@ -38,7 +38,7 @@ async function answer(line: string) {
   if (!line.trim()) return;
   let message: unknown;
   try {
-    message = JSON.parse(line);
+    message = JSON.parse(line.replace(/^\uFEFF/, '')); // PowerShell pipes add a byte-order mark
   } catch {
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n');
     return;
