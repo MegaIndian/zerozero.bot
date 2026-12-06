@@ -1,41 +1,25 @@
-# Says hello on someone's first issue or first PR here.
+# Says hello on someone's first issue here. (First pull requests: pr-bot.yml.)
 name: Welcome
 
 on:
   issues:
     types: [opened]
-  pull_request_target:
-    types: [opened]
 
 permissions:
+  contents: read
   issues: write
-  pull-requests: write
 
 jobs:
   welcome:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
       - uses: actions/github-script@v7
         with:
           script: |
-            const isPR = Boolean(context.payload.pull_request);
-            const item = context.payload.pull_request || context.payload.issue;
-            const author = item.user?.login;
-            if (!author || item.user?.type === 'Bot' || ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(item.author_association)) return;
+            const { welcome } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/welcome.cjs`);
             const { owner, repo } = context.repo;
-
-            // Everything this person opened here, issues and PRs alike.
-            const theirs = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: 'all', creator: author, per_page: 100 });
-            const samekind = theirs.filter(i => Boolean(i.pull_request) === isPR);
-            if (samekind.length > 1) return;
-
-            const body = isPR
-              ? [`👋 Welcome @${author}, and thanks for your first pull request to zerozero.bot! 🎉`, '',
-                 'A few things that get it merged faster:',
-                 '- Tick the boxes in the description that apply (the **PR checks** comment says if any are missing).',
-                 '- Attach screenshots or a short recording if it changes anything you can see.',
-                 '- CodeRabbit will review it automatically; answer or fix its comments.', '',
-                 'A maintainer will look at it soon.'].join('\n')
-              : [`👋 Welcome @${author}, and thanks for opening your first issue! 🎉`, '',
-                 'A maintainer reads every one. If you\'d like to fix it yourself, say so here, and see [CONTRIBUTING.md](https://github.com/' + owner + '/' + repo + '/blob/main/CONTRIBUTING.md).'].join('\n');
-            await github.rest.issues.createComment({ owner, repo, issue_number: item.number, body });
+            await welcome({ github, owner, repo, item: context.payload.issue, isPR: false });

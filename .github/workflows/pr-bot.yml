@@ -1,0 +1,67 @@
+# Runs after each "PR checks" run, from main, with a token that can label and comment:
+# - open PRs: sets the type label and keeps one "what's missing" comment (same rules as PR checks)
+# - first PR from someone: says welcome
+# - merged PRs: tells the issues it closes that the fix is in
+# This replaces pull_request_target, which GitHub blocks on public repos by default.
+# It never checks out or runs the PR's code. The PR number comes from the PR checks run,
+# which a fork can change, so it is only used after the PR on GitHub matches that run's commit.
+name: PR bot
+
+on:
+  workflow_run:
+    workflows: ['PR checks']
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  bot:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: pr-event
+          path: ${{ runner.temp }}/pr-event
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const scripts = `${process.env.GITHUB_WORKSPACE}/.github/scripts`;
+            const { evaluate, apply } = require(`${scripts}/pr-checks.cjs`);
+            const { welcome } = require(`${scripts}/welcome.cjs`);
+            const { onMerged } = require(`${scripts}/fixed-notify.cjs`);
+            const { owner, repo } = context.repo;
+            const run = context.payload.workflow_run;
+
+            // Untrusted hand-off: a number and an event name, nothing else is used.
+            const event = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/pr-event/pr-event.json`, 'utf8'));
+            const number = Number(event.number);
+            const action = String(event.action || '');
+            if (!Number.isSafeInteger(number) || number <= 0) return core.setFailed('Bad PR number in the hand-off.');
+
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+            if (pr.head.sha !== run.head_sha || pr.head.repo?.full_name !== run.head_repository?.full_name) {
+              core.info(`PR #${number} has moved on from ${run.head_sha} (or does not match this run); a newer run handles it.`);
+              return;
+            }
+
+            if (pr.state === 'open') {
+              await apply({ github, owner, repo, pr, result: await evaluate({ github, owner, repo, pr }) });
+            }
+            if (action === 'opened') {
+              await welcome({ github, owner, repo, item: pr, isPR: true });
+            }
+            if (action === 'closed' && pr.merged) {
+              await onMerged({ github, owner, repo, number });
+            }

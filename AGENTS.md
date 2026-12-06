@@ -52,7 +52,7 @@ There is no build step and no test runner yet. Verify by starting the app and us
 | `src/secrets.ts`, `src/keys.ts` | Password store |
 | `public/` | One page per window; `stage.html` and `?overlay=1` are what OBS shows |
 | `desktop/` | Electron app, tray, auto-update, installer build |
-| `.github/workflows/` | PR checks, issue labels, release build |
+| `.github/workflows/`, `.github/scripts/` | PR checks + PR bot (labels, comments; no `pull_request_target`), issue labels, release build |
 
 ## PRs written with AI
 
