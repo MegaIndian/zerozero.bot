@@ -20,7 +20,7 @@ import {
 import {
   DEFAULT_PROFILE,
   FEATURES,
-  backupSettings,
+  backupBeforeBeta,
   activeProfile,
   createProfile,
   deleteProfile,
@@ -102,7 +102,7 @@ import {
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
-  status: () => { current: string; state: string; version?: string; percent?: number; detail?: string };
+  status: () => { current: string; channel: string; state: string; version?: string; older?: boolean; percent?: number; detail?: string };
   check: () => Promise<void>;
   install: () => void;
   setChannel: (channel: string) => Promise<void>;
@@ -119,6 +119,8 @@ const lastStatus: Partial<Record<Platform, StatusEvent>> = {};
 const lastViewers: Partial<Record<Platform, ViewersEvent>> = {};
 let sources: ChatSource[] = [];
 await moveOldDataDir();
+// Before anything below reads or changes the settings.
+if (process.versions.electron) backupBeforeBeta(onBeta());
 startProfileFromArgs();
 let settings: Settings = await loadSettings();
 await loadFeatureChoices();
@@ -609,7 +611,6 @@ const server = createServer(async (req, res) => {
       if (url.pathname === '/api/update/channel') {
         try {
           const { channel } = JSON.parse((await readBody(req)) || '{}');
-          if (channel === 'beta') backupSettings('before-beta');
           await hook.setChannel(channel);
         } catch (err) {
           return sendJson(res, 400, { error: (err as Error).message });

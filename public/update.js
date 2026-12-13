@@ -103,6 +103,7 @@
 
   button.addEventListener('click', async () => {
     if (!status) return;
+    channelError = '';
     if (status.state === 'ready' && status.live && Date.now() >= confirmUntil) {
       confirmUntil = Date.now() + 4000;
       clearTimeout(confirmTimer);
@@ -144,11 +145,14 @@
   stable.addEventListener('click', () => {
     if (status?.channel === 'beta') pick('stable');
   });
-  beta.addEventListener('click', () => {
+  beta.addEventListener('click', async () => {
     if (!status || status.channel === 'beta') return;
-    // With a bot started outside the app, only the app changes, not the bot's features.
-    document.getElementById('beta-features').hidden = Boolean(status.outside);
-    betaConfirm.showModal();
+    // A bot started outside the app keeps its own features; the app's own bot gets them.
+    document.getElementById('beta-when').textContent = status.outside ? 'When the app runs the bot itself' : 'From the next restart';
+    const names = await fetch('/api/profiles').then((r) => r.json())
+      .then((p) => p.features.filter((f) => f.stage === 'new').map((f) => f.label), () => []);
+    document.getElementById('beta-list').textContent = names.length ? ` (now: ${names.join(', ')})` : '';
+    if (!betaConfirm.open) betaConfirm.showModal();
   });
   document.getElementById('beta-yes').addEventListener('click', () => pick('beta'));
   document.getElementById('beta-no').addEventListener('click', () => betaConfirm.close());

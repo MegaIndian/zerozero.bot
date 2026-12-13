@@ -71,8 +71,15 @@ export function createUpdates({
   current, packaged, savedChannel, saveChannel, loadUpdater, openLink, testFeed,
   platform = process.platform, arch = process.arch, fetch = globalThis.fetch, onChange = () => {},
 }) {
-  // Someone who installed a beta by hand wants the next beta too.
-  let channel = ['stable', 'beta'].includes(savedChannel) ? savedChannel : isBeta(current) ? 'beta' : 'stable';
+  let channel = savedChannel;
+  if (!['stable', 'beta'].includes(channel)) {
+    // Someone who installed a beta by hand wants the next beta too. Saved, so they
+    // are still on Beta after it updates to a finished version.
+    channel = isBeta(current) ? 'beta' : 'stable';
+    if (channel === 'beta') {
+      try { saveChannel(channel); } catch { /* decided again next time */ }
+    }
+  }
   let update = { state: 'idle' }; // idle | checking | none | downloading | available | ready | error
   let updater = null;
   let checking = null; // the check under way
@@ -152,6 +159,8 @@ export function createUpdates({
       updater.setFeedURL({ provider: 'github', owner: OWNER, repo: REPO });
     }
     const result = await updater.checkForUpdates();
+    // Nothing at all: this copy can't update itself (on Linux, not run as the AppImage).
+    if (!result) throw new Error('This copy of the app can\'t update itself.');
     if (!result?.downloadPromise) return;
     const mine = { cancel: () => result.cancellationToken?.cancel() };
     // A failed download is reported by the 'error' event; a cancelled one is ours.

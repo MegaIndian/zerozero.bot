@@ -38,8 +38,8 @@ The app opens in its own window. Closing the window keeps the bot running in the
 **Stable or Beta:** under the update button, pick which versions you get.
 
 - **Stable** (the default): finished versions. Best for streaming.
-- **Beta:** new features first, at your own risk. Things can break, even mid-stream. The app asks before switching, and nothing restarts until you say so. From the next restart, features marked NEW are on in every profile, including viewers using `!tts`; switch off any you don't want in **Profile → Features…**. When the finished version comes out, you get that too.
-- **Going back:** click **Stable**. The app offers the newest finished version, even if it's older than your beta. Your settings stay as they are. A copy from before you picked Beta is in `backups` in the app-data folder (sign-ins aren't in it). Features marked NEW go back to each profile's own choice at the next restart.
+- **Beta:** new features first, at your own risk. Things can break, even mid-stream. The app asks before switching, and nothing restarts until you say so. From the next restart, features marked NEW are on in every profile, including ones viewers can use such as `!tts`; switch off any you don't want in **Profile → Features…**. When the finished version comes out, you get that too.
+- **Going back:** click **Stable**. The app offers the newest finished version, even if it's older than your beta. Your settings stay as they are. A copy from before your first start on Beta is in `backups` in the app-data folder (sign-ins aren't in it); to use it, quit the app and copy what's inside the newest `before-beta-…` folder back into the app-data folder. Features marked NEW go back to each profile's own choice at the next restart.
 - Found a bug? [Report it](https://github.com/MegaIndian/zerozero.bot/issues/new/choose) and say you're on the beta.
 
 ### Why Windows and Mac warn you

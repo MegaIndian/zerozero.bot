@@ -32,8 +32,13 @@ jobs:
           fi
           pre=false
           case "$TAG" in *-*) pre=true ;; esac
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "There's already a release for $TAG; the builds add to it if it's a draft."
+          if found=$(gh release view "$TAG" --json isDraft,isPrerelease 2>/dev/null); then
+            if [ "$(jq .isDraft <<<"$found")" = true ]; then
+              gh release edit "$TAG" --prerelease="$pre" # a draft made by hand may lack the tick
+            elif [ "$(jq .isPrerelease <<<"$found")" != "$pre" ]; then
+              echo "::error::$TAG is already published with the wrong pre-release setting. Fix that on the release first."
+              exit 1
+            fi
           else
             gh release create "$TAG" --verify-tag --draft --prerelease="$pre" --title "$version" --notes ""
           fi

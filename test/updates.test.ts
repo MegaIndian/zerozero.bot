@@ -166,3 +166,18 @@ test('Mac: beta, finished version after a beta, and back to stable', async () =>
   await c.setChannel('stable');
   assert.deepEqual([c.status().version, c.status().older], ['0.1.3', true]);
 });
+
+test('a beta installed by hand keeps you on Beta, also after the finished version', () => {
+  const first = windows('0.2.0-beta.1', '0.1.3', []);
+  assert.deepEqual([first.updates.status().channel, first.saved], ['beta', ['beta']]);
+  assert.equal(windows('0.2.0', '0.2.0', [], first.saved[0]).updates.status().channel, 'beta');
+  const normal = windows('0.1.3', '0.1.3', []);
+  assert.deepEqual([normal.updates.status().channel, normal.saved], ['stable', []]);
+});
+
+test('a copy that cannot update itself says so instead of checking forever', async () => {
+  const { updater, updates } = windows('0.1.3', '0.1.3', []);
+  updater.checkForUpdates = async () => null as any;
+  await updates.check();
+  assert.equal(updates.status().state, 'error');
+});
