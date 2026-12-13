@@ -21,7 +21,7 @@
   window.addEventListener('zzb-event', (e) => {
     if (['auth', 'youtube-auth'].includes(e.detail.type)) loadState();
     // The user's messages just got greyed out: put the buttons away.
-    if (e.detail.type === 'moderation' && current?.classList.contains('removed')) { menu.hidden = true; disarmBan(); detach(); }
+    if (e.detail.type === 'moderation' && current?.classList.contains('removed')) { closeMenus(); disarmBan(); detach(); }
   });
 
   // ---------- result line ----------
@@ -98,12 +98,15 @@
         : [];
       showResult(data.result, { actions: undo });
     } catch (e) {
-      const msg = e.message;
-      const actions = [];
-      if (/Reconnect Twitch|Connect Twitch/.test(msg)) actions.push([state.twitch.signedIn ? 'Reconnect Twitch' : 'Connect Twitch', reconnectTwitch]);
-      if (/Connect YouTube/.test(msg)) actions.push(['Connect YouTube', connectYouTube]);
-      showResult(msg, { error: true, actions });
+      showProblem(e.message);
     }
+  }
+  /** An error, with the sign-in button when that is what's missing. */
+  function showProblem(msg) {
+    const actions = [];
+    if (/Reconnect Twitch|Connect Twitch/.test(msg)) actions.push([state.twitch.signedIn ? 'Reconnect Twitch' : 'Connect Twitch', reconnectTwitch]);
+    if (/Connect YouTube/.test(msg)) actions.push(['Connect YouTube', connectYouTube]);
+    showResult(msg, { error: true, actions });
   }
 
   // ---------- the toolbar on hover ----------
@@ -115,6 +118,8 @@
     <button type="button" data-act="quick" title="Time out for 10 minutes">Time out 10m</button>
     <button type="button" data-act="more" title="Other timeout lengths" aria-haspopup="menu" aria-expanded="false">▾</button>
     <button type="button" data-act="ban" class="ban" title="Ban (click twice)">Ban</button>
+    <button type="button" data-act="own" title="Your buttons and notes" aria-label="Your buttons and notes" aria-haspopup="menu" aria-expanded="false">⋯</button>
+    <span class="own-tools"></span>
     <div class="mod-menu" role="menu" hidden></div>`;
   const menu = tools.querySelector('.mod-menu');
   for (const [s, label] of TIMEOUTS) {
@@ -126,12 +131,20 @@
     menu.appendChild(b);
   }
   let current = null;
+  // people.js puts your own buttons and Note in the strip.
+  const strip = (window.zzbModTools = {
+    own: tools.querySelector('.own-tools'),
+    current: () => current,
+    act, showResult, showProblem, place: () => place(),
+    onAttach: () => {},
+    notesOn: () => false,
+  });
   let banArmed = null;
 
   const canModerate = (row) =>
     row &&
     row.classList.contains('msg') &&
-    !row.classList.contains('removed') &&
+    (!row.classList.contains('removed') || strip.notesOn()) &&
     row.dataset.userId &&
     !row.dataset.streamer &&
     !(row.dataset.platform === 'twitch' && row.dataset.userId === state.twitch.userId);
@@ -144,19 +157,36 @@
     b.classList.remove('confirming');
   }
 
+  function closeMenus() {
+    menu.hidden = true;
+    strip.own.classList.remove('open');
+    for (const b of tools.querySelectorAll('[aria-expanded]')) b.setAttribute('aria-expanded', 'false');
+  }
+
   function attach(row) {
     if (row === current) return;
     disarmBan();
-    menu.hidden = true;
-    tools.querySelector('[data-act="more"]').setAttribute('aria-expanded', 'false');
+    closeMenus();
     current = row;
     // YouTube messages can't be deleted one at a time from here (see src/moderation.ts).
-    tools.querySelector('[data-act="delete"]').hidden = row.dataset.platform !== 'twitch';
+    // Someone already removed can only get a note.
+    const removed = row.classList.contains('removed');
+    for (const b of tools.querySelectorAll(':scope > button')) b.hidden = removed || (b.dataset.act === 'delete' && row.dataset.platform !== 'twitch');
+    strip.onAttach(row);
     row.appendChild(tools);
     tools.hidden = false;
+    place();
+  }
+  /** Buttons that don't fit on one line go in the ⋯ menu, so the strip never hides the messages above. */
+  function place() {
+    if (!current) return;
+    tools.classList.remove('folded');
+    const own = [...strip.own.children];
+    tools.classList.toggle('folded', own.length > 1 && own.at(-1).offsetTop > tools.querySelector(':scope > button:not([hidden])').offsetTop);
+    tools.classList.toggle('below', current.getBoundingClientRect().top - chat.getBoundingClientRect().top < tools.offsetHeight - 6);
   }
   function detach() {
-    if (!menu.hidden || banArmed) return; // keep it while a choice is open
+    if (!menu.hidden || strip.own.classList.contains('open') || banArmed) return; // keep it while a choice is open
     tools.hidden = true;
     current = null;
   }
@@ -180,8 +210,9 @@
     if (!b || !current) return;
     e.stopPropagation();
     const row = current;
+    if (strip.own.contains(b)) return closeMenus(); // people.js runs these
     if (b.dataset.seconds) {
-      menu.hidden = true;
+      closeMenus();
       act(row, 'timeout', Number(b.dataset.seconds));
       return;
     }
@@ -193,10 +224,20 @@
         act(row, 'timeout', QUICK);
         break;
       case 'more':
-        menu.hidden = !menu.hidden;
-        b.setAttribute('aria-expanded', String(!menu.hidden));
-        if (!menu.hidden) menu.querySelector('button').focus();
+      case 'own': {
+        const open = b.getAttribute('aria-expanded') !== 'true';
+        closeMenus();
+        if (!open) break;
+        b.setAttribute('aria-expanded', 'true');
+        const list = b.dataset.act === 'more' ? menu : strip.own;
+        if (list === menu) menu.hidden = false;
+        else list.classList.add('open');
+        // On the newest messages there is no room below: open upwards.
+        tools.classList.remove('up');
+        tools.classList.toggle('up', list.getBoundingClientRect().bottom > chat.getBoundingClientRect().bottom);
+        list.querySelector('button:not(:disabled)')?.focus();
         break;
+      }
       case 'ban':
         if (!banArmed) {
           b.textContent = `Ban ${row.dataset.user}?`;
@@ -210,9 +251,9 @@
     }
   });
   document.addEventListener('click', (e) => {
-    if (!tools.contains(e.target)) { menu.hidden = true; disarmBan(); }
+    if (!tools.contains(e.target)) { closeMenus(); disarmBan(); }
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !tools.hidden) { menu.hidden = true; disarmBan(); }
+    if (e.key === 'Escape' && !tools.hidden) { closeMenus(); disarmBan(); }
   });
 })();

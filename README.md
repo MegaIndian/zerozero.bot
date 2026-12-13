@@ -11,7 +11,7 @@
 **What it does today**
 
 - Twitch and YouTube chat together, with live viewer counts and a viewer graph
-- Moderate both from one screen: delete, time out, ban, undo
+- Moderate both from one screen: delete, time out, ban, undo, plus your own buttons and private notes on people
 - Chat commands and timed messages, with an optional bot account
 - Counters chat can change (deaths, wins, fails), shown in chat, on stream or in an OBS text source
 - Alerts and on-stream text for OBS from one Browser Source
@@ -69,11 +69,27 @@ Hover any message (or Tab to it) and buttons appear on the right, so you never o
 - **Delete** removes that one message (Twitch).
 - **Time out 10m** in one click; **▾** for 1 min, 1 hour, 24 hours or 7 days.
 - **Ban** needs a second click within 3 seconds, so a slip of the mouse never bans anyone.
-- A line at the bottom says what happened, with **Undo** for timeouts and bans.
+- A line at the top of chat says what happened, with **Undo** for timeouts and bans.
 - Removed messages turn grey and crossed out in the app, and **disappear from the OBS overlay**, so nothing removed stays on stream. This also happens when another mod, or Twitch or YouTube itself, removes someone.
 - No buttons on your own messages, and none on the overlay.
 
 **Twitch** uses your main Twitch sign-in. If you connected before moderation existed, the first click asks you to **Reconnect Twitch** once (two new permissions). **YouTube** uses the Stream window's YouTube sign-in: time out and ban work; single messages can't be deleted from here (YouTube's website feed and its API use different message IDs), so use Time out. Unban on YouTube works for bans made in this app since it was started.
+
+### Notes on people and your own buttons
+
+Hover a message and two more things sit next to Time out and Ban. (A new feature: on in the Test profile, or switch it on under **Profile → Features…**.)
+
+- **Note** opens a small card where you write something to remember about that person. Next time they talk, a note icon shows by their name; hover it to read, click it to add or remove. Notes are saved by account, so they stay with someone who changes their name, and you can still add one after a ban.
+- **Your own buttons:** open **People** in the sidebar, then **+ New button**. Make up to 8. A button can:
+  - **say something in Twitch chat**, like `Welcome in, {user}!`
+  - **time them out** for the length you pick, with a reason
+  - **add a note** you write often, like `Warned about spoilers`
+  - **change a [counter](#counters)** by 1
+- **Fill-ins:** `{user}` (the person you pressed it on), `{platform}`, `{channel}`, `{count}` (times pressed), `{random:a|b|c}`, and any counter, like `{deaths}`.
+- Your buttons work in one click. When chat is too narrow for them all (an OBS dock, or with a panel open), they and Note sit under **⋯**. Chat holds still while your mouse is on the buttons, so a new message can't move someone else under it.
+- **People → Notes** lists everyone you have a note on, with a search box.
+- The bot can't post in YouTube chat yet, so "say" buttons are greyed out on YouTube messages. The rest work there.
+- **Only you see notes.** They never show on the overlay or in chat, and Ask AI can't read them.
 
 ### Activity: subs, gifts, follows, bans
 
@@ -259,8 +275,8 @@ Click **OBS** in the sidebar. It works with the scenes and sources you made in O
 
 Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to switch between setups. Make as many as you like.
 
-- **What a profile holds:** your channels, chat commands, counters, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, OBS hotkeys and the MIC MUTED box, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
-- **What every profile shares:** your sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat and the activity log.
+- **What a profile holds:** your channels, chat commands, counters, your own chat buttons, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, OBS hotkeys and the MIC MUTED box, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
+- **What every profile shares:** your sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat, notes on people and the activity log.
 - **The menu:** pick a profile (✓ marks the one in use), **New…** (starts empty), **Duplicate…** (a copy of the one in use), **Rename…**, **Remove** (asks twice) and **Features…** (switch parts of the app on or off for this profile).
 - Two come ready-made: **Stream** (only features marked ready; can't be removed) and **Test** (new features switched on as they arrive). Any profile but Stream shows its name in orange so you always know where you are.
 - **Remove** never erases anything: the profile's folder moves to `profiles/_deleted` in the app-data folder.
@@ -276,7 +292,7 @@ Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to 
 
 ## Privacy
 
-- Your channel names, viewer history and chat history are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`), never in this project folder, and never uploaded. When you use Ask AI with Claude, only your question and the numbers or messages it looks up are sent to Anthropic. With a local model they go only to the server address you chose.
+- Your channel names, viewer history, chat history and notes on people are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`, `people-notes.json`), never in this project folder, and never uploaded. When you use Ask AI with Claude, only your question and the numbers or messages it looks up are sent to Anthropic. With a local model they go only to the server address you chose.
 - The app only listens on `127.0.0.1`, so nothing outside your computer can reach it.
 - No tracking or analytics of any kind.
 

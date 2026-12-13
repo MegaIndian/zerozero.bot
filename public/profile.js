@@ -25,6 +25,7 @@
     controls: '#open-controls',
     predictions: '#open-predictions',
     commands: '#open-commands',
+    people: '#open-people',
     viewerGraph: '#open-graph',
     ai: '#open-ask',
     onstream: '#open-onstream',

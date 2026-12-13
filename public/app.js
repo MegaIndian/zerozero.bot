@@ -296,7 +296,8 @@ function addMessage(msg) {
   const user = row.querySelector('.head .user');
   if (user) fitName(user);
   while (chat.children.length > MAX_MESSAGES) chat.firstChild.remove();
-  if (stickToBottom || overlay) chat.scrollTop = chat.scrollHeight;
+  // While the pointer is on the buttons, chat holds still, so a click never lands on the next person.
+  if (overlay || (stickToBottom && !chat.querySelector('#mod-tools:hover'))) chat.scrollTop = chat.scrollHeight;
   else resume.hidden = false;
 }
 
