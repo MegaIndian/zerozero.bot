@@ -215,6 +215,10 @@ body.show-time .msg .time { display: inline; }
   padding: .15em 6px; border-radius: 999px;
   background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning);
 }
+/* Light app: the pill's own tint makes the orange hard to read, so the text goes darker. */
+@media (prefers-color-scheme: light) {
+  body:not(.overlay) .msg .amount { color: color-mix(in srgb, var(--warning) 80%, #000); }
+}
 .msg img.emote { height: 1.6em; vertical-align: middle; margin: -0.3em 1px; }
 
 .empty { color: var(--muted-foreground); text-align: center; padding: 64px 20px; font-size: 13px; }
