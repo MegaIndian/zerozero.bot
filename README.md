@@ -102,7 +102,9 @@ Streaming with a friend? Read their chat in the same window. (A new feature: on 
 - **+ Combine** reads the chats you tick as one list, in a tab of its own. Make as many as you like: one for you and your friend, another for your opponent and theirs. Messages that aren't from your chat get a colored tag. **✎** renames a combined tab, changes who's in it, or deletes it.
 - **↗** opens the tab you're on in its own small window, so you can watch two at once. Its address also works as an OBS dock.
 - **Twitch Shared Chat:** a message that shows in both channels appears once when combined.
-- **Reading only.** Commands, text to speech, alerts, Activity, stats and Ask AI ignore their chat, it isn't saved, and it never shows on your overlay. There's no Time out or Ban on their messages, because those work on your own channel; your private [notes](#notes-on-people-and-your-own-buttons) do work.
+- **Reading only.** Commands, text to speech, alerts, Activity, stats and Ask AI ignore their chat, it isn't saved, and it stays off your stream unless you pick it for the overlay. There's no Time out or Ban on their messages, because those work on your own channel; your private [notes](#notes-on-people-and-your-own-buttons) do work.
+
+**On your stream:** the overlay shows only your chat. To show a friend's chat or a combined one, open **Overlays**, pick it under **Whose chat**, and put the new link in OBS. When that chat is closed, the overlay goes back to yours. What a friend's mods remove leaves your stream too, but you can't remove their messages yourself, so pick people whose chat you trust.
 
 ### Activity: subs, gifts, follows, bans
 

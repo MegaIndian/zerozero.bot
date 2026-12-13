@@ -2,7 +2,7 @@
 // The look lives in the link itself, so OBS needs nothing else. Your last choices are kept in this browser.
 const $ = (id) => document.getElementById(id);
 
-const DEFAULTS = { bg: 'transparent', bgColor: '#000000', text: '#f5f5f5', size: 14, shadow: true, viewers: false };
+const DEFAULTS = { bg: 'transparent', bgColor: '#000000', text: '#f5f5f5', size: 14, shadow: true, viewers: false, chat: '' };
 const SIZE = [400, 600];
 
 function bgValue(l) {
@@ -13,6 +13,7 @@ function bgValue(l) {
 
 function linkFor(l) {
   const q = new URLSearchParams({ overlay: '1' });
+  if (l.chat) q.set('chat', l.chat);
   if (l.viewers) q.set('viewers', '1');
   if (l.bg !== 'transparent') q.set('bg', bgValue(l));
   if (l.text !== DEFAULTS.text) q.set('text', l.text.slice(1));
@@ -37,6 +38,7 @@ function fillControls() {
   $('size').value = look.size;
   $('shadow').checked = look.shadow;
   $('viewers').checked = look.viewers;
+  $('chat-pick').value = look.chat;
   $('size-out').textContent = `${look.size}px`;
 }
 
@@ -47,6 +49,7 @@ function readControls() {
   look.size = Number($('size').value);
   look.shadow = $('shadow').checked;
   look.viewers = $('viewers').checked;
+  look.chat = $('chat-pick').value;
   $('bg-color').hidden = look.bg !== 'custom';
   $('size-out').textContent = `${look.size}px`;
   persist();
@@ -107,7 +110,7 @@ async function copy(text, button) {
 }
 
 // ---- wiring ----
-for (const el of document.querySelectorAll('.settings-col input')) el.addEventListener('input', readControls);
+for (const el of document.querySelectorAll('.settings-col input, .settings-col select')) el.addEventListener('input', readControls);
 $('backdrop').addEventListener('change', (e) => {
   $('stage').dataset.backdrop = e.target.value;
   try { localStorage.setItem('osb-overlay-backdrop', e.target.value); } catch {}
@@ -123,5 +126,17 @@ $('reset-look').addEventListener('click', () => {
 $('copy').addEventListener('click', (e) => copy($('link').value, e.currentTarget));
 $('link').addEventListener('focus', (e) => e.target.select());
 
-fillControls();
-update();
+// Friends' chats and combined ones (chats.js), when there are any. Yours is the default.
+async function loadChats() {
+  const s = await fetch('/api/chats').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const found = [...(s?.groups ?? []), ...(s?.chats ?? [])];
+  for (const c of found) $('chat-pick').add(new Option(c.label, c.id));
+  $('chat-field').hidden = !found.length;
+  if (s && !found.some((c) => c.id === look.chat)) look.chat = ''; // it was removed
+  if (!s) look.chat = '';
+}
+
+loadChats().then(() => {
+  fillControls();
+  update();
+});

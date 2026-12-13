@@ -4,8 +4,8 @@
 //
 // Their chat never goes through emit() in server.ts. It goes to the app window as an
 // 'other-chat' event, which only chats.js listens to, so commands, TTS, alerts, stats, saved
-// chat, Activity, Ask AI and the overlay can't react to it. The list is part of a profile:
-// other-chats.json.
+// chat, Activity and Ask AI can't react to it. The overlay shows it only when its link asks for
+// it. The list is part of a profile: other-chats.json.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';

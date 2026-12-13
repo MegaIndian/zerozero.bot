@@ -1,10 +1,11 @@
 // Other people's chats: a tab for each friend's chat next to yours, and combined tabs that show
 // the chats you picked as one list. The messages sit in the same #chat list as yours, marked
-// with data-chat; a tab only changes which ones are shown. Read-only, and never on the overlay.
-// /?chat=<id> opens one tab by itself, for a second window or an OBS dock.
+// with data-chat; a tab only changes which ones are shown. Read-only.
+// /?chat=<id> opens one tab by itself, for a second window or an OBS dock. The overlay shows your
+// chat only, unless its link has chat=<id> too (picked on the Overlays page).
 (() => {
   const params = new URLSearchParams(location.search);
-  if (params.has('overlay')) return;
+  if (params.has('overlay') && !params.get('chat')) return;
   const MINE = 'mine';
   const KEY = 'zzb-chat-tab';
   const COLORS = ['light-dark(#0f766e, #2dd4bf)', 'light-dark(#be185d, #f472b6)', 'light-dark(#a16207, #facc15)', 'light-dark(#1d4ed8, #7cb2ff)', 'light-dark(#7e22ce, #c99bff)', 'light-dark(#c2410c, #fb923c)'];
