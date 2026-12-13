@@ -133,7 +133,7 @@ function badges(item: any): string[] {
   return out;
 }
 
-/** Channel membership badge pictures (owner, mod and verified are plain icons, shown as labels). */
+/** Channel membership badge pictures (owner, mod and verified come without one; public/app.js draws them as role icons). */
 function badgeIcons(item: any): BadgeIcon[] {
   const out: BadgeIcon[] = [];
   for (const b of item.authorBadges ?? []) {

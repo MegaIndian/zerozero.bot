@@ -173,27 +173,53 @@ button.confirming { background: var(--warning); color: #000; border-color: var(-
 .msg.twitch { border-left-color: color-mix(in srgb, var(--twitch) 70%, transparent); }
 .msg.youtube { border-left-color: color-mix(in srgb, var(--youtube) 70%, transparent); }
 .msg.highlight { background: var(--highlight); }
-.msg .time { color: var(--muted-foreground); font: 11px var(--font-mono); margin-right: 8px; display: none; }
+/* Time, platform logo, badges, name and its colon: one strip, every item centred on the
+   first line of the message (height = the row's line-height). The message stays outside
+   it so long messages wrap as normal text. A Super Chat amount gets its own box of the
+   same height (.paid), so it can drop to the next line rather than squeeze the name.
+   Sizes in em follow the overlay size=. */
+.msg .head, .msg .paid {
+  display: inline-flex; align-items: center; gap: 0 4px; vertical-align: top;
+  white-space: nowrap; max-width: 100%; min-height: 1.5em;
+}
+.msg .head { flex-wrap: wrap; }
+.msg .head > * { flex: none; }
+/* The colon touches the name; app.js fitName() moves it left onto the "..." of a name
+   cut short. */
+.msg .head .sep { position: relative; flex: none; line-height: 1.2; }
+.msg .time { color: var(--muted-foreground); font: 11px var(--font-mono); line-height: 1; margin-right: 4px; display: none; }
 body.show-time .msg .time { display: inline; }
 .msg .src {
-  display: inline-block; width: 18px; height: 18px; border-radius: 4px;
-  font: 700 11px/18px var(--font-mono); text-align: center;
-  margin-right: 4px; vertical-align: middle; position: relative; top: -1px;
+  display: inline-block; width: 1.3em; height: 1.3em; border-radius: 4px;
+  font: 700 .75em/1.73em var(--font-mono); text-align: center;
 }
 .msg.twitch .src { background: color-mix(in srgb, var(--twitch) 18%, transparent); color: var(--twitch); }
 .msg.youtube .src { background: color-mix(in srgb, var(--youtube) 18%, transparent); color: var(--youtube); }
-.badge {
-  font: 600 10px var(--font-mono); text-transform: uppercase; letter-spacing: .02em;
-  display: inline-block; height: 18px; line-height: 16px; box-sizing: border-box;
-  padding: 0 5px; border-radius: 4px; margin-right: 4px; vertical-align: middle; position: relative; top: -1px;
-  border: 1px solid var(--border); color: var(--muted-foreground);
-}
-.badge.Streamer { color: var(--destructive); border-color: color-mix(in srgb, var(--destructive) 40%, transparent); }
-.badge.Mod { color: var(--success); border-color: color-mix(in srgb, var(--success) 40%, transparent); }
-.badge.Member, .badge.Sub, .badge.Founder { color: var(--twitch); border-color: color-mix(in srgb, var(--twitch) 40%, transparent); }
-.amount { font: 700 13px var(--font-mono); color: var(--warning); margin-right: 6px; }
+.msg .head span.src.icon { margin: 0; height: 1.15em; }
+.msg .head span.src.icon svg { height: 1.15em; }
+.msg img.badge-img { width: 1.15em; height: 1.15em; border-radius: 3px; }
+.msg .role-icon { display: block; width: 1.15em; height: 1.15em; color: var(--muted-foreground); }
+.msg .role-icon svg { display: block; width: 100%; height: 100%; }
+.msg .role-icon.Streamer { color: var(--destructive); }
+.msg .role-icon.Mod { color: var(--success); }
+.msg .role-icon.VIP { color: var(--primary); }
+.msg .role-icon.Member, .msg .role-icon.Sub, .msg .role-icon.Founder { color: var(--twitch); }
 .user { font-weight: 600; }
-.msg img.badge-img { width: 18px; height: 18px; vertical-align: middle; position: relative; top: -1px; margin-right: 4px; border-radius: 4px; }
+/* The name asks for 4.3em (a few letters, "..." and the colon) or its own width if that is
+   less, and grows up to its own width. If even that doesn't fit after the badges, it moves
+   to a second line; otherwise a long name is cut short with ... (full name on hover). */
+.msg .head .who, .msg .head > .user { flex: 1 1 4.3em; min-width: 0; max-width: max-content; }
+.msg .head .who { display: flex; align-items: center; height: 1.5em; }
+.msg .head .user { line-height: 1.2; overflow: hidden; text-overflow: ellipsis; }
+.msg .amount {
+  font: 700 .9em/1 var(--font-sans); font-variant-numeric: tabular-nums;
+  padding: .15em 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning);
+}
+/* Light app: the pill's own tint makes the orange hard to read, so the text goes darker. */
+@media (prefers-color-scheme: light) {
+  body:not(.overlay) .msg .amount { color: color-mix(in srgb, var(--warning) 80%, #000); }
+}
 .msg img.emote { height: 1.6em; vertical-align: middle; margin: -0.3em 1px; }
 
 .empty { color: var(--muted-foreground); text-align: center; padding: 64px 20px; font-size: 13px; }
@@ -351,6 +377,10 @@ dialog .g-pair select { width: auto; margin: 0; }
 #g-table th:first-child, #g-table td:first-child { text-align: left; }
 #g-table th { color: var(--muted-foreground); font-weight: 500; position: sticky; top: 0; background: var(--card); }
 body.overlay.no-shadow .msg { text-shadow: none; }
+/* Pictures don't take text-shadow: give the header icons the same outline on stream. */
+body.overlay:not(.no-shadow) .msg .head .src,
+body.overlay:not(.no-shadow) .msg .head img.badge-img,
+body.overlay:not(.no-shadow) .msg .head .role-icon { filter: drop-shadow(0 1px 1px #000); }
 a.nav-item { text-decoration: none; }
 
 
