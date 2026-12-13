@@ -8,7 +8,11 @@ if (params.has('viewers')) document.body.classList.add('show-viewers');
 if (overlay) {
   const hex = (v) => (/^[0-9a-f]{6}$/i.test(v || '') ? `#${v}` : null);
   if (hex(params.get('bg'))) document.body.style.background = hex(params.get('bg'));
-  if (hex(params.get('text'))) document.body.style.color = hex(params.get('text'));
+  const textColor = hex(params.get('text'));
+  if (textColor) {
+    document.body.style.color = textColor;
+    document.body.classList.toggle('dark-text', contrast(textColor, '#312108') < 4.5); // --highlight
+  }
   const size = Number(params.get('size'));
   if (size >= 10 && size <= 48) document.documentElement.style.setProperty('--font-size', `${size}px`);
   if (params.get('shadow') === '0') document.body.classList.add('no-shadow');
@@ -55,13 +59,36 @@ function readableColor(hex) {
   return `rgb(${lift(r)}, ${lift(g)}, ${lift(b)})`;
 }
 
+function rgb(hex) {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+// WCAG contrast between two #rrggbb colors: 1 (same) to 21 (black on white).
+function contrast(a, b) {
+  const [x, y] = [a, b].map((hex) => {
+    const [r, g, bl] = rgb(hex).map((c) => (c <= 10 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  });
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+// The same hue, darkened until it reads on light mode's rows. Checked against the darkest
+// of them (a hovered row, --hover), so the plain and highlighted ones pass too.
+function darkName(hex) {
+  let out = hex;
+  for (let k = 0.98; contrast(out, '#f0f0f2') < 4.5; k -= 0.02) {
+    out = `#${rgb(hex).map((c) => Math.round(c * k).toString(16).padStart(2, '0')).join('')}`;
+  }
+  return out;
+}
+
 const YT_NAME_COLORS = ['#ff8a80', '#ffd180', '#a7ffeb', '#80d8ff', '#b388ff', '#ccff90', '#ff80ab', '#ffe57f'];
 function nameColor(msg) {
-  const c = readableColor(msg.color);
-  if (c) return c;
   let h = 0;
   for (const ch of msg.user) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return YT_NAME_COLORS[h % YT_NAME_COLORS.length];
+  const own = readableColor(msg.color);
+  const dark = own || YT_NAME_COLORS[h % YT_NAME_COLORS.length];
+  if (overlay) return dark;
+  // light-dark() follows the system theme, so rows already on screen change with it.
+  return `light-dark(${darkName(own ? msg.color : dark)}, ${dark})`;
 }
 
 // Which badge picture stands for each role label.
