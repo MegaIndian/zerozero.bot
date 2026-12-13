@@ -50,6 +50,7 @@ There is no build step. `npm test` runs the unit tests in `test/` with Node's bu
 | `src/tts.ts` | Text to speech |
 | `src/ask.ts`, `src/ai-*.ts`, `src/local-llm.ts`, `src/mcp*.ts`, `src/stats.ts` | Ask AI, its tools, local models, the MCP server, saved stats |
 | `src/predictions.ts`, `src/stream-controls.ts` | Predictions, titles, polls |
+| `src/auto-predictions*.ts`, `public/auto-predictions.js`, `public/stt-worker.js` | AI auto-Predictions: the loop, its rules, the panel, speech to text |
 | `src/profiles.ts`, `src/settings.ts` | Profiles, `FEATURES`, app-data folders |
 | `src/secrets.ts`, `src/keys.ts` | Password store |
 | `public/` | One page per window; `stage.html` and `?overlay=1` are what OBS shows |

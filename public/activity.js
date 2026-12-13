@@ -36,6 +36,7 @@
     raid: { label: 'Raided', group: 'money', icon: '⚑' },
     cheer: { label: 'Cheered', group: 'money', icon: '◆' },
     superchat: { label: 'Super Chat', group: 'money', icon: '$' },
+    'ai-prediction': { label: 'AI prediction', group: 'ai', icon: '%' },
   };
   const GROUPS = [
     ['all', 'All'],
@@ -44,6 +45,7 @@
     ['follows', 'Follows'],
     ['mod', 'Bans & timeouts'],
     ['money', 'Raids, bits, Super Chats'],
+    ['ai', 'AI predictions'],
   ];
   const kindLabel = (a) => (a.platform === 'youtube' && KINDS[a.kind]?.yt) || KINDS[a.kind]?.label || a.kind;
 
