@@ -210,6 +210,24 @@ export function deleteProfile(id: string): string | null {
   return keptAt;
 }
 
+/**
+ * Copies every profile's setup to backups/ in the app folder, before the app moves to
+ * the beta. Sign-ins aren't in it: they're in the OS password store.
+ */
+export function backupSettings(reason: string): string {
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  const dir = join(baseDir(), 'backups', `${reason}-${stamp}`);
+  mkdirSync(dir, { recursive: true });
+  if (existsSync(registryFile())) cpSync(registryFile(), join(dir, 'profiles.json'));
+  for (const p of reg.profiles) {
+    for (const f of PROFILE_FILES) {
+      const src = join(profileDir(p.id), f);
+      if (existsSync(src)) cpSync(src, p.id === DEFAULT_PROFILE ? join(dir, f) : join(dir, 'profiles', p.id, f));
+    }
+  }
+  return dir;
+}
+
 /** `--profile <name or id>` on the command line picks the profile to start in. */
 export function startProfileFromArgs(argv = process.argv): void {
   const i = argv.indexOf('--profile');
@@ -227,7 +245,8 @@ export function startProfileFromArgs(argv = process.argv): void {
 // ---- Features ---------------------------------------------------------------------------
 // Parts of the app that can be switched on or off per profile. The chat itself always is on.
 //   stage 'ready': on unless switched off in that profile.
-//   stage 'new':   on only in profiles that take new features, unless switched on.
+//   stage 'new':   on only in profiles that take new features, unless switched on. With the
+//                  desktop app on Beta, on in every profile unless switched off.
 // Add every new feature here as 'new'; change it to 'ready' once it has been tried.
 export interface Feature {
   label: string;

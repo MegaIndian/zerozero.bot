@@ -33,7 +33,14 @@ Get the installer for your computer from the [Releases page](https://github.com/
 
 The app opens in its own window. Closing the window keeps the bot running in the tray (Windows) or menu bar (Mac), so your OBS docks and overlays keep working; **Quit** from that icon stops it. The tray menu also copies your OBS links and can start the bot when your computer starts.
 
-**Updates:** the app checks for a new stable release when it starts and every few hours. On Windows and Linux it downloads in the background, then the **Update to x.y.z** button at the bottom of the sidebar restarts into it (or it installs the next time you quit, so nothing restarts mid-stream; if you're live, the button asks twice). On a Mac the button downloads the new `.dmg` to drag into Applications. **Check for updates** in the same spot checks right away. If you start the bot outside the app (`npm start`), the button in the app's window updates only the app, and the bot keeps running. Update the bot with `git pull` and start it again. The check only asks GitHub for the latest release; nothing about you or your channels is sent.
+**Updates:** the app checks for a new stable release when it starts and every few hours. On Windows and Linux it downloads in the background, then the **Update to x.y.z** button at the bottom of the sidebar restarts into it (or it installs the next time you quit, so nothing restarts mid-stream; if you're live, the button asks twice). On a Mac the button downloads the new `.dmg` to drag into Applications. **Check for updates** in the same spot checks right away. If you start the bot outside the app (`npm start`), the button in the app's window updates only the app, and the bot keeps running. Update the bot with `git pull` and start it again. The check only asks GitHub for its releases; nothing about you or your channels is sent.
+
+**Stable or Beta:** under the update button, pick which versions you get.
+
+- **Stable** (the default): finished versions. Best for streaming.
+- **Beta:** new features first, at your own risk. Things can break, even mid-stream. The app asks before switching, and nothing restarts until you say so. From the next restart, features marked NEW are on in every profile, including viewers using `!tts`; switch off any you don't want in **Profile → Features…**. When the finished version comes out, you get that too.
+- **Going back:** click **Stable**. The app offers the newest finished version, even if it's older than your beta. Your settings stay as they are. A copy from before you picked Beta is in `backups` in the app-data folder (sign-ins aren't in it). Features marked NEW go back to each profile's own choice at the next restart.
+- Found a bug? [Report it](https://github.com/MegaIndian/zerozero.bot/issues/new/choose) and say you're on the beta.
 
 ### Why Windows and Mac warn you
 
@@ -291,7 +298,9 @@ npm start          # try it
 npm run dist       # build the installer for this computer into desktop/dist/
 ```
 
-Pushing a tag like `v0.1.0` builds the Windows, Mac and Linux installers on GitHub and attaches them to a draft release.
+Pushing a tag like `v0.1.0` builds the Windows, Mac and Linux installers on GitHub and attaches them to a draft release. The tag must match the version in `desktop/package.json`.
+
+**Betas** come from `main`, like everything else; there's no beta branch. Set the version to the coming release plus a beta number (`0.2.0-beta.1`) and push the tag `v0.2.0-beta.1`. Its draft has **Set as a pre-release** ticked; leave it ticked when you publish, and only people on Beta get it. When the features have proven themselves, change them from `new` to `ready` in `src/profiles.ts`, set the version to `0.2.0` and tag `v0.2.0`: everyone gets it, beta testers included.
 
 ## Contributing
 

@@ -33,7 +33,7 @@ There is no build step. `npm test` runs the unit tests in `test/` with Node's bu
 ## Never
 
 - Listen on anything but `127.0.0.1`.
-- Add tracking, analytics or calls home (the update check asks GitHub for the latest release, nothing else).
+- Add tracking, analytics or calls home (the update check asks GitHub for its releases, nothing else).
 - Let viewers (chat commands, `!ask`, the overlay) change settings, control OBS or reach a sign-in. One exception: a counter's number (`src/counters.ts`), by the people the streamer ticked, shown in the one OBS text source the streamer picked for it. Only the `text` of that source, never anything else in OBS.
 - Commit personal data: the privacy guard blocks real emails, home-folder paths and tokens. Use a GitHub noreply email.
 
@@ -53,7 +53,7 @@ There is no build step. `npm test` runs the unit tests in `test/` with Node's bu
 | `src/profiles.ts`, `src/settings.ts` | Profiles, `FEATURES`, app-data folders |
 | `src/secrets.ts`, `src/keys.ts` | Password store |
 | `public/` | One page per window; `stage.html` and `?overlay=1` are what OBS shows |
-| `desktop/` | Electron app, tray, auto-update, installer build |
+| `desktop/` | Electron app, tray, installer build; `updates.mjs` finds and installs new versions (Stable or Beta) |
 | `.github/workflows/`, `.github/scripts/` | PR checks + PR bot (labels, comments; no `pull_request_target`), issue labels, release build |
 
 ## PRs written with AI

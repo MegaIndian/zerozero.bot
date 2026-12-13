@@ -448,3 +448,12 @@ body[data-profile="other"] #sidebar { box-shadow: inset 3px 0 0 var(--warning); 
 .update[data-state="available"] .update-button:hover { background: color-mix(in srgb, var(--primary) 88%, #fff); }
 .update[data-confirm] .update-button { background: var(--warning); border-color: var(--warning); color: #111; }
 .update-note { font-size: 11px; color: var(--muted-foreground); padding: 0 2px; }
+/* Stable | Beta: which versions the app gets. */
+.update-channel { display: flex; margin-top: 4px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.update-channel button {
+  flex: 1; font-size: 12px; padding: 4px 8px; border: 0; border-radius: 0;
+  background: transparent; color: var(--muted-foreground); cursor: pointer;
+}
+.update-channel button:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
+.update-channel button[aria-pressed="true"] { background: var(--active); color: var(--foreground); font-weight: 600; }
+.update-channel #channel-beta[aria-pressed="true"] { background: var(--warning-surface); color: var(--warning); }
