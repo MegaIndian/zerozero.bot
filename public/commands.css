@@ -56,7 +56,7 @@ body.show-time .cmd-line .time { display: inline; }
 .cmd-line.app-only { border-left-color: var(--youtube); }
 .cmd-reply { color: var(--foreground); margin-top: 2px; overflow-wrap: anywhere; }
 
-/* Tabs: Commands | Timed messages */
+/* Tabs: Commands | Counters | Timed messages */
 .cmd-tabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--border); }
 .cmd-tabs button {
   background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
@@ -69,3 +69,24 @@ body.show-time .cmd-line .time { display: inline; }
 #tmr-form label.inline { margin-bottom: 14px; }
 .tmr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 @media (max-width: 480px) { .tmr-grid { grid-template-columns: 1fr; } }
+
+/* Counters tab */
+.ctr-row { padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.ctr-row.off { opacity: .55; }
+.ctr-top { display: flex; align-items: center; gap: 10px; }
+.ctr-top input[type="checkbox"] { width: auto; margin: 0; flex: none; }
+.ctr-num { display: flex; flex-direction: column; align-items: center; min-width: 52px; }
+.ctr-num b { font: 600 18px var(--font-mono); }
+.ctr-num small { font-size: 10px; color: var(--muted-foreground); white-space: nowrap; }
+.ctr-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.ctr-changes { margin-top: 8px; font-size: 12px; color: var(--muted-foreground); }
+.ctr-changes summary { cursor: pointer; }
+.ctr-changes ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 180px; overflow-y: auto; }
+.ctr-changes li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.ctr-changes li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ctr-changes li b { font-family: var(--font-mono); color: var(--foreground); }
+.ctr-changes li button { padding: 1px 8px; font-size: 11px; }
+.ctr-changes li.undone b, .ctr-changes li.undone span { text-decoration: line-through; }
+#commands label.inline input:disabled { opacity: .4; }
+#commands .hint code { font: 12px var(--font-mono); color: var(--foreground); }
+@media (max-width: 480px) { .ctr-top { flex-wrap: wrap; } .ctr-top .cmd-main { flex-basis: 70%; } }

@@ -14,9 +14,10 @@ npm start                     # http://127.0.0.1:4777 (PORT=4778 to change)
 npm start -- --no-open --profile Test   # no browser tab, Test profile
 ZEROZERO_BOT_DATA=/tmp/zzb npm start    # throwaway settings folder
 npm run check-privacy         # scan every file
+npm test                      # unit tests (node:test, files in test/)
 ```
 
-There is no build step and no test runner yet. Verify by starting the app and using the changed feature; check the terminal and browser console.
+There is no build step. `npm test` runs the unit tests in `test/` with Node's built-in test runner (`test/setup.ts` points them at a throwaway settings folder). Also verify by starting the app and using the changed feature; check the terminal and browser console.
 
 ## Code rules
 
@@ -33,7 +34,7 @@ There is no build step and no test runner yet. Verify by starting the app and us
 
 - Listen on anything but `127.0.0.1`.
 - Add tracking, analytics or calls home (the update check asks GitHub for the latest release, nothing else).
-- Let viewers (chat commands, `!ask`, the overlay) change settings, control OBS or reach a sign-in.
+- Let viewers (chat commands, `!ask`, the overlay) change settings, control OBS or reach a sign-in. One exception: a counter's number (`src/counters.ts`), by the people the streamer ticked, shown in the one OBS text source the streamer picked for it. Only the `text` of that source, never anything else in OBS.
 - Commit personal data: the privacy guard blocks real emails, home-folder paths and tokens. Use a GitHub noreply email.
 
 ## Where things are
@@ -44,6 +45,7 @@ There is no build step and no test runner yet. Verify by starting the app and us
 | `src/twitch*.ts`, `src/youtube.ts` | Chat, badges, EventSub, Twitch sign-in |
 | `src/moderation.ts`, `src/activity.ts` | Delete, timeout, ban; the Activity list |
 | `src/commands.ts`, `src/timers.ts` | Commands, `fill()` fill-ins, timed messages |
+| `src/counters.ts` | Counters chat can change (`!deaths add 3`): rules, saving, undo, the OBS text source |
 | `src/onstream.ts`, `src/obs*.ts`, `src/hotkeys.ts` | Alerts and on-stream text; OBS WebSocket; global hotkeys |
 | `src/tts.ts` | Text to speech |
 | `src/ask.ts`, `src/ai-*.ts`, `src/local-llm.ts`, `src/mcp*.ts`, `src/stats.ts` | Ask AI, its tools, local models, the MCP server, saved stats |

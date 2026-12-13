@@ -85,6 +85,18 @@ import { initObs, obsProfileChanged, obsState } from './obs.ts';
 import { applyHotkeys, hotkeyStatus, initHotkeys, listHotkeys, reloadHotkeys } from './hotkeys.ts';
 import { initMicBox, reloadMicBox, updateMicBox } from './obs-stage.ts';
 import { handleObsRoutes } from './obs-routes.ts';
+import {
+  bumpCounter,
+  COUNTER_LIMITS,
+  countersState,
+  countersSwitched,
+  deleteCounter,
+  initCounters,
+  newStream,
+  reloadCounters,
+  undoChange,
+  upsertCounter,
+} from './counters.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
@@ -129,9 +141,10 @@ function emit(event: BotEvent) {
     event.type === 'tts' ||
     event.type === 'tts-log' ||
     event.type === 'obs' ||
-    event.type === 'obs-hotkeys'
+    event.type === 'obs-hotkeys' ||
+    event.type === 'counters'
   ) {
-    /* replayed from authState() / feedState() / ttsState() / obsState(); activity and the TTS log are loaded by their windows */
+    /* replayed from authState() / feedState() / ttsState() / obsState(); activity, the TTS log and counters are loaded by their windows */
   } else {
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
@@ -171,6 +184,9 @@ await initOnStream(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: 
 await initObs(emit, () => featureOn('obs'));
 await initMicBox(() => featureOn('obs'));
 await initHotkeys(emit, () => featureOn('obs'));
+// Counters (counters.ts) are typed like commands and live in the Commands window, so they need both.
+const countersOn = () => featureOn('counters') && featureOn('commands');
+await initCounters(emit, countersOn);
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -237,7 +253,7 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters()]);
     obsProfileChanged();
     resetChangeLog();
     history.length = 0;
@@ -271,6 +287,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
           label: body.label === undefined ? undefined : String(body.label),
           newFeaturesOn: typeof body.newFeaturesOn === 'boolean' ? body.newFeaturesOn : undefined,
         });
+        if (typeof body.newFeaturesOn === 'boolean') countersSwitched(); // it can switch counters on or off too
         break;
       case '/api/profiles/delete':
         return sendJson(res, 200, { keptAt: deleteProfile(String(body.id ?? '')), ...profileState() });
@@ -279,6 +296,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         if (!isFeatureId(f) || typeof body.on !== 'boolean') throw new Error('Unknown feature.');
         await setFeature(f, body.on);
         if (f === 'tts' && !body.on) ttsStopAll();
+        if (f === 'counters' || f === 'commands') countersSwitched();
         if (f === 'obs') {
           obsProfileChanged();
           applyHotkeys();
@@ -303,6 +321,7 @@ const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/predictions', 'predictions'],
   ['/api/commands', 'commands'],
   ['/api/timers', 'commands'],
+  ['/api/counters', 'counters'],
   ['/api/viewers/history', 'viewerGraph'],
   ['/api/ai/', 'ai'],
   ['/api/onstream/', 'onstream'],
@@ -538,6 +557,41 @@ const server = createServer(async (req, res) => {
         return sendJson(res, 400, { error: (err as Error).message });
       }
       return sendJson(res, 404, { error: 'Unknown request.' });
+    }
+
+    if (url.pathname.startsWith('/api/counters')) {
+      if (!countersOn()) return sendJson(res, 404, { error: 'Turn on chat commands in this profile first.' });
+      if (req.method === 'GET' && url.pathname === '/api/counters') {
+        const { status, textSources } = obsState();
+        return sendJson(res, 200, { ...countersState(), limits: COUNTER_LIMITS, obs: { status, textSources } });
+      }
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const id = String(body.id ?? '');
+      try {
+        switch (url.pathname) {
+          case '/api/counters/save':
+            await upsertCounter(body);
+            break;
+          case '/api/counters/delete':
+            await deleteCounter(id);
+            break;
+          case '/api/counters/bump':
+            await bumpCounter(id, body.by);
+            break;
+          case '/api/counters/new-stream':
+            await newStream(id);
+            break;
+          case '/api/counters/undo':
+            await undoChange(id, String(body.change ?? ''));
+            break;
+          default:
+            return sendJson(res, 404, { error: 'Unknown request.' });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 200, countersState());
     }
 
     // Updates: only the desktop app can update itself; it plugs in this hook

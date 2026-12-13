@@ -1,4 +1,5 @@
-// Commands window: make chat commands like !link, and see each time one runs.
+// Commands window: make chat commands like !link, counters like !deaths and timed messages,
+// and see each time one runs.
 // Builds its own button and window, so the page layout only needs this script.
 (() => {
   const overlay = new URLSearchParams(location.search).has('overlay');
@@ -12,6 +13,7 @@
     'not-connected': 'not posted',
     'app-only': 'shown here only',
     error: 'failed',
+    counted: 'counted',
   };
   function addCommandLine(ev) {
     if (!chat) return;
@@ -27,7 +29,8 @@
       ? `⏱ ${ev.trigger} · ${ev.result === 'sent' ? 'posted' : 'failed'}`
       : `${ev.trigger} by ${ev.user} · ${RESULT_TEXT[ev.result] || ev.result}`;
     row.append(time, head);
-    if (ev.result !== 'sent') {
+    // A counter's line also says what the number is now, posted or not.
+    if (ev.detail && (ev.result !== 'sent' || ev.source === 'counter')) {
       const why = document.createElement('span');
       why.className = 'cmd-why';
       why.textContent = ` (${ev.detail})`;
@@ -82,8 +85,45 @@
 
     <div class="cmd-tabs" role="tablist">
       <button type="button" role="tab" data-tab="commands">Commands</button>
+      <button type="button" role="tab" data-tab="counters">Counters</button>
       <button type="button" role="tab" data-tab="timers">Timed messages</button>
     </div>
+
+    <section id="ctr-list-view" hidden>
+      <p class="hint">A number chat can change, like deaths or wins. Viewers type <code>!deaths</code> to see it and <code>!deaths add 3</code> or <code>!deaths remove 1</code> to change it. You and your mods can also type <code>!deaths set 340</code> to correct the total and <code>!deaths new</code> to start this stream at 0.</p>
+      <div id="ctr-list" class="cmd-list"></div>
+      <div class="row"><button type="button" class="primary" id="ctr-new">+ New counter</button></div>
+    </section>
+
+    <form id="ctr-form" hidden>
+      <div class="tmr-grid">
+        <label>Name <input name="name" placeholder="deaths" maxlength="30" autocomplete="off" required></label>
+        <label>What viewers type <input name="trigger" placeholder="!deaths" autocomplete="off"></label>
+        <label>Also answers to <input name="aliases" placeholder="!death" autocomplete="off"></label>
+        <span></span>
+        <label>Total <input name="total" type="number" min="0" max="999999999" step="1" value="0" required></label>
+        <label>This stream <input name="stream" type="number" min="0" max="999999999" step="1" value="0" required></label>
+      </div>
+      <p class="hint" id="ctr-fillins"></p>
+      <fieldset class="cmd-platforms" data-roles="changeRoles"><legend>Who can change it (you always can)</legend></fieldset>
+      <fieldset class="cmd-platforms" data-roles="viewRoles"><legend>Who can check it</legend></fieldset>
+      <div class="tmr-grid">
+        <label>Seconds between changes (0 = no wait) <input name="waitSeconds" type="number" min="0" max="3600" step="1" value="10" required></label>
+        <label>Most per change <input name="maxStep" type="number" min="1" max="1000" step="1" value="10" required></label>
+      </div>
+      <p class="hint">The wait is for mods too, so two people don't count the same death. You never wait.</p>
+      <label>Bot's reply after a change <input name="changedReply" maxlength="500" autocomplete="off"></label>
+      <label>Bot's reply to someone checking <input name="checkedReply" maxlength="500" autocomplete="off"></label>
+      <label>Seconds between answers to someone checking (mods and you don't wait) <input name="checkWaitSeconds" type="number" min="0" max="3600" step="1" value="5" required></label>
+      <p class="hint">Leave a reply empty and the bot says nothing.</p>
+      <label>Show it in an OBS text source <select name="obsSource"></select></label>
+      <p class="hint" id="ctr-obs-hint"></p>
+      <label id="ctr-obs-text">Text in OBS <input name="obsText" maxlength="500" autocomplete="off"></label>
+      <div class="row">
+        <button type="button" id="ctr-cancel">Cancel</button>
+        <button class="primary">Save counter</button>
+      </div>
+    </form>
 
     <section id="tmr-list-view" hidden>
       <p class="hint" id="tmr-live"></p>
@@ -175,6 +215,8 @@
   let timers = [];
   let timerLive = false;
   let editingTimer = null; // id, or '' for a new one
+  let counters = null; // null while counters are switched off in this profile
+  let editingCounter = null; // the counter as it was when the form opened, or {} for a new one
 
   const post = async (path, body = {}) => {
     const res = await fetch(path, {
@@ -341,12 +383,17 @@
     }
     const cmdForm = tab === 'commands' && editing !== null;
     const tmrForm = tab === 'timers' && editingTimer !== null;
+    const ctrForm = tab === 'counters' && editingCounter !== null;
+    dlg.querySelector('[data-tab="counters"]').hidden = !counters;
+    $('ctr-form').hidden = !ctrForm;
+    $('ctr-list-view').hidden = tab !== 'counters' || ctrForm;
     form.hidden = !cmdForm;
     $('cmd-list-view').hidden = tab !== 'commands' || cmdForm;
     $('tmr-form').hidden = !tmrForm;
     $('tmr-list-view').hidden = tab !== 'timers' || tmrForm;
     if (tab === 'commands' && !cmdForm) renderList();
     if (tab === 'timers' && !tmrForm) renderTimers();
+    if (tab === 'counters' && !ctrForm) renderCounters();
   }
 
   // ---------- form ----------
@@ -445,6 +492,8 @@
   dlg.addEventListener('close', () => {
     editing = null;
     editingTimer = null;
+    editingCounter = null;
+    armed = null;
     armedDelete = null;
   });
 
@@ -452,9 +501,11 @@
     showError('');
     editing = null;
     editingTimer = null;
+    editingCounter = null;
     dlg.showModal();
     await refresh().catch((e) => showError(e.message));
     await refreshTimers().catch((e) => showError(e.message));
+    await refreshCounters().catch((e) => showError(e.message));
   });
 
   // ---------- timed messages ----------
@@ -595,11 +646,225 @@
     render();
   };
   $('tmr-new').onclick = () => openTimerForm(null);
+
+  // ---------- counters ----------
+  const cform = $('ctr-form');
+  const ROLE_BOXES = [
+    ['anyone', 'Anyone'],
+    ['subs', 'Subs'],
+    ['vips', 'VIPs'],
+    ['members', 'Members (YouTube)'],
+    ['mods', 'Mods'],
+  ];
+  const ROLE_SHORT = { anyone: 'anyone', subs: 'subs', vips: 'VIPs', members: 'members', mods: 'mods' };
+  const TEXTS = ['changedReply', 'checkedReply', 'obsText'];
+  let obs = { status: 'off', textSources: [] };
+  let armed = null; // the counter whose Delete was clicked once
+  const openChanges = new Set(); // counters whose recent changes are unfolded
+
+  const node = (tag, props = {}, ...kids) => {
+    const n = Object.assign(document.createElement(tag), props);
+    n.append(...kids);
+    return n;
+  };
+
+  async function refreshCounters() {
+    const res = await fetch('/api/counters');
+    const data = res.ok ? await res.json() : null;
+    counters = data?.counters ?? null;
+    if (data) obs = data.obs;
+    if (!counters && tab === 'counters') tab = 'commands';
+    render();
+  }
+
+  async function counterAction(path, body) {
+    showError('');
+    try {
+      counters = (await post(`/api/counters/${path}`, body)).counters;
+      render();
+    } catch (e) {
+      showError(e.message);
+    }
+  }
+
+  function changeRow(c, ch) {
+    const signed = (n) => (n < 0 ? `−${-n}` : `+${n}`);
+    // Adding moves both numbers alike unless one of them stopped at 0.
+    const what = ch.what === 'add'
+      ? signed(Math.abs(ch.total) >= Math.abs(ch.stream) ? ch.total : ch.stream)
+      : `${ch.what === 'total' ? 'total' : 'this stream'} set (${signed(ch[ch.what])})`;
+    const where = ch.platform === 'twitch' ? ' on Twitch' : ch.platform === 'youtube' ? ' on YouTube' : ' in the app';
+    const row = node('li', { className: ch.undone ? 'undone' : '' },
+      node('b', { textContent: what }),
+      node('span', { textContent: ` ${ch.by}${where}, ${new Date(ch.time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` }));
+    if (ch.undone) row.append(node('em', { textContent: ' undone' }));
+    else row.append(node('button', { type: 'button', textContent: 'Undo', onclick: () => counterAction('undo', { id: c.id, change: ch.id }) }));
+    return row;
+  }
+
+  function renderCounters() {
+    const list = $('ctr-list');
+    const button = (label, text, onclick, className = '') => {
+      const b = node('button', { type: 'button', textContent: text, onclick, className });
+      b.setAttribute('aria-label', label);
+      return b;
+    };
+    const deleteButton = (c) =>
+      armed === c.id
+        ? node('button', { type: 'button', className: 'danger', textContent: 'Sure?', onclick: () => { armed = null; counterAction('delete', { id: c.id }); } })
+        : node('button', { type: 'button', textContent: 'Delete', onclick: () => { armed = c.id; renderCounters(); } });
+
+    if (!counters?.length) {
+      list.replaceChildren(node('p', { className: 'hint', textContent: 'No counters yet. Make one, like deaths, and start it at any number.' }));
+      return;
+    }
+    const top = list.scrollTop;
+    list.replaceChildren(...counters.map((c) => {
+      const toggle = node('input', { type: 'checkbox', checked: c.enabled, title: c.enabled ? 'On' : 'Off', onchange: () => counterAction('save', { id: c.id, enabled: toggle.checked }) });
+      toggle.setAttribute('aria-label', `${c.name} on`);
+      const who = c.changeRoles.map((r) => ROLE_SHORT[r]).join(', ');
+      const rules = [
+        who ? `${who}${who === 'anyone' ? '' : ' and you'} can change it` : 'only you can change it',
+        c.waitSeconds ? `every ${c.waitSeconds} s` : 'no wait',
+        `up to ${c.maxStep}`,
+        c.obsSource ? `shown in OBS: ${c.obsSource}` : '',
+      ].filter(Boolean).join(' · ');
+      const changes = node('details', { className: 'ctr-changes', open: openChanges.has(c.id) },
+        node('summary', { textContent: 'Recent changes' }),
+        c.changes.length ? node('ul', {}, ...c.changes.map((ch) => changeRow(c, ch))) : node('p', { className: 'hint', textContent: 'None yet.' }));
+      changes.ontoggle = () => (changes.open ? openChanges.add(c.id) : openChanges.delete(c.id));
+      return node('div', { className: `ctr-row${c.enabled ? '' : ' off'}` },
+        node('div', { className: 'ctr-top' },
+          toggle,
+          node('div', { className: 'cmd-main' }, node('b', { textContent: [c.trigger, ...c.aliases].join('  ') }), node('span', { className: 'cmd-text', textContent: rules, title: rules })),
+          button(`Take 1 off ${c.name}`, '−1', () => counterAction('bump', { id: c.id, by: -1 })),
+          node('span', { className: 'ctr-num' }, node('b', { textContent: c.stream }), node('small', { textContent: 'this stream' })),
+          node('span', { className: 'ctr-num' }, node('b', { textContent: c.total }), node('small', { textContent: 'total' })),
+          button(`Add 1 to ${c.name}`, '+1', () => counterAction('bump', { id: c.id, by: 1 }), 'primary')),
+        changes,
+        node('div', { className: 'ctr-actions' },
+          node('button', { type: 'button', textContent: 'New stream', title: 'Starts this stream at 0. The total stays.', onclick: () => counterAction('new-stream', { id: c.id }) }),
+          node('button', { type: 'button', textContent: 'Edit', onclick: () => openCounterForm(c) }),
+          deleteButton(c)));
+    }));
+    list.scrollTop = top;
+  }
+
+  for (const set of cform.querySelectorAll('[data-roles]')) {
+    for (const [role, label] of ROLE_BOXES) {
+      set.append(node('label', { className: 'inline' }, node('input', { type: 'checkbox', value: role }), ` ${label}`));
+    }
+    set.addEventListener('change', () => syncRoles(set));
+  }
+  const boxes = (set) => [...set.querySelectorAll('input')];
+  /** Anyone covers everybody, so the other boxes rest while it is ticked. */
+  function syncRoles(set) {
+    const anyone = boxes(set)[0].checked;
+    for (const b of boxes(set).slice(1)) b.disabled = anyone;
+  }
+
+  function renderObsPicker() {
+    const pick = cform.obsSource;
+    const now = pick.value || editingCounter?.obsSource || '';
+    const connected = obs.status === 'connected';
+    const names = [...new Set([...(obs.textSources ?? []), ...(now ? [now] : [])])];
+    pick.replaceChildren(node('option', { value: '', textContent: 'No' }), ...names.map((n) =>
+      node('option', { value: n, textContent: connected && !obs.textSources.includes(n) ? `${n} (not in OBS now)` : n })));
+    pick.value = now;
+    $('ctr-obs-hint').textContent = connected
+      ? obs.textSources.length
+        ? 'Only the words in it change; its font, colour and place stay as you made them. In OBS, "Read from file" must be off for it.'
+        : 'OBS has no text sources yet. Add one in OBS: + under Sources, then Text.'
+      : 'Connect OBS first (OBS in the sidebar) to see your text sources here. If OBS is closed, counting goes on and the text catches up when it opens.';
+    $('ctr-obs-text').hidden = !now;
+  }
+
+  const defaultTexts = (name) => {
+    const label = name[0].toUpperCase() + name.slice(1).replaceAll('_', ' ');
+    return {
+      changedReply: `${label}: {${name}_stream} this stream, {${name}} total`,
+      checkedReply: `{${name}_stream} this stream, {${name}} total`,
+      obsText: `${label}: {${name}}`,
+    };
+  };
+  /** The name fills in the rest of a new counter until you type something else there. */
+  let shownDefaults = {};
+  function nameTyped() {
+    const name = cform.name.value.trim().toLowerCase() || 'deaths';
+    $('ctr-fillins').textContent = `Put {${name}} (total) and {${name}_stream} (this stream) in command replies, timed messages and on-stream text.${
+      editingCounter?.id && name !== editingCounter.name ? ` Anything you already wrote with {${editingCounter.name}} elsewhere needs the new name.` : ''}`;
+    cform.trigger.placeholder = `!${name}`;
+    if (editingCounter?.id) return;
+    const next = defaultTexts(name);
+    for (const f of TEXTS) if (cform[f].value === (shownDefaults[f] ?? '')) cform[f].value = next[f];
+    shownDefaults = next;
+  }
+
+  function openCounterForm(c) {
+    editingCounter = c ?? {};
+    showError('');
+    cform.reset();
+    const d = { changeRoles: ['subs', 'vips', 'members', 'mods'], viewRoles: ['anyone'], total: 0, stream: 0, waitSeconds: 10, maxStep: 10, checkWaitSeconds: 5, ...c };
+    cform.name.value = c?.name ?? '';
+    cform.trigger.value = c?.trigger ?? '';
+    cform.aliases.value = (c?.aliases ?? []).join(' ');
+    for (const f of ['total', 'stream', 'waitSeconds', 'maxStep', 'checkWaitSeconds']) cform[f].value = d[f];
+    for (const f of TEXTS) cform[f].value = c?.[f] ?? '';
+    for (const set of cform.querySelectorAll('[data-roles]')) {
+      for (const b of boxes(set)) b.checked = d[set.dataset.roles].includes(b.value);
+      syncRoles(set);
+    }
+    shownDefaults = {};
+    cform.obsSource.replaceChildren();
+    nameTyped();
+    renderObsPicker();
+    render();
+    cform.name.focus();
+  }
+
+  cform.name.addEventListener('input', nameTyped);
+  cform.obsSource.addEventListener('change', () => {
+    if (!cform.obsSource.value && editingCounter) editingCounter = { ...editingCounter, obsSource: '' };
+    renderObsPicker();
+  });
+  cform.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = {
+      id: editingCounter.id,
+      name: cform.name.value,
+      trigger: cform.trigger.value || cform.name.value,
+      aliases: cform.aliases.value,
+      obsSource: cform.obsSource.value,
+      waitSeconds: Number(cform.waitSeconds.value),
+      maxStep: Number(cform.maxStep.value),
+      checkWaitSeconds: Number(cform.checkWaitSeconds.value),
+    };
+    for (const f of TEXTS) body[f] = cform[f].value;
+    for (const set of cform.querySelectorAll('[data-roles]')) body[set.dataset.roles] = boxes(set).filter((b) => b.checked).map((b) => b.value);
+    // Chat may have moved the numbers while this form was open: send them only if you typed new ones.
+    for (const f of ['total', 'stream']) if (cform[f].value !== String(editingCounter[f] ?? '')) body[f] = cform[f].value;
+    showError('');
+    try {
+      counters = (await post('/api/counters/save', body)).counters;
+      editingCounter = null;
+      render();
+    } catch (err) {
+      showError(err.message);
+    }
+  });
+  $('ctr-cancel').onclick = () => {
+    editingCounter = null;
+    showError('');
+    render();
+  };
+  $('ctr-new').onclick = () => openCounterForm(null);
+
   for (const b of dlg.querySelectorAll('.cmd-tabs button')) {
     b.onclick = () => {
       tab = b.dataset.tab;
       showError('');
       if (tab === 'timers') refreshTimers().catch((e) => showError(e.message));
+      else if (tab === 'counters') refreshCounters().catch((e) => showError(e.message));
       else render();
     };
   }
@@ -613,6 +878,16 @@
     if (ev.type === 'command' && ev.source === 'timer') {
       addCommandLine(ev);
       if (dlg.open && tab === 'timers' && editingTimer === null) refreshTimers().catch(() => {});
+    } else if (ev.type === 'command' && ev.source === 'counter') {
+      addCommandLine(ev);
+    } else if (ev.type === 'counters') {
+      if (counters) counters = ev.counters;
+      if (dlg.open && tab === 'counters' && editingCounter === null) renderCounters();
+    } else if (ev.type === 'obs') {
+      obs = ev;
+      if (dlg.open && tab === 'counters' && editingCounter !== null) renderObsPicker();
+    } else if (ev.type === 'profile') {
+      if (dlg.open) refreshCounters().catch(() => {});
     } else if (ev.type === 'command') {
       addCommandLine(ev);
       const c = commands.find((x) => x.trigger === ev.trigger);

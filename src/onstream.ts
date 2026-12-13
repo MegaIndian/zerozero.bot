@@ -197,6 +197,13 @@ export async function deleteAlert(id: string): Promise<void> {
 // ---------- live values for {placeholders} ----------
 
 const values: Record<string, string> = {};
+/** More values from other parts of the app (counters.ts). Asked for each time and never kept in `values`,
+ *  which outlives a profile switch: the old profile's numbers would stay on stream. */
+let extraValues: () => Record<string, string> = () => ({});
+export const setExtraValues = (current: typeof extraValues) => { extraValues = current; };
+const valuesEvent = () => ({ type: 'values', values: { ...values, ...extraValues() } });
+/** Sends the values to the stage pages now, e.g. when a counter changed. */
+export const pushValues = () => broadcast(valuesEvent());
 let todayStart = 0;
 const chattersToday = new Set<string>();
 let liveCounts: () => { twitch: number | null; youtube: number | null } = () => ({ twitch: null, youtube: null });
@@ -242,7 +249,7 @@ function pushValuesSoon() {
   if (pushTimer) return;
   pushTimer = setTimeout(() => {
     pushTimer = undefined;
-    broadcast({ type: 'values', values });
+    pushValues();
   }, 500);
 }
 
@@ -363,7 +370,7 @@ export async function initOnStream(counts: typeof liveCounts) {
   setInterval(() => {
     if (Date.now() >= todayStart + 86_400_000) void resetDay();
     setViewerValues();
-    broadcast({ type: 'values', values });
+    pushValues();
   }, 10_000).unref();
 }
 
@@ -379,7 +386,7 @@ export async function handleOnStreamRoutes(
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     setViewerValues();
     res.write(`data: ${JSON.stringify({ type: 'setup', textBoxes, alerts })}\n\n`);
-    res.write(`data: ${JSON.stringify({ type: 'values', values })}\n\n`);
+    res.write(`data: ${JSON.stringify(valuesEvent())}\n\n`);
     for (const current of stageStates) res.write(`data: ${JSON.stringify(current())}\n\n`);
     clients.add(res);
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000);

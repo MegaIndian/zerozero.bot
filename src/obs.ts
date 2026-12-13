@@ -1,6 +1,6 @@
 // OBS control: switches between the scenes you made in OBS, shows or hides their
-// sources and mutes audio. It never creates, renames or deletes anything in OBS:
-// your scenes stay yours, the app only manages them.
+// sources, mutes audio, and writes counter numbers into text sources you picked. It never
+// creates, renames or deletes anything in OBS: your scenes stay yours, the app only manages them.
 //
 // Talks to OBS's built-in remote control (obs-websocket 5, in OBS 28 and newer:
 // Tools > WebSocket Server Settings). No dependencies: Node's own WebSocket and crypto.
@@ -64,6 +64,8 @@ export interface ObsState {
   /** Studio Mode's preview scene, or '' when Studio Mode is off. */
   preview: string;
   audio: ObsAudio[];
+  /** Names of the text sources, for counters that show their number in one. */
+  textSources: string[];
   streaming: boolean;
   recording: boolean;
   /** OBS's scene collection and profile in use (for reading OBS's own hotkeys). */
@@ -87,6 +89,7 @@ let scenes: ObsScene[] = [];
 let current = '';
 let preview = '';
 let audio: ObsAudio[] = [];
+let textSources: string[] = [];
 let streaming = false;
 let recording = false;
 let collection = '';
@@ -109,6 +112,7 @@ export function obsState(): ObsState {
     current,
     preview,
     audio,
+    textSources,
     streaming,
     recording,
     collection,
@@ -144,6 +148,7 @@ function setStatus(s: ObsStatus, error = '') {
     scenes = [];
     current = preview = collection = obsProfile = '';
     audio = [];
+    textSources = [];
     streaming = recording = false;
   }
   publish();
@@ -245,13 +250,13 @@ function connect() {
     }
   };
 
-  ws.onclose = (ev) => {
+  const ended = (code: number) => {
     if (socket !== ws) return;
     closeSocket();
     // 4009 = wrong password (obs-websocket's AuthenticationFailed).
     const why =
       closeReason ||
-      (ev.code === 4009
+      (code === 4009
         ? 'Wrong OBS password. Copy it again from OBS: Tools > WebSocket Server Settings > Show Connect Info.'
         : identified
           ? 'OBS closed the connection (OBS was closed or its WebSocket server was turned off). Trying again…'
@@ -259,10 +264,13 @@ function connect() {
     if (!wanted()) setStatus('off');
     else setStatus('error', why);
     // A wrong or missing password won't fix itself: wait for a new one.
-    if (ev.code !== 4009 && !closeReason) scheduleRetry();
+    if (code !== 4009 && !closeReason) scheduleRetry();
   };
+  ws.onclose = (ev) => ended(ev.code);
   ws.onerror = () => {
-    /* onclose follows with the reason */
+    // onclose follows with the reason, except on Node 22 when OBS is closed: there the socket
+    // stays "connecting" for good, and the app would never try again.
+    if (ws.readyState === WebSocket.CONNECTING) ended(1006);
   };
 }
 
@@ -333,6 +341,10 @@ async function readAll() {
       }),
     );
     const inputs = await request('GetInputList');
+    // text_gdiplus on Windows, text_ft2_source on Mac and Linux.
+    textSources = (inputs.inputs ?? [])
+      .filter((i: any) => /^text_/.test(String(i.unversionedInputKind ?? i.inputKind ?? '')))
+      .map((i: any) => String(i.inputName));
     const withAudio = await Promise.all(
       (inputs.inputs ?? []).map(async (i: any) => {
         try {
@@ -489,6 +501,16 @@ export async function setMute(inputName: unknown, muted?: boolean): Promise<{ in
   if (a) a.muted = next;
   publish();
   return { input, muted: next };
+}
+
+/**
+ * Writes text in a text source. Only the text is sent, on top of the settings it has, so its
+ * font, colour and place stay as the streamer made them. Any other kind of source is refused.
+ */
+export async function setSourceText(inputName: string, text: string): Promise<void> {
+  needConnected();
+  if (!textSources.includes(inputName)) throw new Error(`OBS has no text source called "${inputName}".`);
+  await request('SetInputSettings', { inputName, inputSettings: { text }, overlay: true });
 }
 
 // ---------- settings ----------
