@@ -35,6 +35,8 @@ export interface ChatMessage {
   event?: StreamEvent;
   /** Twitch channel point reward this message came with (rewards that ask the viewer for text). */
   rewardId?: string;
+  /** Twitch Shared Chat: typed in the partner's channel, not this one. */
+  otherChannel?: boolean;
 }
 
 export type StreamEventType = 'sub' | 'resub' | 'gift' | 'bits' | 'raid' | 'superchat' | 'member';
@@ -61,9 +63,9 @@ export interface ViewersEvent {
   count: number | null;
 }
 
-/** Twitch sign-in, prediction, chat-command, Ask AI, activity, TTS and OBS updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts, obs.ts, hotkeys.ts). */
+/** Twitch sign-in, prediction, chat-command, Ask AI, activity, TTS and OBS updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts, obs.ts, hotkeys.ts, counters.ts). */
 export interface OtherEvent {
-  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log' | 'obs' | 'obs-hotkeys';
+  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log' | 'obs' | 'obs-hotkeys' | 'counters';
   [key: string]: unknown;
 }
 

@@ -113,6 +113,7 @@ function badgeNames(raw: string | undefined): string[] {
   const names: Record<string, string> = {
     broadcaster: 'Streamer',
     moderator: 'Mod',
+    lead_moderator: 'Mod', // shown instead of "moderator", not next to it
     vip: 'VIP',
     subscriber: 'Sub',
     founder: 'Founder',
@@ -252,6 +253,7 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         amount: bits > 0 ? `${bits} bits` : undefined,
         event: bits > 0 ? { type: 'bits', amount: bits } : undefined,
         rewardId: tags['custom-reward-id'] || undefined,
+        otherChannel: fromOtherChannel(tags) || undefined,
       });
     } else if (command === 'USERNOTICE') {
       // Subs, resubs, gifts and raids. system-msg says what happened.
