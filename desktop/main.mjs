@@ -3,7 +3,7 @@
 // http://127.0.0.1:4777 keep working) and shows the chat screen in its own
 // window instead of a browser tab. Closing the window keeps the bot running in
 // the tray / menu bar; Quit from there stops it.
-import { app, BrowserWindow, Menu, Tray, clipboard, dialog, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, shell } from 'electron';
 import { request } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
@@ -11,10 +11,12 @@ const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
 const BASE = `http://${HOST}:${PORT}`;
 const ICONS = fileURLToPath(new URL('./build/icons/', import.meta.url));
+const PRELOAD = fileURLToPath(new URL('./preload.cjs', import.meta.url));
 
 let win = null;
 let tray = null;
 let quitting = false;
+let outsideBot = false; // the bot was already running when the app opened
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -64,6 +66,7 @@ async function start() {
     app.exit(1);
     return;
   }
+  outsideBot = port === 'ours';
   if (port === 'free') {
     // AI apps start this file themselves, so it must sit outside the app archive.
     process.env.ZZB_MCP_SCRIPT = fileURLToPath(new URL('./build/server/mcp-stdio.mjs', import.meta.url)).replace(
@@ -72,20 +75,17 @@ async function start() {
     );
     process.argv.push('--no-open'); // the app has its own window; don't open a browser tab
     // The chat screen's Update button talks to this through the server (/api/update).
-    globalThis.__zzbUpdate = {
-      status: () => ({
-        current: app.getVersion(),
-        state: app.isPackaged ? update.state : 'unpackaged',
-        version: update.version,
-        percent: update.percent,
-        detail: update.detail,
-        platform: process.platform,
-      }),
-      check: () => checkForUpdates(),
-      install: installUpdate,
-    };
+    globalThis.__zzbUpdate = updateHook;
     await import('./build/server/server.mjs');
   }
+  // The same thing straight from the window, for when the bot was already
+  // running and its server has no hook. Only our own pages may ask.
+  ipcMain.handle('zzb-update', async (event, action) => {
+    if (!isOurs(event.senderFrame?.url)) throw new Error('Not allowed.');
+    if (action === 'check') await updateHook.check();
+    else if (action === 'install') updateHook.install();
+    return updateHook.status();
+  });
   await waitForServer();
 
   makeTray();
@@ -121,7 +121,7 @@ function showWindow() {
     backgroundColor: '#111116',
     autoHideMenuBar: true,
     icon: ICONS + 'icon.png',
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
 
   // Links to Twitch, YouTube etc. open in the normal browser, not inside the app.
@@ -205,6 +205,21 @@ const RELEASES = 'https://github.com/MegaIndian/zerozero.bot/releases/latest';
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 let rebuildTray = () => {};
 let update = { state: 'idle' }; // idle | checking | none | available | ready | error
+
+// What the chat screen's Update button can see and do.
+const updateHook = {
+  status: () => ({
+    current: app.getVersion(),
+    state: app.isPackaged ? update.state : 'unpackaged',
+    version: update.version,
+    percent: update.percent,
+    detail: update.detail,
+    platform: process.platform,
+    outside: outsideBot,
+  }),
+  check: () => checkForUpdates(),
+  install: installUpdate,
+};
 
 function setUpdate(next) {
   update = next;

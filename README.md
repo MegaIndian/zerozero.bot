@@ -32,7 +32,7 @@ Get the installer for your computer from the [Releases page](https://github.com/
 
 The app opens in its own window. Closing the window keeps the bot running in the tray (Windows) or menu bar (Mac), so your OBS docks and overlays keep working; **Quit** from that icon stops it. The tray menu also copies your OBS links and can start the bot when your computer starts.
 
-**Updates:** the app checks for a new stable release when it starts and every few hours. On Windows and Linux it downloads in the background, then the **Update to x.y.z** button at the bottom of the sidebar restarts into it (or it installs the next time you quit, so nothing restarts mid-stream; if you're live, the button asks twice). On a Mac the button downloads the new `.dmg` to drag into Applications. **Check for updates** in the same spot checks right away. The check only asks GitHub for the latest release; nothing about you or your channels is sent.
+**Updates:** the app checks for a new stable release when it starts and every few hours. On Windows and Linux it downloads in the background, then the **Update to x.y.z** button at the bottom of the sidebar restarts into it (or it installs the next time you quit, so nothing restarts mid-stream; if you're live, the button asks twice). On a Mac the button downloads the new `.dmg` to drag into Applications. **Check for updates** in the same spot checks right away. If you start the bot outside the app (`npm start`), the button in the app's window updates only the app, and the bot keeps running. Update the bot with `git pull` and start it again. The check only asks GitHub for the latest release; nothing about you or your channels is sent.
 
 ### Why Windows and Mac warn you
 
