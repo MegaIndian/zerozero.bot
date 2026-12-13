@@ -1,0 +1,41 @@
+/* Notes on people and your own chat buttons (people.js). The tabs, rows and chips come from commands.css. */
+.note-mark {
+  display: inline-flex; align-items: center; padding: 0; border: 0; background: none;
+  color: var(--warning); cursor: pointer; flex: none;
+}
+.note-mark:hover { background: none; color: var(--foreground); }
+
+#note-card {
+  position: absolute; right: 16px; bottom: 64px; z-index: 6; width: min(340px, calc(100% - 32px));
+  padding: 12px; border-radius: var(--radius);
+  background: var(--card); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+  font-size: 13px;
+}
+.note-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.note-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-head .x { background: transparent; border: 0; color: var(--muted-foreground); padding: 3px 6px; }
+#note-card .note-list { max-height: 200px; overflow-y: auto; }
+#note-past { margin-bottom: 8px; }
+#note-card #note-past .note-list { max-height: 150px; }
+#note-past summary { cursor: pointer; color: var(--warning); }
+#note-nopast { margin: 0 0 8px; }
+#note-card .error { margin: 6px 0 0; }
+#note-card .row { margin-top: 8px; }
+
+#note-card textarea, #people textarea {
+  display: block; width: 100%; padding: 7px 10px; font: inherit; font-size: 14px;
+  background: var(--background); color: var(--foreground);
+  border: 1px solid var(--input); border-radius: 8px; resize: vertical;
+}
+#people textarea { margin-top: 5px; }
+#note-card textarea:focus, #people textarea:focus { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent); }
+
+.note-list { list-style: none; margin: 0; padding: 0; }
+.note-list li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+.note-list li:last-child { margin-bottom: 8px; }
+.note-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-text small { display: block; font-size: 11px; color: var(--muted-foreground); }
+.note-list button { padding: 1px 8px; font-size: 11px; }
+
+.ppl-row { padding: 10px 10px 2px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius); }
+.ppl-name { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 13px; }

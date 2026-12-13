@@ -35,6 +35,8 @@ export interface ChatMessage {
   event?: StreamEvent;
   /** Twitch channel point reward this message came with (rewards that ask the viewer for text). */
   rewardId?: string;
+  /** Twitch Shared Chat: the ID of the original, when the same message shows in several channels. */
+  sourceId?: string;
   /** Twitch Shared Chat: typed in the partner's channel, not this one. */
   otherChannel?: boolean;
 }
@@ -63,9 +65,9 @@ export interface ViewersEvent {
   count: number | null;
 }
 
-/** Twitch sign-in, prediction, chat-command, Ask AI, activity, TTS and OBS updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts, obs.ts, hotkeys.ts, counters.ts, auto-predictions.ts). */
+/** Twitch sign-in, prediction, chat-command, Ask AI, activity, TTS and OBS updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts, obs.ts, hotkeys.ts, counters.ts, auto-predictions.ts, people.ts, other-chats.ts). */
 export interface OtherEvent {
-  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log' | 'obs' | 'obs-hotkeys' | 'counters' | 'autopredict' | 'autopredict-line';
+  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log' | 'obs' | 'obs-hotkeys' | 'counters' | 'autopredict' | 'autopredict-line' | 'people' | 'other-chat' | 'other-chats';
   [key: string]: unknown;
 }
 
@@ -93,6 +95,11 @@ export type BotEvent = ChatMessage | StatusEvent | ViewersEvent | ModerationEven
 export const VIEWER_POLL_MS = 30_000;
 
 export type Emit = (event: BotEvent) => void;
+
+/** chatOnly: someone else's chat (other-chats.ts). No Activity rows and no viewer count. */
+export interface SourceOptions {
+  chatOnly?: boolean;
+}
 
 export interface ChatSource {
   stop(): void;

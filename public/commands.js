@@ -44,7 +44,7 @@
     }
     chat.querySelector('.empty')?.remove();
     chat.append(row);
-    if (nearBottom) chat.scrollTop = chat.scrollHeight;
+    if (nearBottom && !chat.querySelector('#mod-tools:hover')) chat.scrollTop = chat.scrollHeight;
   }
 
   if (overlay) return; // the on-stream overlay shows chat only
