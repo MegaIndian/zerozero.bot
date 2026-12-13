@@ -106,12 +106,16 @@ function runsToParts(runs: Run[] | undefined): MessagePart[] {
   return parts;
 }
 
-/** "$5.00" -> 5, "CA$10.00" -> 10, "€1,50" -> 1.5, "₹1,000.00" -> 1000. */
+/**
+ * "$5.00" -> 5, "¥1,000" -> 1000, "€1.000,50" -> 1000.5, "Rp 50.000" -> 50000.
+ * The last separator is a decimal point only when 1 or 2 digits follow it; all others group thousands.
+ */
 export function moneyValue(text: string): number | undefined {
-  let s = text.replace(/[^\d.,]/g, '');
-  s = s.includes('.') ? s.replace(/,/g, '') : s.replace(',', '.');
-  const n = Number.parseFloat(s);
-  return Number.isFinite(n) ? n : undefined;
+  // Dots at either end belong to the currency ("Rs.50", "50 Kč."), not the number.
+  const s = text.replace(/[^\d.,]/g, '').replace(/^[.,]+|[.,]+$/g, '');
+  if (!s) return undefined;
+  const [, whole, cents = '0'] = s.match(/^(.*?)(?:[.,](\d{1,2}))?$/)!;
+  return Number(`${whole.replace(/[.,]/g, '')}.${cents}`);
 }
 
 function simple(t: any): string {
