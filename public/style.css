@@ -179,13 +179,14 @@ button.confirming { background: var(--warning); color: #000; border-color: var(-
    same height (.paid), so it can drop to the next line rather than squeeze the name.
    Sizes in em follow the overlay size=. */
 .msg .head, .msg .paid {
-  display: inline-flex; align-items: center; gap: 4px; vertical-align: top;
-  white-space: nowrap; max-width: 100%; height: 1.5em;
+  display: inline-flex; align-items: center; gap: 0 4px; vertical-align: top;
+  white-space: nowrap; max-width: 100%; min-height: 1.5em;
 }
+.msg .head { flex-wrap: wrap; }
 .msg .head > * { flex: none; }
-/* The colon touches the name (cancels the strip's gap); app.js fitName() moves it left
-   onto the "..." of a name cut short. */
-.msg .head .sep { position: relative; margin-left: -4px; line-height: 1.2; }
+/* The colon touches the name; app.js fitName() moves it left onto the "..." of a name
+   cut short. */
+.msg .head .sep { position: relative; flex: none; line-height: 1.2; }
 .msg .time { color: var(--muted-foreground); font: 11px var(--font-mono); line-height: 1; margin-right: 4px; display: none; }
 body.show-time .msg .time { display: inline; }
 .msg .src {
@@ -204,12 +205,12 @@ body.show-time .msg .time { display: inline; }
 .msg .role-icon.VIP { color: var(--primary); }
 .msg .role-icon.Member, .msg .role-icon.Sub, .msg .role-icon.Founder { color: var(--twitch); }
 .user { font-weight: 600; }
-/* A long name is cut short with ... (full name on hover); it keeps at least a few
-   letters however many badges come before it. */
-.msg .head .user {
-  line-height: 1.2; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis;
-  min-width: min(4em, 40%);
-}
+/* The name asks for 4.3em (a few letters, "..." and the colon) or its own width if that is
+   less, and grows up to its own width. If even that doesn't fit after the badges, it moves
+   to a second line; otherwise a long name is cut short with ... (full name on hover). */
+.msg .head .who, .msg .head > .user { flex: 1 1 4.3em; min-width: 0; max-width: max-content; }
+.msg .head .who { display: flex; align-items: center; height: 1.5em; }
+.msg .head .user { line-height: 1.2; overflow: hidden; text-overflow: ellipsis; }
 .msg .amount {
   font: 700 .9em/1 var(--font-sans); font-variant-numeric: tabular-nums;
   padding: .15em 6px; border-radius: 999px;

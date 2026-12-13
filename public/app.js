@@ -168,7 +168,11 @@ function renderMessage(msg) {
   user.textContent = msg.user;
   user.title = msg.user; // a long name is cut short with ...; the full name on hover
   user.style.color = nameColor(msg);
-  head.appendChild(user);
+  // The name and its colon move as one when the header has no room left for them.
+  const who = document.createElement('span');
+  who.className = 'who';
+  who.appendChild(user);
+  head.appendChild(who);
 
   // "Name: message". The colon sits in the header right after the name, so a name cut
   // short reads "Name…:" rather than leaving a gap before the colon. A paid message
@@ -187,7 +191,7 @@ function renderMessage(msg) {
     const sep = document.createElement('span');
     sep.className = 'sep';
     sep.textContent = ':';
-    head.appendChild(sep);
+    who.appendChild(sep);
     row.appendChild(document.createTextNode(' '));
   }
 
@@ -219,9 +223,10 @@ const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 function namePull(user) {
   const sep = user.nextElementSibling;
   if (!sep?.classList.contains('sep')) return null;
-  const box = user.clientWidth;
+  // The exact width: clientWidth is rounded, which can count a letter that isn't drawn.
+  const box = user.getBoundingClientRect().width;
   const text = user.firstChild;
-  if (!text || user.scrollWidth <= box || RTL.test(text.data)) return { sep, pull: 0 };
+  if (!text || user.scrollWidth <= user.clientWidth || RTL.test(text.data)) return { sep, pull: 0 };
   measureCtx ||= document.createElement('canvas').getContext('2d');
   measureCtx.font = getComputedStyle(user).font;
   const dots = measureCtx.measureText('…').width;
@@ -234,7 +239,7 @@ function namePull(user) {
     end += part.length;
     range.setEnd(text, end);
     const w = range.getBoundingClientRect().width;
-    if (w + dots > box) break;
+    if (w + dots > box + 0.02) break; // layout rounds to 1/64 px
     shown = w;
   }
   return { sep, pull: Math.max(0, box - shown - dots) };
