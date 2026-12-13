@@ -11,6 +11,7 @@
 **What it does today**
 
 - Twitch and YouTube chat together, with live viewer counts and a viewer graph
+- Read a friend's chat next to yours, in its own tab or combined
 - Moderate both from one screen: delete, time out, ban, undo, plus your own buttons and private notes on people
 - Chat commands and timed messages, with an optional bot account
 - Counters chat can change (deaths, wins, fails), shown in chat, on stream or in an OBS text source
@@ -91,6 +92,17 @@ Hover a message and two more things sit next to Time out and Ban. (A new feature
 - **People → Notes** lists everyone you have a note on, with a search box.
 - The bot can't post in YouTube chat yet, so "say" buttons are greyed out on YouTube messages. The rest work there.
 - **Only you see notes.** They never show on the overlay or in chat, and Ask AI can't read them.
+
+### Other people's chats next to yours
+
+Streaming with a friend? Read their chat in the same window. (A new feature: on in the Test profile, or switch it on under **Profile → Features…**.)
+
+- Click **+ Add a chat** at the top right of chat (widen the window if you don't see it) and type a Twitch channel name, a YouTube @handle, or paste a link. No sign-in, for you or them. Up to 6.
+- Each one gets a **tab** above chat, next to **My chat**. A number on a tab counts new messages you haven't looked at.
+- **Combine** shows them as one list, with a colored tag on each message that isn't from your chat. Click a tab to leave it out or bring it back; click **Combine** again for one at a time.
+- Each window remembers its own tab, so you can open the app in two windows with a different chat in each.
+- **Twitch Shared Chat:** a message that shows in both channels appears once when combined.
+- **Reading only.** Commands, text to speech, alerts, Activity, stats and Ask AI ignore their chat, it isn't saved, and it never shows on your overlay. There's no Time out or Ban on their messages, because those work on your own channel; your private [notes](#notes-on-people-and-your-own-buttons) do work.
 
 ### Activity: subs, gifts, follows, bans
 
@@ -276,7 +288,7 @@ Click **OBS** in the sidebar. It works with the scenes and sources you made in O
 
 Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to switch between setups. Make as many as you like.
 
-- **What a profile holds:** your channels, chat commands, counters, your own chat buttons, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, OBS hotkeys and the MIC MUTED box, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
+- **What a profile holds:** your channels, chat commands, counters, your own chat buttons, other people's chats you added, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, OBS hotkeys and the MIC MUTED box, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
 - **What every profile shares:** your sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat, notes on people and the activity log.
 - **The menu:** pick a profile (✓ marks the one in use), **New…** (starts empty), **Duplicate…** (a copy of the one in use), **Rename…**, **Remove** (asks twice) and **Features…** (switch parts of the app on or off for this profile).
 - Two come ready-made: **Stream** (only features marked ready; can't be removed) and **Test** (new features switched on as they arrive). Any profile but Stream shows its name in orange so you always know where you are.

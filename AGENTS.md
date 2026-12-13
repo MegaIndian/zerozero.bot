@@ -46,6 +46,7 @@ There is no build step. `npm test` runs the unit tests in `test/` with Node's bu
 | `src/moderation.ts`, `src/activity.ts` | Delete, timeout, ban; the Activity list |
 | `src/people.ts` | Private notes on chatters and their past timeouts and bans (never sent to the overlay, chat or Ask AI) and the streamer's own buttons on chat messages |
 | `src/commands.ts`, `src/timers.ts` | Commands, `fill()` fill-ins, timed messages |
+| `src/other-chats.ts`, `public/chats.js` | Other people's chats in tabs or combined. Their messages never go through `emit()`, so nothing in the bot reacts to them |
 | `src/counters.ts` | Counters chat can change (`!deaths add 3`): rules, saving, undo, the OBS text source |
 | `src/onstream.ts`, `src/obs*.ts`, `src/hotkeys.ts` | Alerts and on-stream text; OBS WebSocket; global hotkeys |
 | `src/tts.ts` | Text to speech |

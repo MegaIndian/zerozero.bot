@@ -97,6 +97,7 @@ import {
   undoChange,
   upsertCounter,
 } from './counters.ts';
+import { addChat, chatsState, initChats, inOrder, reloadChats, removeChat, stamp } from './other-chats.ts';
 import { addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
@@ -121,6 +122,12 @@ startProfileFromArgs();
 let settings: Settings = await loadSettings();
 await loadFeatureChoices();
 let lastPredictionEvent: BotEvent | null = null;
+
+/** To every open page, and nothing else: other people's chat goes only here (other-chats.ts). */
+function sendToPages(event: BotEvent) {
+  const data = `data: ${JSON.stringify(event)}\n\n`;
+  for (const res of clients) res.write(data);
+}
 
 function emit(event: BotEvent) {
   if (event.type === 'chat') {
@@ -148,11 +155,11 @@ function emit(event: BotEvent) {
   ) {
     /* replayed from authState() / feedState() / ttsState() / obsState(); activity, the TTS log, counters and people are loaded by their windows */
   } else {
+    stamp(event);
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
   }
-  const data = `data: ${JSON.stringify(event)}\n\n`;
-  for (const res of clients) res.write(data);
+  sendToPages(event);
   if (event.type === 'chat' && featureOn('commands')) {
     handleChat(event);
     noteChat(event);
@@ -191,6 +198,8 @@ const countersOn = () => featureOn('counters') && featureOn('commands');
 await initCounters(emit, countersOn);
 // Notes on people and the streamer's own buttons on chat messages (people.ts).
 await initPeople(emit, () => normalizeTwitchChannel(settings.twitchChannel));
+// Other people's chats, next to yours (other-chats.ts).
+await initChats(sendToPages, () => settings);
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -257,7 +266,7 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadButtons()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadButtons(), reloadChats()]);
     obsProfileChanged();
     resetChangeLog();
     history.length = 0;
@@ -291,7 +300,10 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
           label: body.label === undefined ? undefined : String(body.label),
           newFeaturesOn: typeof body.newFeaturesOn === 'boolean' ? body.newFeaturesOn : undefined,
         });
-        if (typeof body.newFeaturesOn === 'boolean') countersSwitched(); // it can switch counters on or off too
+        if (typeof body.newFeaturesOn === 'boolean') {
+          countersSwitched(); // it can switch counters and other chats on or off too
+          await reloadChats();
+        }
         break;
       case '/api/profiles/delete':
         return sendJson(res, 200, { keptAt: deleteProfile(String(body.id ?? '')), ...profileState() });
@@ -301,6 +313,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         await setFeature(f, body.on);
         if (f === 'tts' && !body.on) ttsStopAll();
         if (f === 'counters' || f === 'commands') countersSwitched();
+        if (f === 'chats') await reloadChats();
         if (f === 'obs') {
           obsProfileChanged();
           applyHotkeys();
@@ -327,6 +340,7 @@ const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/timers', 'commands'],
   ['/api/counters', 'counters'],
   ['/api/people', 'people'],
+  ['/api/chats', 'chats'],
   ['/api/viewers/history', 'viewerGraph'],
   ['/api/ai/', 'ai'],
   ['/api/onstream/', 'onstream'],
@@ -365,7 +379,8 @@ const server = createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify({ type: 'obs', ...obsState() })}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'obs-hotkeys', hotkeys: listHotkeys(), status: hotkeyStatus() })}\n\n`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
-      for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
+      res.write(`data: ${JSON.stringify(chatsState())}\n\n`);
+      for (const e of inOrder(history)) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
       req.on('close', () => {
@@ -458,6 +473,22 @@ const server = createServer(async (req, res) => {
       } catch (err) {
         return sendJson(res, 400, { error: (err as Error).message });
       }
+    }
+
+    if (url.pathname.startsWith('/api/chats')) {
+      if (req.method === 'GET' && url.pathname === '/api/chats') return sendJson(res, 200, chatsState());
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      try {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        if (url.pathname === '/api/chats/add') return sendJson(res, 200, { added: (await addChat(body)).id, ...chatsState() });
+        if (url.pathname === '/api/chats/remove') {
+          await removeChat(String(body.id ?? ''));
+          return sendJson(res, 200, chatsState());
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
     if (url.pathname.startsWith('/api/people')) {

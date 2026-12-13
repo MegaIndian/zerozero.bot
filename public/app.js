@@ -41,7 +41,7 @@ timeBox.addEventListener('change', () => {
 });
 
 function showEmpty() {
-  if (chat.children.length === 0) {
+  if (!chat.querySelector(':scope > :not([data-chat])')) {
     const p = document.createElement('p');
     p.className = 'empty';
     p.textContent = 'Waiting for chat… Set your channels with the Channels button.';
@@ -288,14 +288,18 @@ new ResizeObserver(() => {
 }).observe(chat);
 document.fonts?.ready.then(fitNames);
 
-function addMessage(msg) {
-  const empty = chat.querySelector('.empty');
-  if (empty) empty.remove();
+/** `from`: whose chat it is, when it isn't yours (chats.js). */
+function addMessage(msg, from = null) {
   const row = renderMessage(msg);
+  if (from) from.mark(row);
+  else chat.querySelector('.empty')?.remove();
   chat.appendChild(row);
   const user = row.querySelector('.head .user');
   if (user) fitName(user);
-  while (chat.children.length > MAX_MESSAGES) chat.firstChild.remove();
+  // Counted per chat, so a busy friend's chat never pushes yours out.
+  const same = chat.querySelectorAll(from ? `:scope > [data-chat="${from.id}"]` : ':scope > :not([data-chat])');
+  for (let i = 0; i < same.length - MAX_MESSAGES; i++) same[i].remove();
+  if (getComputedStyle(row).display === 'none') return; // in a tab that isn't shown
   // While the pointer is on the buttons, chat holds still, so a click never lands on the next person.
   if (overlay || (stickToBottom && !chat.querySelector('#mod-tools:hover'))) chat.scrollTop = chat.scrollHeight;
   else resume.hidden = false;
@@ -305,9 +309,10 @@ function addMessage(msg) {
 // The app greys the messages out so you can see what was removed; the OBS overlay
 // drops them, so nothing removed stays on stream.
 const MOD_LABEL = { timeout: 'timed out', ban: 'removed', delete: 'deleted', clear: 'chat cleared' };
-function applyModeration(ev) {
+function applyModeration(ev, chatId = '') {
   if (ev.action === 'unban') return;
   const rows = [...chat.querySelectorAll(`.msg[data-platform="${ev.platform}"]`)].filter((row) => {
+    if ((row.dataset.chat ?? '') !== chatId) return false;
     if (ev.action === 'clear') return true;
     if (ev.messageId && row.dataset.id === ev.messageId) return true;
     return ev.action !== 'delete' && ev.userId && row.dataset.userId === ev.userId;
@@ -408,7 +413,7 @@ form.addEventListener('submit', async (e) => {
       youtubeChannel: form.youtubeChannel.value,
     }),
   });
-  chat.replaceChildren();
+  for (const row of chat.querySelectorAll(':scope > :not([data-chat])')) row.remove();
   showEmpty();
   dialog.close();
 });

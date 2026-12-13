@@ -1,0 +1,182 @@
+// Other people's chats: read a friend's Twitch or YouTube chat next to yours, in its own tab
+// or mixed in with yours (public/chats.js). Read-only, with no login.
+//
+// Their chat never goes through emit() in server.ts. It goes to the app window as an
+// 'other-chat' event, which only chats.js listens to, so commands, TTS, alerts, stats, saved
+// chat, Activity, Ask AI and the overlay can't react to it. The list is part of a profile:
+// other-chats.json.
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { featureOn, profileDataDir, type Settings } from './settings.ts';
+import { whenFree } from './counters.ts';
+import { normalizeTwitchChannel, startTwitch } from './twitch.ts';
+import { startYouTube, youtubeLiveUrl } from './youtube.ts';
+import type { BotEvent, ChatSource, ConnectionState, Emit, Platform } from './types.ts';
+
+export interface OtherChat {
+  id: string;
+  platform: Platform;
+  /** Twitch channel name, or what was typed for YouTube (handle, channel or video link). */
+  channel: string;
+  /** What its tab says. */
+  label: string;
+}
+
+interface Running extends OtherChat {
+  state: ConnectionState;
+  detail: string;
+  source: ChatSource;
+  recent: BotEvent[];
+}
+
+export const CHATS_MAX = 6;
+const RECENT = 200;
+/** Twitch says nothing at all when a channel doesn't exist. */
+const NO_ANSWER_MS = 10_000;
+
+let chats: Running[] = [];
+let send: Emit = () => {};
+let mine = (): Settings => ({ twitchChannel: '', youtubeChannel: '' });
+
+/** The order things arrived in, so a page that opens later gets your chat and theirs mixed the same way. */
+const order = new WeakMap<BotEvent, number>();
+let count = 0;
+export const stamp = (event: BotEvent) => void order.set(event, ++count);
+
+/** Works out the platform and channel from a name or link. Throws a readable error. */
+export function cleanChat(raw: any): Omit<OtherChat, 'id'> {
+  const typed = String(raw?.channel ?? '').trim();
+  if (!typed) throw new Error('Type a channel name or paste a link.');
+  if (typed.length > 200) throw new Error('That is too long for a channel name.');
+  const platform = /youtu\.?be/i.test(typed) ? 'youtube' : /twitch\.tv/i.test(typed) ? 'twitch' : raw?.platform;
+  if (platform === 'twitch') {
+    const channel = normalizeTwitchChannel(typed);
+    if (!/^[a-z0-9_]{1,25}$/.test(channel)) throw new Error('That isn’t a Twitch channel name.');
+    return { platform, channel, label: channel };
+  }
+  if (platform !== 'youtube') throw new Error('Pick Twitch or YouTube.');
+  const url = youtubeLiveUrl(typed);
+  if (!url) throw new Error('That isn’t a YouTube handle or link.');
+  const name = url.match(/\/(@[^/]+)\/live$/)?.[1];
+  return { platform, channel: typed, label: name ?? 'YouTube stream' };
+}
+
+/** The same place, however it was typed. */
+const place = (c: { platform: Platform; channel: string }) =>
+  c.platform === 'twitch' ? normalizeTwitchChannel(c.channel) : (youtubeLiveUrl(c.channel) ?? '').toLowerCase();
+
+export const chatsState = () => ({
+  type: 'other-chats' as const,
+  on: featureOn('chats'),
+  max: CHATS_MAX,
+  chats: chats.map(({ id, platform, label, state, detail }) => ({ id, platform, label, state, detail })),
+});
+
+/** Your recent chat and everyone else's, oldest first, for a page that just opened. */
+export function inOrder(own: BotEvent[]): BotEvent[] {
+  const all = [...own, ...chats.flatMap((c) => c.recent)];
+  return all.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+}
+
+function run(chat: OtherChat): Running {
+  const r: Running = { ...chat, state: 'connecting', detail: '', source: { stop() {} }, recent: [] };
+  let stopped = false;
+  let noAnswer: NodeJS.Timeout | undefined;
+  const setState = (state: ConnectionState, detail: string) => {
+    r.state = state;
+    r.detail = detail;
+    if (chats.includes(r)) send(chatsState());
+  };
+  const hear: Emit = (event) => {
+    if (stopped) return;
+    if (event.type === 'status') {
+      clearTimeout(noAnswer);
+      if (event.state === 'connecting' && r.platform === 'twitch') {
+        noAnswer = setTimeout(() => setState('waiting', 'no answer from Twitch. Is the name right?'), NO_ANSWER_MS);
+      }
+      setState(event.state, / 404\b/.test(event.detail) ? 'YouTube has no such channel. Is the name right?' : event.detail);
+    } else if (event.type === 'chat' || event.type === 'moderation') {
+      const wrapped: BotEvent = { type: 'other-chat', chatId: r.id, event };
+      stamp(wrapped);
+      r.recent.push(wrapped);
+      if (r.recent.length > RECENT) r.recent.shift();
+      send(wrapped);
+    }
+  };
+  const source = (chat.platform === 'twitch' ? startTwitch : startYouTube)(chat.channel, hear, { chatOnly: true });
+  r.source = { stop() { stopped = true; clearTimeout(noAnswer); source.stop(); } };
+  return r;
+}
+
+const file = () => join(profileDataDir(), 'other-chats.json');
+
+async function save(list: OtherChat[]): Promise<void> {
+  const path = file();
+  await mkdir(profileDataDir(), { recursive: true });
+  await writeFile(`${path}.tmp`, JSON.stringify({ version: 1, chats: list.map(({ id, platform, channel }) => ({ id, platform, channel })) }, null, 2), 'utf8');
+  await whenFree(() => rename(`${path}.tmp`, path));
+}
+
+// One change at a time, so two quick clicks can't save over each other.
+let queue: Promise<unknown> = Promise.resolve();
+function inTurn<T>(fn: () => Promise<T>): Promise<T> {
+  const job = queue.then(fn);
+  queue = job.catch(() => {});
+  return job;
+}
+
+export const addChat = (raw: any): Promise<OtherChat> =>
+  inTurn(async () => {
+    const chat = { id: randomUUID(), ...cleanChat(raw) };
+    const own = mine();
+    if (place(chat) === place({ platform: chat.platform, channel: chat.platform === 'twitch' ? own.twitchChannel : own.youtubeChannel })) {
+      throw new Error('That’s your own chat. It’s already under My chat.');
+    }
+    if (chats.some((c) => c.platform === chat.platform && place(c) === place(chat))) throw new Error(`${chat.label} is already open.`);
+    if (chats.length >= CHATS_MAX) throw new Error(`That’s the most chats at once (${CHATS_MAX}). Close one first.`);
+    await save([...chats, chat]);
+    chats = [...chats, run(chat)];
+    send(chatsState());
+    return chat;
+  });
+
+export const removeChat = (id: string): Promise<void> =>
+  inTurn(async () => {
+    const gone = chats.find((c) => c.id === id);
+    if (!gone) return;
+    const left = chats.filter((c) => c !== gone);
+    await save(left);
+    gone.source.stop();
+    chats = left;
+    send(chatsState());
+  });
+
+/** Stops them all and opens the ones of the profile in use (at the start, after a profile switch, or when the feature is switched). */
+export const reloadChats = (): Promise<void> =>
+  inTurn(async () => {
+    for (const c of chats) c.source.stop();
+    chats = [];
+    if (featureOn('chats')) {
+      let list: any[] = [];
+      try {
+        list = JSON.parse(await whenFree(() => readFile(file(), 'utf8')))?.chats ?? [];
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.error('Could not read other-chats.json:', (err as Error).message);
+      }
+      for (const raw of Array.isArray(list) ? list.slice(0, CHATS_MAX) : []) {
+        try {
+          chats.push(run({ ...cleanChat(raw), id: /^[\w-]{1,64}$/.test(raw.id) ? raw.id : randomUUID() }));
+        } catch {
+          /* not a channel */
+        }
+      }
+    }
+    send(chatsState());
+  });
+
+export function initChats(sender: Emit, ownChannels: () => Settings): Promise<void> {
+  send = sender;
+  mine = ownChannels;
+  return reloadChats();
+}

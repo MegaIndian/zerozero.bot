@@ -68,7 +68,7 @@
     strip.own.replaceChildren();
     if (!state) return;
     // Someone already removed can still get a note, like why you banned them.
-    if (!row.classList.contains('removed')) {
+    if (!strip.noteOnly(row)) {
       for (const b of state.buttons) {
         const x = button(b.label, () => press(b, row), 'own');
         x.title = describe(b);

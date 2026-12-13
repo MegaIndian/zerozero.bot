@@ -135,16 +135,19 @@
   const strip = (window.zzbModTools = {
     own: tools.querySelector('.own-tools'),
     current: () => current,
-    act, showResult, showProblem, place: () => place(),
+    act, showResult, showProblem, noteOnly: (row) => noteOnly(row), place: () => place(),
     onAttach: () => {},
     notesOn: () => false,
   });
   let banArmed = null;
 
+  // Someone already removed can only get a note. So can people in a friend's chat (chats.js):
+  // Time out and Ban work on your own channel, not on theirs.
+  const noteOnly = (row) => row.classList.contains('removed') || !!row.dataset.chat;
   const canModerate = (row) =>
     row &&
     row.classList.contains('msg') &&
-    (!row.classList.contains('removed') || strip.notesOn()) &&
+    (!noteOnly(row) || strip.notesOn()) &&
     row.dataset.userId &&
     !row.dataset.streamer &&
     !(row.dataset.platform === 'twitch' && row.dataset.userId === state.twitch.userId);
@@ -169,9 +172,8 @@
     closeMenus();
     current = row;
     // YouTube messages can't be deleted one at a time from here (see src/moderation.ts).
-    // Someone already removed can only get a note.
-    const removed = row.classList.contains('removed');
-    for (const b of tools.querySelectorAll(':scope > button')) b.hidden = removed || (b.dataset.act === 'delete' && row.dataset.platform !== 'twitch');
+    const bare = noteOnly(row);
+    for (const b of tools.querySelectorAll(':scope > button')) b.hidden = bare || (b.dataset.act === 'delete' && row.dataset.platform !== 'twitch');
     strip.onAttach(row);
     row.appendChild(tools);
     tools.hidden = false;

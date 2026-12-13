@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/controls.css">
   <link rel="stylesheet" href="/moderation.css">
   <link rel="stylesheet" href="/panels.css">
+  <link rel="stylesheet" href="/chats.css">
 </head>
 <body>
   <div id="shell">
@@ -56,7 +57,9 @@
       <header id="bar">
         <h1>Chat</h1>
         <span class="crumb">Twitch + YouTube</span>
+        <button type="button" id="add-chat" title="Read someone else’s chat next to yours">+ Add a chat</button>
       </header>
+      <div id="chats" role="group" aria-label="Chats" hidden></div>
       <div id="overlay-viewers" hidden></div>
       <main id="chat" aria-live="polite"></main>
     </section>
@@ -208,6 +211,20 @@
     </form>
   </dialog>
 
+  <dialog id="add-chat-dlg" aria-labelledby="add-chat-title">
+    <form method="dialog" id="add-chat-form">
+      <h2 id="add-chat-title">Add a chat</h2>
+      <label>Whose chat <input name="channel" maxlength="200" placeholder="channel name, @handle or link" autocomplete="off" required></label>
+      <label>Where <select name="platform"><option value="twitch">Twitch</option><option value="youtube">YouTube</option></select></label>
+      <p class="hint">Only you see it. Your commands, alerts, text to speech and overlay ignore it.</p>
+      <p class="error" hidden></p>
+      <div class="row">
+        <button type="button" id="add-chat-cancel">Cancel</button>
+        <button class="primary">Add</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="pf-features-dlg" aria-labelledby="pf-features-title">
     <div class="dlg-head">
       <h2 id="pf-features-title">Features</h2>
@@ -220,6 +237,7 @@
 
   <script src="/panels.js"></script>
   <script src="/profile.js"></script>
+  <script src="/chats.js"></script>
   <script src="/app.js"></script>
   <script src="/moderation.js"></script>
   <script src="/viewers.js"></script>
