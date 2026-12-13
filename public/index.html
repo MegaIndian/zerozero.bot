@@ -225,6 +225,21 @@
     </form>
   </dialog>
 
+  <dialog id="combine-dlg" aria-labelledby="combine-title">
+    <form method="dialog" id="combine-form">
+      <h2 id="combine-title">Combine chats</h2>
+      <p class="hint">Tick the ones to read as one list. You can make more than one.</p>
+      <div id="combine-list"></div>
+      <label>Name <input name="label" maxlength="40" placeholder="named after the chats" autocomplete="off"></label>
+      <p class="error" hidden></p>
+      <div class="row">
+        <button type="button" id="combine-delete" class="danger">Delete</button>
+        <button type="button" id="combine-cancel">Cancel</button>
+        <button class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="pf-features-dlg" aria-labelledby="pf-features-title">
     <div class="dlg-head">
       <h2 id="pf-features-title">Features</h2>

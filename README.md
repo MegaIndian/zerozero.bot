@@ -97,10 +97,10 @@ Hover a message and two more things sit next to Time out and Ban. (A new feature
 
 Streaming with a friend? Read their chat in the same window. (A new feature: on in the Test profile, or switch it on under **Profile → Features…**.)
 
-- Click **+ Add a chat** at the top right of chat (widen the window if you don't see it) and type a Twitch channel name, a YouTube @handle, or paste a link. No sign-in, for you or them. Up to 6.
+- Click **+ Add a chat** at the top right of chat (widen the window if you don't see it) and type a Twitch channel name, a YouTube @handle, or paste a link. No sign-in, for you or them. Up to 20, because Twitch only lets one computer join about 20 chats at a time.
 - Each one gets a **tab** above chat, next to **My chat**. A number on a tab counts new messages you haven't looked at.
-- **Combine** shows them as one list, with a colored tag on each message that isn't from your chat. Click a tab to leave it out or bring it back; click **Combine** again for one at a time.
-- Each window remembers its own tab, so you can open the app in two windows with a different chat in each.
+- **+ Combine** reads the chats you tick as one list, in a tab of its own. Make as many as you like: one for you and your friend, another for your opponent and theirs. Messages that aren't from your chat get a colored tag. **✎** renames a combined tab, changes who's in it, or deletes it.
+- **↗** opens the tab you're on in its own small window, so you can watch two at once. Its address also works as an OBS dock.
 - **Twitch Shared Chat:** a message that shows in both channels appears once when combined.
 - **Reading only.** Commands, text to speech, alerts, Activity, stats and Ask AI ignore their chat, it isn't saved, and it never shows on your overlay. There's no Time out or Ban on their messages, because those work on your own channel; your private [notes](#notes-on-people-and-your-own-buttons) do work.
 

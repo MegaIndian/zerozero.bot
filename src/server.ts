@@ -97,7 +97,7 @@ import {
   undoChange,
   upsertCounter,
 } from './counters.ts';
-import { addChat, chatsState, initChats, inOrder, reloadChats, removeChat, stamp } from './other-chats.ts';
+import { addChat, chatsState, initChats, inOrder, reloadChats, removeChat, removeGroup, saveGroup, stamp } from './other-chats.ts';
 import { addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
@@ -481,6 +481,11 @@ const server = createServer(async (req, res) => {
       try {
         const body = JSON.parse((await readBody(req)) || '{}');
         if (url.pathname === '/api/chats/add') return sendJson(res, 200, { added: (await addChat(body)).id, ...chatsState() });
+        if (url.pathname === '/api/chats/group') return sendJson(res, 200, { saved: (await saveGroup(body)).id, ...chatsState() });
+        if (url.pathname === '/api/chats/group/remove') {
+          await removeGroup(String(body.id ?? ''));
+          return sendJson(res, 200, chatsState());
+        }
         if (url.pathname === '/api/chats/remove') {
           await removeChat(String(body.id ?? ''));
           return sendJson(res, 200, chatsState());

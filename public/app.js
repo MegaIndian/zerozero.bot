@@ -431,7 +431,7 @@ if (params.has('demo')) {
   ].forEach((m, i) => addMessage({ type: 'chat', id: `demo${i}`, kind: 'message', time: now, ...m }));
 }
 connect();
-if (!overlay) {
+if (!overlay && !params.has('chat')) {
   fetch('/api/settings').then((r) => r.json()).then((s) => {
     if (!s.twitchChannel && !s.youtubeChannel) openSettings();
   });

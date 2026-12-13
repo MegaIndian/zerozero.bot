@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { profileDir, setActive } from '../src/profiles.ts';
 import { loadFeatureChoices, setFeature } from '../src/settings.ts';
 import { loadActivity, initActivity } from '../src/activity.ts';
-import { addChat, CHATS_MAX, chatsState, cleanChat, initChats, inOrder, reloadChats, removeChat, stamp } from '../src/other-chats.ts';
+import { addChat, CHATS_MAX, chatsState, cleanChat, initChats, inOrder, reloadChats, removeChat, removeGroup, saveGroup, stamp } from '../src/other-chats.ts';
 
 // Twitch's chat server and YouTube, faked: nothing here goes online.
 class FakeSocket extends EventTarget {
@@ -120,4 +120,31 @@ test('a damaged or odd file opens what it can', async () => {
   writeFileSync(path, '{"chats": [');
   await reloadChats();
   assert.equal(chatsState().chats.length, 0);
+});
+
+test('several combined chats, each with the ones you picked', async () => {
+  const [a, b, c] = [await addChat({ channel: 'friend', platform: 'twitch' }), await addChat({ channel: 'rival', platform: 'twitch' }), await addChat({ channel: 'rival_friend', platform: 'twitch' })];
+  await saveGroup({ chats: ['mine', a.id] });
+  const them = await saveGroup({ name: ' Opponents ', chats: [c.id, b.id, 'gone', b.id] });
+  assert.deepEqual(chatsState().groups.map((g) => [g.label, g.chats]), [['My chat + friend', ['mine', a.id]], ['Opponents', [b.id, c.id]]]);
+  await assert.rejects(saveGroup({ chats: [a.id] }), /at least two/);
+  await assert.rejects(saveGroup({ chats: 'mine' }), /at least two/);
+  await assert.rejects(saveGroup({ id: 'nope', chats: ['mine', a.id] }), /was removed/);
+  await reloadChats();
+  assert.equal(chatsState().groups.length, 2);
+  await saveGroup({ id: them.id, name: '', chats: ['mine', b.id, c.id] });
+  assert.equal(chatsState().groups[1].label, 'My chat + rival + rival_friend');
+  await removeChat(a.id); // leaves only yours in the first one
+  assert.deepEqual(chatsState().groups.map((g) => g.id), [them.id]);
+  await removeGroup(them.id);
+  assert.deepEqual(chatsState().groups, []);
+});
+
+test('many at once connect one after another', async () => {
+  for (let i = 0; i < 3; i++) await addChat({ channel: `f${i}`, platform: 'twitch' });
+  FakeSocket.all.length = 0;
+  await reloadChats();
+  assert.equal(FakeSocket.all.length, 1);
+  await new Promise((r) => setTimeout(r, 1600));
+  assert.equal(FakeSocket.all.length, 3);
 });
