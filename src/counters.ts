@@ -242,9 +242,12 @@ async function load(): Promise<void> {
   const list: Counter[] = [];
   const skipped: unknown[] = [];
   let blocked = '';
+  let text = '';
   try {
-    const raw = JSON.parse(await whenFree(() => readFile(path, 'utf8')));
-    for (const c of Array.isArray(raw?.counters) ? raw.counters : []) {
+    text = await whenFree(() => readFile(path, 'utf8'));
+    const raw = JSON.parse(text);
+    if (!Array.isArray(raw?.counters)) throw new Error('there is no list of counters in it');
+    for (const c of raw.counters) {
       try {
         list.push({ ...cleanCounter(c, list), id: String(c.id || randomUUID()), changes: cleanChanges(c.changes) });
       } catch (err) {
@@ -255,10 +258,10 @@ async function load(): Promise<void> {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
       console.error('Could not read counters.json:', (err as Error).message);
-      try {
-        await whenFree(() => copyFile(path, join(folder, 'counters-unreadable.json')));
-        console.error('A copy is kept as counters-unreadable.json.');
-      } catch {
+      // Damaged: keep a copy and start empty. Still locked by another program: it may be fine, so leave it alone.
+      const copied = text && (await whenFree(() => copyFile(path, join(folder, 'counters-unreadable.json'))).then(() => true, () => false));
+      if (copied) console.error('A copy is kept as counters-unreadable.json.');
+      else if (text || !(err instanceof SyntaxError)) {
         blocked = 'Not saved: the file counters.json could not be read when the app started, and saving now would erase it. Restart the app and try again.';
       }
     }
@@ -302,8 +305,7 @@ const within = (n: number) => Math.min(Math.max(n, 0), COUNTER_LIMITS.totalMax);
 /** Moves the numbers, remembers who did it, and saves. Returns the counter as it is now. */
 function change(c: Counter, what: Change['what'], amount: number, msg?: ChatMessage): { counter: Counter; saved: Promise<void> } {
   const next = moved(c, what, amount);
-  // Setting a number to what it already is still counts as a change: undoing an older one must not move it.
-  if (what === 'add' && next.total === c.total && next.stream === c.stream) return { counter: c, saved: Promise.resolve() };
+  // Listed even when nothing moved (set to the same number, remove at 0): undoing an older change makes it again.
   const entry: Change = {
     id: msg ? messageKey(msg) : randomUUID(),
     by: msg?.user ?? 'You',
@@ -345,6 +347,7 @@ function find(id: unknown): Counter {
 // ---------- what the Counters tab calls ----------
 
 export async function upsertCounter(raw: any): Promise<Counter> {
+  if (saveBlocked) throw new Error(saveBlocked);
   const existing = raw?.id ? find(raw.id) : undefined;
   if (!existing && counters.length >= COUNTER_LIMITS.counters) throw new Error(`That's the most counters (${COUNTER_LIMITS.counters}).`);
   // Fields left out keep their value, so saving a setting never puts back an old number.

@@ -185,7 +185,8 @@ export async function upsertCommand(raw: any): Promise<Command> {
   const existing = raw?.id ? commands.find((c) => c.id === raw.id) : undefined;
   if (raw?.id && !existing) throw new Error('That command was deleted.');
   const cmd = cleanCommand(raw, existing);
-  const words = [cmd.trigger, ...cmd.aliases];
+  // Words it already had are not checked again, so a clash never stops you from switching it off.
+  const words = [cmd.trigger, ...cmd.aliases].filter((w) => w !== existing?.trigger && !existing?.aliases.includes(w));
   const counter = counters.using(words);
   if (counter) throw new Error(`${words.find((w) => counters.using([w]))} is already used by the counter ${counter}.`);
   commands = existing ? commands.map((c) => (c.id === cmd.id ? cmd : c)) : [...commands, cmd];

@@ -689,7 +689,8 @@
 
   function changeRow(c, ch) {
     const signed = (n) => (n < 0 ? `−${-n}` : `+${n}`);
-    const what = ch.what === 'add' ? signed(ch.amount) : `${ch.what === 'total' ? 'total' : 'this stream'} set to ${ch.amount}`;
+    const stopped = ch.total === ch.amount ? '' : ` (total ${signed(ch.total)})`; // it stopped at 0
+    const what = ch.what === 'add' ? signed(ch.amount) + stopped : `${ch.what === 'total' ? 'total' : 'this stream'} set to ${ch.amount}`;
     const where = ch.platform === 'twitch' ? ' on Twitch' : ch.platform === 'youtube' ? ' on YouTube' : ' in the app';
     const row = node('li', { className: ch.undone ? 'undone' : '' },
       node('b', { textContent: what }),
@@ -865,7 +866,7 @@
       tab = b.dataset.tab;
       showError('');
       if (tab === 'timers') refreshTimers().catch((e) => showError(e.message));
-      else if (tab === 'counters') refreshCounters().catch((e) => showError(e.message));
+      else if (tab === 'counters') refresh().then(refreshCounters).catch((e) => showError(e.message));
       else render();
     };
   }

@@ -367,6 +367,9 @@ test('a file that cannot be read is kept, not overwritten', async () => {
   await reloadCounters();
   assert.deepEqual(countersState().counters, []);
   assert.match(readFileSync(join(profileDir('stream'), 'counters-unreadable.json'), 'utf8'), /"dea/);
+  writeFileSync(path, '{"version": 2, "counters": {"deaths": 340}}');
+  await reloadCounters();
+  assert.match(readFileSync(join(profileDir('stream'), 'counters-unreadable.json'), 'utf8'), /"version": 2/);
 });
 
 test('a counter this version cannot use stays in the file', async () => {
@@ -388,6 +391,7 @@ test('a file that can be neither read nor copied is never written over', async (
   setActive('test');
   await reloadCounters();
   await assert.rejects(upsertCounter({ name: 'wins' }), /Not saved: .*Restart the app/);
+  assert.deepEqual(countersState().counters, []);
   rmSync(path, { recursive: true });
   await reloadCounters();
   await upsertCounter({ name: 'wins' });
@@ -430,6 +434,10 @@ test('a command made while counters were off does not stop other changes to the 
   featureOn = true;
   await upsertCounter({ id: deaths().id, waitSeconds: 7 });
   assert.equal(deaths().waitSeconds, 7);
+  const [cmd] = listCommands();
+  await upsertCommand({ ...cmd, enabled: false });
+  say('!death add');
+  assert.deepEqual(numbers(), [13, 341]);
 });
 
 test('command replies and timed messages can use the numbers', () => {
@@ -513,6 +521,14 @@ test('undoing everything ends where it began, in any order', async () => {
   assert.deepEqual(numbers(), [0, 337]);
   await undoChange(id, remove.id);
   assert.deepEqual(numbers(), [0, 340]);
+});
+
+test('a remove typed at 0 is made again when an older change is undone', async () => {
+  const { id } = await upsertCounter({ name: 'falls', total: 5, stream: 5 });
+  for (const text of ['remove 5', 'remove 1', 'add 1']) say(`!falls ${text}`, ['Streamer']);
+  const falls = () => countersState().counters.find((c) => c.id === id)!;
+  await undoChange(id, falls().changes[2].id);
+  assert.deepEqual([falls().stream, falls().total], [5, 5]);
 });
 
 test('a total set to the number it already had stays when an older change is undone', async () => {
