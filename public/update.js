@@ -1,9 +1,11 @@
 // Update button at the bottom of the sidebar. Only the desktop app can update
-// itself, so run from source (`npm start`) this stays hidden.
+// itself, so in a browser on a bot run from source (`npm start`) this stays
+// hidden. In the app's window on such a bot, it updates the app (not the bot).
 // Windows/Linux: the newest stable release downloads in the background; the
 // button then says "Update to x.y.z" and restarts into it. Mac: it downloads the
 // new .dmg to drag into Applications. While you're live it asks twice, because
-// a restart drops chat and the OBS overlays for a few seconds.
+// a restart drops chat and the OBS overlays for a few seconds (not when the bot
+// was started outside the app: it keeps running, only the window restarts).
 (() => {
   const box = document.getElementById('update');
   const button = document.getElementById('update-button');
@@ -14,8 +16,20 @@
   let confirmUntil = 0;
   let confirmTimer = null;
 
-  const post = (path) =>
-    fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.json());
+  // The app's own window can ask the app directly (desktop/preload.cjs). Used
+  // when the bot was started outside the app: its server can't see the updater,
+  // and the button should keep working if that bot stops.
+  const bridge = window.zzbDesktopUpdate;
+  const outside = bridge ? bridge.status().then((s) => s.outside, () => false) : Promise.resolve(false);
+
+  // action: 'status', 'check' or 'install'
+  async function ask(action) {
+    if (await outside) return { ...(await bridge[action]()), desktop: true };
+    const res = await (action === 'status'
+      ? fetch('/api/update')
+      : fetch(`/api/update/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }));
+    return res.json();
+  }
 
   function render() {
     const s = status;
@@ -25,9 +39,13 @@
     const confirming = Date.now() < confirmUntil;
     if (confirming) box.dataset.confirm = '1';
     else delete box.dataset.confirm;
+    button.title = '';
     button.disabled = s.state === 'checking' || s.state === 'downloading';
     let label = 'Check for updates';
-    let hint = `Version ${s.current}`;
+    // With a bot started outside the app, all of this is about the app alone.
+    const version = `${s.outside ? 'App version' : 'Version'} ${s.current}`;
+    const updateTo = `Update ${s.outside ? 'the app ' : ''}to ${s.version}`;
+    let hint = version;
     switch (s.state) {
       case 'checking':
         label = 'Checking for updates…';
@@ -37,22 +55,26 @@
         hint = 'You can keep streaming; nothing restarts until you say so.';
         break;
       case 'ready':
-        label = confirming ? "You're live: click again to restart" : `Update to ${s.version}`;
+        label = confirming ? "You're live: click again to restart" : updateTo;
         hint = confirming
           ? 'Chat and OBS overlays drop for a few seconds while it restarts.'
           : 'Restarts zerozero.bot (about 10 seconds). Or it installs next time you quit.';
         break;
       case 'available':
-        label = `Update to ${s.version}`;
+        label = updateTo;
         hint = 'Downloads the new version; drag it into Applications.';
         break;
       case 'none':
-        hint = `Version ${s.current}, the newest.`;
+        hint = `${version}, the newest.`;
         break;
       case 'error':
-        hint = `Version ${s.current}. Couldn't check just now.`;
+        hint = `${version}. Couldn't check just now.`;
         button.title = s.detail || '';
         break;
+    }
+    if (s.outside) {
+      if (s.state === 'ready') hint = 'Restarts the app window (about 10 seconds).';
+      hint = hint.replace(/\.?$/, '.') + ' The bot was started outside the app, so it keeps running. Update it with git pull, then start it again.';
     }
     button.textContent = label;
     note.textContent = hint;
@@ -60,7 +82,7 @@
 
   async function refresh() {
     try {
-      status = await fetch('/api/update').then((r) => r.json());
+      status = await ask('status');
     } catch {
       return;
     }
@@ -80,16 +102,16 @@
       button.disabled = true;
       button.textContent = 'Restarting…';
       note.textContent = 'zerozero.bot will open again in a few seconds.';
-      post('/api/update/install').catch(() => {});
+      ask('install').catch(() => {});
       return;
     }
     if (status.state === 'available') {
-      status = await post('/api/update/install');
+      status = await ask('install').catch(() => status);
       return render();
     }
     status = { ...status, state: 'checking' };
     render();
-    status = await post('/api/update/check').catch(() => status);
+    status = await ask('check').catch(() => status);
     render();
   });
 
