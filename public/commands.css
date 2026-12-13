@@ -79,6 +79,7 @@ body.show-time .cmd-line .time { display: inline; }
 .ctr-num b { font: 600 18px var(--font-mono); }
 .ctr-num small { font-size: 10px; color: var(--muted-foreground); white-space: nowrap; }
 .ctr-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.ctr-clash { margin: 8px 0 0; font-size: 12px; color: var(--foreground); }
 .ctr-changes { margin-top: 8px; font-size: 12px; color: var(--muted-foreground); }
 .ctr-changes summary { cursor: pointer; }
 .ctr-changes ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 180px; overflow-y: auto; }

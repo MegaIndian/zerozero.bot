@@ -35,6 +35,8 @@ export interface ChatMessage {
   event?: StreamEvent;
   /** Twitch channel point reward this message came with (rewards that ask the viewer for text). */
   rewardId?: string;
+  /** Twitch Shared Chat: typed in the partner's channel, not this one. */
+  otherChannel?: boolean;
 }
 
 export type StreamEventType = 'sub' | 'resub' | 'gift' | 'bits' | 'raid' | 'superchat' | 'member';

@@ -2,12 +2,13 @@
 // the on-stream values and a fake OBS.
 import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FakeObs } from './fake-obs.ts';
 import { profileDir, setActive } from '../src/profiles.ts';
 import { deleteCommand, fill, handleChat, initCommands, listCommands, upsertCommand } from '../src/commands.ts';
-import { connectObs, disconnectObs, obsState } from '../src/obs.ts';
+import { connectObs, disconnectObs, initObs, obsProfileChanged, obsState } from '../src/obs.ts';
+import { startTwitch } from '../src/twitch.ts';
 import { startYouTube } from '../src/youtube.ts';
 import {
   bumpCounter,
@@ -29,8 +30,10 @@ import {
 // ---------- helpers ----------
 let events: any[] = [];
 let featureOn = true;
+let obsOn = true;
 const emit = (e: any) => void events.push(e);
 await initCommands(emit, () => 'test_channel');
+await initObs(emit, () => obsOn);
 await initCounters(emit, () => featureOn);
 
 const deaths = (): Counter => countersState().counters.find((c) => c.name === 'deaths')!;
@@ -298,6 +301,39 @@ test('restarting the YouTube reader sends recent messages again, and they count 
   }
 });
 
+test('a YouTube change counted just before a restart is not counted again after it', async () => {
+  const path = join(profileDir('stream'), 'counters.json');
+  const [c] = saved();
+  c.changes = [{ id: 'youtube:seen-before', by: 'viewer_02', platform: 'youtube', time: Date.now(), what: 'add', amount: 3, total: 3, stream: 3, undone: false }];
+  writeFileSync(path, JSON.stringify({ version: 1, counters: [c] }));
+  await reloadCounters();
+  // A computer clock that runs behind makes the old message look new.
+  say('!deaths add 3', ['Mod'], { platform: 'youtube', id: 'seen-before', time: Date.now() + 60_000 });
+  assert.deepEqual(numbers(), [12, 340]);
+});
+
+test("Twitch: lead mods are mods, and Shared Chat messages from the partner's channel do not count", async (t) => {
+  let socket: any;
+  class FakeSocket extends EventTarget {
+    constructor() { super(); socket = this; }
+    send() {}
+    close() {}
+  }
+  const real = globalThis.WebSocket;
+  t.after(() => { globalThis.WebSocket = real; });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  globalThis.WebSocket = FakeSocket as any;
+  const source = startTwitch('test_channel', (e) => { if (e.type === 'chat') handleChat(e); });
+  const type = (id: string, tags: string) =>
+    socket.dispatchEvent(new MessageEvent('message', { data: `@id=${id};room-id=1;${tags} :viewer_01!viewer_01@x PRIVMSG #test_channel :!deaths add\r\n` }));
+  type('t1', 'badges=moderator/1;source-room-id=2');
+  assert.deepEqual(numbers(), [12, 340]);
+  type('t2', 'badges=lead_moderator/1;source-room-id=1');
+  type('t3', 'badges=moderator/1');
+  assert.deepEqual(numbers(), [14, 342]);
+  source.stop();
+});
+
 // ---------- saving ----------
 test('the number is on disk right after a change and survives a restart', async () => {
   say('!deaths add 3');
@@ -333,6 +369,31 @@ test('a file that cannot be read is kept, not overwritten', async () => {
   assert.match(readFileSync(join(profileDir('stream'), 'counters-unreadable.json'), 'utf8'), /"dea/);
 });
 
+test('a counter this version cannot use stays in the file', async () => {
+  const path = join(profileDir('stream'), 'counters.json');
+  const odd = { id: 'odd', name: 'viewers', total: 77 };
+  writeFileSync(path, JSON.stringify({ version: 1, counters: [odd, ...saved()] }));
+  await reloadCounters();
+  assert.equal(countersState().counters.length, 1);
+  say('!deaths add');
+  await reloadCounters();
+  assert.deepEqual(numbers(), [13, 341]);
+  assert.deepEqual(saved().find((c: any) => c.id === 'odd'), odd);
+});
+
+test('a file that can be neither read nor copied is never written over', async () => {
+  const path = join(profileDir('test'), 'counters.json');
+  rmSync(path, { force: true });
+  mkdirSync(path); // stands in for a file another program keeps locked
+  setActive('test');
+  await reloadCounters();
+  await assert.rejects(upsertCounter({ name: 'wins' }), /Not saved: .*Restart the app/);
+  rmSync(path, { recursive: true });
+  await reloadCounters();
+  await upsertCounter({ name: 'wins' });
+  assert.equal(saved('test').length, 1);
+});
+
 test('switched off: nothing counts, nothing is filled in', () => {
   featureOn = false;
   assert.equal(say('!deaths add 3'), undefined);
@@ -361,6 +422,14 @@ test('commands and counters cannot share a word, either way round', async () => 
   await assert.rejects(upsertCounter({ id: deaths().id, aliases: '!url' }), /!url is already used by the command !link/);
   await assert.rejects(upsertCounter({ name: 'falls', aliases: '!death' }), /!death is already used by the counter deaths/);
   assert.deepEqual(deaths().aliases, ['!death']);
+});
+
+test('a command made while counters were off does not stop other changes to the counter', async () => {
+  featureOn = false;
+  await upsertCommand({ trigger: '!death', response: 'x' });
+  featureOn = true;
+  await upsertCounter({ id: deaths().id, waitSeconds: 7 });
+  assert.equal(deaths().waitSeconds, 7);
 });
 
 test('command replies and timed messages can use the numbers', () => {
@@ -424,6 +493,35 @@ test('undoing a change from before a new stream or a corrected total leaves thos
   assert.deepEqual(numbers(), [14, 342]);
 });
 
+test('undoing everything ends where it began, in any order', async () => {
+  const { id } = deaths();
+  for (const order of [[0, 1, 2, 3], [3, 2, 1, 0], [1, 3, 0, 2], [2, 0, 3, 1]]) {
+    await upsertCounter({ name: 'falls', total: 2 });
+    const falls = () => countersState().counters.find((c) => c.name === 'falls')!;
+    for (const text of ['add 3', 'remove 4', 'remove 10', 'add 1']) say(`!falls ${text}`, ['Streamer']);
+    assert.deepEqual([falls().stream, falls().total], [1, 1]);
+    const ids = falls().changes.map((c) => c.id);
+    for (const i of order) await undoChange(falls().id, ids[i]);
+    assert.deepEqual([falls().stream, falls().total], [0, 2], `order ${order}`);
+    await deleteCounter(falls().id);
+  }
+  say('!deaths new');
+  say('!deaths add 3');
+  say('!deaths remove 3');
+  const [remove, add] = deaths().changes;
+  await undoChange(id, add.id);
+  assert.deepEqual(numbers(), [0, 337]);
+  await undoChange(id, remove.id);
+  assert.deepEqual(numbers(), [0, 340]);
+});
+
+test('a total set to the number it already had stays when an older change is undone', async () => {
+  say('!deaths add 3');
+  say('!deaths set 343');
+  await undoChange(deaths().id, deaths().changes[1].id);
+  assert.deepEqual(numbers(), [12, 343]);
+});
+
 // ---------- OBS ----------
 test('OBS: closed, then opened, then closed again; counting never waits for it', async () => {
   const font = { face: 'Impact', size: 96 };
@@ -478,6 +576,32 @@ test('OBS: closed, then opened, then closed again; counting never waits for it',
   obs.inputs['Deaths text'].settings.text = 'Deaths: 1';
   obs.event('CurrentSceneCollectionChanged');
   await until(() => obs.inputs['Deaths text'].settings.text === 'Deaths: 346');
+
+  // Something else wrote over it: saving the counter puts it right.
+  obs.inputs['Deaths text'].settings.text = 'other bot';
+  await upsertCounter({ id: deaths().id });
+  await until(() => obs.inputs['Deaths text'].settings.text === 'Deaths: 346');
+
+  // Deleted in OBS and made again.
+  const gone = obs.inputs['Deaths text'];
+  delete obs.inputs['Deaths text'];
+  obs.event('InputRemoved');
+  await until(() => !obsState().textSources.includes('Deaths text'));
+  obs.inputs['Deaths text'] = { ...gone, settings: { ...gone.settings, text: 'new' } };
+  obs.event('InputCreated');
+  await until(() => obs.inputs['Deaths text'].settings.text === 'Deaths: 346');
+
+  // Switching to a profile with OBS off: nothing more is written, even before OBS is let go.
+  obsOn = false;
+  const writes = obs.writes.length;
+  say('!deaths add');
+  say('!deaths remove');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(obs.writes.length, writes);
+  obsProfileChanged();
+  obsOn = true;
+  obsProfileChanged();
+  await until(() => obs.writes.length > writes);
 
   // Another profile's counter writes its own number there after a switch.
   setActive('test');

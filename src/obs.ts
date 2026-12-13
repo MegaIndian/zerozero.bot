@@ -503,6 +503,9 @@ export async function setMute(inputName: unknown, muted?: boolean): Promise<{ in
   return { input, muted: next };
 }
 
+/** False while OBS is closed, and from the moment a profile with OBS switched off is chosen. */
+export const canWriteObs = () => status === 'connected' && allowed();
+
 /**
  * Writes text in a text source. Only the text is sent, on top of the settings it has, so its
  * font, colour and place stay as the streamer made them. Any other kind of source is refused.

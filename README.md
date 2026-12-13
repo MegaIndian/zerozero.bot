@@ -127,6 +127,7 @@ A number your chat can change: deaths, wins, how many you caught. In **Commands*
 - **In your own texts:** `{deaths}` is the total and `{deaths_stream}` is this stream. They work in command replies, timed messages and on-stream text boxes, so "Deaths: {deaths}" on stream is always current.
 - **In OBS:** if you already have a text source for it, connect [OBS](#obs-scenes-sources-mute-and-hotkeys) and pick that source in the counter. The app changes only the words in it (you write them, like `Deaths: {deaths}`); the font, colour and place stay yours. If OBS is closed, counting goes on and the text catches up when OBS opens.
 - **YouTube:** changes typed in YouTube chat count, but the bot's reply shows only in the app for now.
+- In a Twitch Shared Chat, only what people type in your own channel counts.
 - Saved the moment it changes, per profile, in `counters.json` in the app-data folder.
 
 **Moving over from Streamer.bot (or another bot):** make the counter, type your current number in **Total**, and pick the text source your old bot was writing to. Then turn off the death commands in the old bot. If both stay on, both will answer in chat and they'll write over each other in OBS.

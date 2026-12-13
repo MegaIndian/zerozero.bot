@@ -126,7 +126,7 @@ function renderMessage(msg) {
   }
   const shown = new Set(icons.map((b) => b.id));
   for (const b of msg.badges || []) {
-    if (shown.has(BADGE_SET[b])) continue;
+    if (shown.has(BADGE_SET[b]) || (b === 'Mod' && shown.has('lead_moderator'))) continue;
     const badge = document.createElement('span');
     badge.className = `badge ${b}`;
     badge.textContent = b;

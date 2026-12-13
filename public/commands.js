@@ -689,10 +689,7 @@
 
   function changeRow(c, ch) {
     const signed = (n) => (n < 0 ? `−${-n}` : `+${n}`);
-    // Adding moves both numbers alike unless one of them stopped at 0.
-    const what = ch.what === 'add'
-      ? signed(Math.abs(ch.total) >= Math.abs(ch.stream) ? ch.total : ch.stream)
-      : `${ch.what === 'total' ? 'total' : 'this stream'} set (${signed(ch[ch.what])})`;
+    const what = ch.what === 'add' ? signed(ch.amount) : `${ch.what === 'total' ? 'total' : 'this stream'} set to ${ch.amount}`;
     const where = ch.platform === 'twitch' ? ' on Twitch' : ch.platform === 'youtube' ? ' on YouTube' : ' in the app';
     const row = node('li', { className: ch.undone ? 'undone' : '' },
       node('b', { textContent: what }),
@@ -733,6 +730,9 @@
         node('summary', { textContent: 'Recent changes' }),
         c.changes.length ? node('ul', {}, ...c.changes.map((ch) => changeRow(c, ch))) : node('p', { className: 'hint', textContent: 'None yet.' }));
       changes.ontoggle = () => (changes.open ? openChanges.add(c.id) : openChanges.delete(c.id));
+      // Possible when the command was made while counters were off: the command then always answers.
+      const taken = [c.trigger, ...c.aliases].filter((w) => commands.some((x) => x.enabled && [x.trigger, ...x.aliases].includes(w)));
+      const clash = taken.length ? [node('p', { className: 'ctr-clash', textContent: `${taken.join(' and ')} is also a chat command, so typing it does not reach this counter. Change one of the two.` })] : [];
       return node('div', { className: `ctr-row${c.enabled ? '' : ' off'}` },
         node('div', { className: 'ctr-top' },
           toggle,
@@ -741,6 +741,7 @@
           node('span', { className: 'ctr-num' }, node('b', { textContent: c.stream }), node('small', { textContent: 'this stream' })),
           node('span', { className: 'ctr-num' }, node('b', { textContent: c.total }), node('small', { textContent: 'total' })),
           button(`Add 1 to ${c.name}`, '+1', () => counterAction('bump', { id: c.id, by: 1 }), 'primary')),
+        ...clash,
         changes,
         node('div', { className: 'ctr-actions' },
           node('button', { type: 'button', textContent: 'New stream', title: 'Starts this stream at 0. The total stays.', onclick: () => counterAction('new-stream', { id: c.id }) }),

@@ -13,12 +13,13 @@ import { randomUUID } from 'node:crypto';
 import { profileDataDir } from './settings.ts';
 import { commandUsing, normalizeTrigger, setCounterHook, type CounterAnswer } from './commands.ts';
 import { PLACEHOLDERS, pushValues, setExtraValues } from './onstream.ts';
-import { obsState, onObsChange, setSourceText } from './obs.ts';
+import { canWriteObs, obsState, onObsChange, setSourceText } from './obs.ts';
 import type { ChatMessage, Emit, Platform } from './types.ts';
 
 export type Role = 'anyone' | 'subs' | 'vips' | 'members' | 'mods';
 
 export interface Change {
+  /** For a change from chat, the chat message it came from ("youtube:…"), so it is known after a restart. */
   id: string;
   by: string;
   /** Where it was typed; null when it was made in the app. */
@@ -26,6 +27,8 @@ export interface Change {
   time: number;
   /** 'add' moves both numbers, 'total' sets the total, 'stream' sets this stream's number. */
   what: 'add' | 'total' | 'stream';
+  /** What was asked for: how much to add (below 0 to remove), or the number to set. */
+  amount: number;
   /** How far each number really moved (remove stops at 0). */
   total: number;
   stream: number;
@@ -72,6 +75,10 @@ const HANDLED_MAX = 2000;
 let counters: Counter[] = [];
 /** The profile folder these counters came from: saves go there even while the profile is being switched. */
 let dir = '';
+/** Entries in counters.json this version can't use. They are written back as they were, never lost. */
+let unusable: unknown[] = [];
+/** Why counters.json must not be written over, or ''. */
+let saveBlocked = '';
 let emit: Emit = () => {};
 let allowed: () => boolean = () => true;
 /** YouTube messages sent before this were typed before these counters were in use. */
@@ -180,13 +187,14 @@ export function cleanCounter(raw: any, others: Counter[], existing?: Counter): C
 function cleanChanges(raw: unknown): Change[] {
   const list: Change[] = [];
   for (const c of Array.isArray(raw) ? raw : []) {
-    if (!['add', 'total', 'stream'].includes(c?.what) || !Number.isInteger(c.total) || !Number.isInteger(c.stream)) continue;
+    if (!['add', 'total', 'stream'].includes(c?.what) || ![c.amount, c.total, c.stream].every(Number.isInteger)) continue;
     list.push({
       id: String(c.id || randomUUID()),
       by: String(c.by ?? ''),
       platform: c.platform === 'twitch' || c.platform === 'youtube' ? c.platform : null,
       time: Number(c.time) || 0,
       what: c.what,
+      amount: c.amount,
       total: c.total,
       stream: c.stream,
       undone: c.undone === true,
@@ -199,11 +207,11 @@ function cleanChanges(raw: unknown): Change[] {
 
 let queue: Promise<void> = Promise.resolve();
 
-/** Windows refuses to replace a file while a virus scanner or backup is reading it: try again shortly. */
-async function replaceFile(from: string, to: string) {
+/** Windows refuses a file while a virus scanner or backup is using it: try again shortly. */
+async function whenFree<T>(use: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await rename(from, to);
+      return await use();
     } catch (err) {
       if (attempt >= 5 || !['EPERM', 'EACCES', 'EBUSY'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
       await new Promise((done) => setTimeout(done, 50 * attempt));
@@ -214,12 +222,14 @@ async function replaceFile(from: string, to: string) {
 /** Writes the numbers as they are right now, after any write still going. Whole file or nothing. */
 function save(): Promise<void> {
   const folder = dir;
-  const text = JSON.stringify({ version: 1, counters }, null, 2);
+  const blocked = saveBlocked;
+  const text = JSON.stringify({ version: 1, counters: [...counters, ...unusable] }, null, 2);
   const write = queue.then(async () => {
+    if (blocked) throw new Error(blocked);
     await mkdir(folder, { recursive: true });
     const tmp = join(folder, 'counters.json.tmp');
     await writeFile(tmp, text, 'utf8');
-    await replaceFile(tmp, join(folder, 'counters.json'));
+    await whenFree(() => rename(tmp, join(folder, 'counters.json')));
   });
   queue = write.catch((err) => console.error('Could not save counters:', (err as Error).message));
   return write;
@@ -230,22 +240,34 @@ async function load(): Promise<void> {
   const path = join(folder, 'counters.json');
   await queue;
   const list: Counter[] = [];
+  const skipped: unknown[] = [];
+  let blocked = '';
   try {
-    const raw = JSON.parse(await readFile(path, 'utf8'));
+    const raw = JSON.parse(await whenFree(() => readFile(path, 'utf8')));
     for (const c of Array.isArray(raw?.counters) ? raw.counters : []) {
       try {
         list.push({ ...cleanCounter(c, list), id: String(c.id || randomUUID()), changes: cleanChanges(c.changes) });
       } catch (err) {
-        console.error(`Skipped a counter in counters.json: ${(err as Error).message}`);
+        skipped.push(c);
+        console.error(`Skipped a counter in counters.json (it stays in the file): ${(err as Error).message}`);
       }
     }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-      console.error('Could not read counters.json, so a copy is kept as counters-unreadable.json:', (err as Error).message);
-      await copyFile(path, join(folder, 'counters-unreadable.json')).catch(() => {});
+      console.error('Could not read counters.json:', (err as Error).message);
+      try {
+        await whenFree(() => copyFile(path, join(folder, 'counters-unreadable.json')));
+        console.error('A copy is kept as counters-unreadable.json.');
+      } catch {
+        blocked = 'Not saved: the file counters.json could not be read when the app started, and saving now would erase it. Restart the app and try again.';
+      }
     }
   }
+  // A change counted just before a restart is not counted again when YouTube repeats its message.
+  for (const c of list) for (const x of c.changes) if (x.platform) handled.add(x.id);
   counters = list;
+  unusable = skipped;
+  saveBlocked = blocked;
   dir = folder;
   lastChange.clear();
   lastCheck.clear();
@@ -278,14 +300,34 @@ export function counterValues(): Record<string, string> {
 const within = (n: number) => Math.min(Math.max(n, 0), COUNTER_LIMITS.totalMax);
 
 /** Moves the numbers, remembers who did it, and saves. Returns the counter as it is now. */
-function change(c: Counter, what: Change['what'], amount: number, by: string, platform: Platform | null): { counter: Counter; saved: Promise<void> } {
-  const total = what === 'add' ? within(c.total + amount) : what === 'total' ? within(amount) : c.total;
-  const stream = what === 'add' ? within(c.stream + amount) : what === 'stream' ? within(amount) : c.stream;
-  if (total === c.total && stream === c.stream) return { counter: c, saved: Promise.resolve() };
-  const entry: Change = { id: randomUUID(), by, platform, time: Date.now(), what, total: total - c.total, stream: stream - c.stream, undone: false };
-  const counter = { ...c, total, stream, changes: [entry, ...c.changes].slice(0, COUNTER_LIMITS.changes) };
+function change(c: Counter, what: Change['what'], amount: number, msg?: ChatMessage): { counter: Counter; saved: Promise<void> } {
+  const next = moved(c, what, amount);
+  // Setting a number to what it already is still counts as a change: undoing an older one must not move it.
+  if (what === 'add' && next.total === c.total && next.stream === c.stream) return { counter: c, saved: Promise.resolve() };
+  const entry: Change = {
+    id: msg ? messageKey(msg) : randomUUID(),
+    by: msg?.user ?? 'You',
+    platform: msg?.platform ?? null,
+    time: Date.now(),
+    what,
+    amount,
+    total: next.total - c.total,
+    stream: next.stream - c.stream,
+    undone: false,
+  };
+  const counter = { ...c, ...next, changes: [entry, ...c.changes].slice(0, COUNTER_LIMITS.changes) };
   return { counter, saved: replace(counter) };
 }
+
+type Numbers = Pick<Counter, 'total' | 'stream'>;
+
+/** Both numbers after one change. */
+const moved = (n: Numbers, what: Change['what'], amount: number): Numbers => ({
+  total: what === 'add' ? within(n.total + amount) : what === 'total' ? within(amount) : n.total,
+  stream: what === 'add' ? within(n.stream + amount) : what === 'stream' ? within(amount) : n.stream,
+});
+
+const messageKey = (msg: ChatMessage) => `${msg.platform}:${msg.id}`;
 
 function replace(counter: Counter): Promise<void> {
   counters = counters.map((c) => (c.id === counter.id ? counter : c));
@@ -302,14 +344,13 @@ function find(id: unknown): Counter {
 
 // ---------- what the Counters tab calls ----------
 
-const YOU = 'You';
-
 export async function upsertCounter(raw: any): Promise<Counter> {
   const existing = raw?.id ? find(raw.id) : undefined;
   if (!existing && counters.length >= COUNTER_LIMITS.counters) throw new Error(`That's the most counters (${COUNTER_LIMITS.counters}).`);
   // Fields left out keep their value, so saving a setting never puts back an old number.
   const cleaned = cleanCounter({ ...existing, ...raw }, counters.filter((c) => c.id !== existing?.id), existing);
-  const words = [cleaned.trigger, ...cleaned.aliases];
+  // Words it already had are not checked again: a clash made while counters were off must not block other edits.
+  const words = [cleaned.trigger, ...cleaned.aliases].filter((w) => w !== existing?.trigger && !existing?.aliases.includes(w));
   const clash = commandUsing(words);
   if (clash) throw new Error(`${words.find((w) => clash.trigger === w || clash.aliases.includes(w))} is already used by the command ${clash.trigger}.`);
   if (!existing) {
@@ -319,11 +360,12 @@ export async function upsertCounter(raw: any): Promise<Counter> {
     await saved;
     return cleaned;
   }
+  for (const source of [existing.obsSource, cleaned.obsSource]) written.delete(source); // saving always writes to OBS again
   // Typing new numbers is a change like any other: it shows in the list and can be undone.
   const { total, stream } = cleaned;
   let saved = replace({ ...cleaned, total: existing.total, stream: existing.stream });
-  if (total !== existing.total) saved = change(find(existing.id), 'total', total, YOU, null).saved;
-  if (stream !== existing.stream) saved = change(find(existing.id), 'stream', stream, YOU, null).saved;
+  if (total !== existing.total) saved = change(find(existing.id), 'total', total).saved;
+  if (stream !== existing.stream) saved = change(find(existing.id), 'stream', stream).saved;
   await saved;
   return find(existing.id);
 }
@@ -340,17 +382,17 @@ export async function bumpCounter(id: string, by: unknown): Promise<void> {
   const c = find(id);
   if (by !== 1 && by !== -1) throw new Error('Unknown change.');
   lastChange.set(c.id, Date.now());
-  await change(c, 'add', by, YOU, null).saved;
+  await change(c, 'add', by).saved;
 }
 
 export async function newStream(id: string): Promise<void> {
-  await change(find(id), 'stream', 0, YOU, null).saved;
+  await change(find(id), 'stream', 0).saved;
 }
 
 /**
- * Takes one change back. If a number was set to something since (a corrected total, a new
- * stream), that number already replaced this change and stays; the later change is the one
- * that then has to remember how far it moved.
+ * Takes one change back: goes to the numbers from before the changes in the list, then makes
+ * every change that still stands again. So a number set since (a corrected total, a new
+ * stream) stays, and undoing everything always ends where it began.
  */
 export async function undoChange(id: string, changeId: string): Promise<void> {
   const c = find(id);
@@ -358,15 +400,17 @@ export async function undoChange(id: string, changeId: string): Promise<void> {
   const undo = c.changes[at];
   if (!undo) throw new Error('That change is too old to undo.');
   if (undo.undone) throw new Error('That change was already undone.');
-  const changes = c.changes.map((x) => ({ ...x }));
-  changes[at].undone = true;
-  const numbers = { total: c.total, stream: c.stream };
-  for (const key of ['total', 'stream'] as const) {
-    // Newest first, so the change that came next after this one is the last match before it.
-    const later = changes.slice(0, at).findLast((x) => x.what === key && !x.undone);
-    if (later) later[key] += undo[key];
-    else numbers[key] = within(numbers[key] - undo[key]);
+  let numbers: Numbers = { total: c.total, stream: c.stream };
+  for (const x of c.changes) {
+    if (!x.undone) numbers = { total: numbers.total - x.total, stream: numbers.stream - x.stream };
   }
+  numbers = moved(numbers, 'add', 0); // a file changed by hand may not add up: never below 0
+  const changes = c.changes.toReversed().map((x, i, all) => { // oldest first
+    if (x.undone || i === all.length - 1 - at) return { ...x, undone: true };
+    const before = numbers;
+    numbers = moved(before, x.what, x.amount);
+    return { ...x, total: numbers.total - before.total, stream: numbers.stream - before.stream };
+  }).reverse();
   await replace({ ...c, ...numbers, changes });
 }
 
@@ -412,14 +456,15 @@ const visible = (words: string[]) => words.map((w) => w.replace(/[\p{Cf}͏\u{e00
 
 /** Called for chat messages that start with a word no command uses. Null when it isn't a counter. */
 export function runCounter(msg: ChatMessage, allWords: string[]): CounterAnswer | null {
-  if (!allowed()) return null;
+  // Shared Chat also brings the partner channel's messages: their deaths are not ours.
+  if (!allowed() || msg.otherChannel) return null;
   const [first = '', ...args] = visible(allWords);
   const word = first.toLowerCase();
   const c = counters.find((x) => x.enabled && (x.trigger === word || x.aliases.includes(word)));
   if (!c) return null;
 
   const now = Date.now();
-  const key = `${msg.platform}:${msg.id}`;
+  const key = messageKey(msg);
   const answer = (result: CounterAnswer['result'], detail = '', template = ''): CounterAnswer => ({ trigger: c.trigger, result, detail, template });
   // YouTube hands over recent messages again after a reconnect or restart: never count those twice.
   if (handled.has(key)) return answer('ignore');
@@ -448,7 +493,7 @@ export function runCounter(msg: ChatMessage, allWords: string[]): CounterAnswer 
   if (left > 0 && !streamer) return answer('cooldown', `changed a moment ago, ready in ${left} s`);
   lastChange.set(c.id, now);
 
-  const { counter, saved } = change(c, request.kind, request.kind === 'stream' ? 0 : request.amount, msg.user, msg.platform);
+  const { counter, saved } = change(c, request.kind, request.kind === 'stream' ? 0 : request.amount, msg);
   saved.catch(() => {
     emit({ type: 'command', source: 'counter', platform: msg.platform, user: msg.user, trigger: c.trigger, result: 'error', reply: '', detail: 'counted, but it could not be saved to disk; the number is lost if the app closes now', time: Date.now() });
   });
@@ -471,13 +516,14 @@ async function syncObs(): Promise<void> {
   // After a reconnect or another scene collection, nothing is known about what the sources show.
   if (s.status !== 'connected' || s.collection !== obsCollection) written.clear();
   obsCollection = s.collection;
+  for (const source of written.keys()) if (!s.textSources.includes(source)) written.delete(source); // deleted in OBS
   if (syncing) return; // the loop below looks again after each write
   syncing = true;
   const failed = new Map<string, string>();
   try {
     for (;;) {
       const now = obsState();
-      if (now.status !== 'connected' || !allowed()) return;
+      if (!canWriteObs() || !allowed()) return;
       const values = counterValues();
       const next = counters
         .filter((c) => c.obsSource && now.textSources.includes(c.obsSource))
@@ -500,7 +546,7 @@ async function syncObs(): Promise<void> {
 
 // ---------- starting ----------
 
-/** Loads the counters of the profile in use (after a profile switch). */
+/** Loads the counters of the profile in use (at the start and after a profile switch). */
 export async function reloadCounters(): Promise<void> {
   await load();
   publish();
@@ -522,5 +568,5 @@ export async function initCounters(emitter: Emit, featureAllowed: () => boolean)
   });
   setExtraValues(counterValues);
   onObsChange(() => void syncObs());
-  await load();
+  await reloadCounters();
 }
