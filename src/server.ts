@@ -97,7 +97,7 @@ import {
   undoChange,
   upsertCounter,
 } from './counters.ts';
-import { addNote, deleteButton, initPeople, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
+import { addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
@@ -462,6 +462,13 @@ const server = createServer(async (req, res) => {
 
     if (url.pathname.startsWith('/api/people')) {
       if (req.method === 'GET' && url.pathname === '/api/people') return sendJson(res, 200, peopleState());
+      if (req.method === 'GET' && url.pathname === '/api/people/past') {
+        try {
+          return sendJson(res, 200, await pastRemovals(Object.fromEntries(url.searchParams)));
+        } catch (err) {
+          return sendJson(res, 400, { error: (err as Error).message });
+        }
+      }
       if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
       const body = JSON.parse((await readBody(req)) || '{}');
       let done = {};

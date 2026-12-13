@@ -330,6 +330,7 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
             kind: 'ban',
             id: `youtube-removed-${removed.externalChannelId}-${Math.floor(Date.now() / 60_000)}`,
             user: names.get(removed.externalChannelId) ?? `channel ${removed.externalChannelId}`,
+            userId: removed.externalChannelId,
             reason: 'Messages removed by a mod (ban or timeout; YouTube doesn\'t say which)',
           });
         }

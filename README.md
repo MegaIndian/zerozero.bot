@@ -80,6 +80,7 @@ Hover any message (or Tab to it) and buttons appear on the right, so you never o
 Hover a message and two more things sit next to Time out and Ban. (A new feature: on in the Test profile, or switch it on under **Profile → Features…**.)
 
 - **Note** opens a small card where you write something to remember about that person. Next time they talk, a note icon shows by their name; hover it to read, click it to add or remove. Notes are saved by account, so they stay with someone who changes their name, and you can still add one after a ban.
+- **Past timeouts and bans:** the same card says "Timed out twice, banned once in the past year". Click that line for the dates, lengths, reasons and which mod did it. It reads the [Activity](#activity-subs-gifts-follows-bans) list, so it knows only what happened while the app was open. On YouTube it says **Removed by a mod**, because YouTube doesn't tell the app whether it was a ban or a timeout.
 - **Your own buttons:** open **People** in the sidebar, then **+ New button**. Make up to 8. A button can:
   - **say something in Twitch chat**, like `Welcome in, {user}!`
   - **time them out** for the length you pick, with a reason

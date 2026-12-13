@@ -133,6 +133,8 @@
   card.setAttribute('aria-labelledby', 'note-title');
   card.innerHTML = `
     <div class="note-head"><h2 id="note-title"></h2><button type="button" class="x" aria-label="Close">✕</button></div>
+    <details id="note-past" hidden><summary></summary><ul class="note-list"></ul></details>
+    <p id="note-nopast" class="hint" hidden></p>
     <div id="note-items"></div>
     <form>
       <textarea name="text" rows="2" maxlength="500" placeholder="Only you see this" aria-label="New note" required></textarea>
@@ -148,13 +150,48 @@
   };
   let shown = null;
   const renderCard = () => card.querySelector('#note-items').replaceChildren(noteList(shown, cardError));
+
+  // Timeouts and bans from the Activity list, so nobody has to write them down.
+  const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
+  const PAST = { timeout: 'Timed out', ban: 'Banned', unban: 'Unbanned' };
+  async function loadPast() {
+    const person = shown;
+    const box = card.querySelector('#note-past');
+    const none = card.querySelector('#note-nopast');
+    let past;
+    try {
+      const r = await fetch(`/api/people/past?${new URLSearchParams(person)}`);
+      if (!r.ok) throw new Error();
+      past = await r.json();
+    } catch { /* said below */ }
+    if (shown !== person) return; // another card was opened meanwhile
+    none.textContent = past ? 'No timeouts or bans seen in the past year.' : 'Could not load past timeouts and bans.';
+    none.hidden = past?.items.length > 0;
+    box.hidden = !none.hidden;
+    if (box.hidden) return;
+    // YouTube only says that a mod removed them, not whether it was a ban or a timeout.
+    const words = person.platform === 'youtube' ? { ...PAST, ban: 'Removed by a mod' } : PAST;
+    const said = Object.keys(PAST).filter((k) => past.count[k]).map((k) => `${words[k]} ${times(past.count[k])}`).join(', ');
+    box.querySelector('summary').textContent = `${said[0]}${said.slice(1).toLowerCase()} in the past year`;
+    box.querySelector('ul').replaceChildren(...past.items.map((a) => {
+      const what = words[a.kind] + (a.duration ? ` for ${lengthOf(a.duration).text}` : '');
+      const why = person.platform === 'twitch' && a.reason ? `: ${a.reason}` : '';
+      return el('li', {}, el('div', { className: 'note-text' }, what + why, el('small', { textContent: when(a.time) + (a.moderator ? ` by ${a.moderator}` : '') })));
+    }));
+  }
+
   function openCard(person) {
     // A note half written about someone else never ends up on this person.
-    if (!shown || keyOf(shown) !== keyOf(person)) cardForm.reset();
+    if (!shown || keyOf(shown) !== keyOf(person)) {
+      cardForm.reset();
+      card.querySelector('#note-past').hidden = card.querySelector('#note-nopast').hidden = true;
+      card.querySelector('#note-past').open = false;
+    }
     shown = person;
     card.querySelector('h2').textContent = `Notes on ${person.user}`;
     cardError('');
     renderCard();
+    loadPast();
     card.hidden = false;
     cardForm.text.focus();
   }
@@ -378,5 +415,6 @@
   load();
   window.addEventListener('zzb-event', (e) => {
     if (e.detail.type === 'people' || e.detail.type === 'profile') load();
+    if (shown && e.detail.type === 'activity' && e.detail.kind in PAST) loadPast();
   });
 })();

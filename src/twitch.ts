@@ -297,6 +297,8 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
           kind: tags['ban-duration'] ? 'timeout' : 'ban',
           id: `twitch-clear-${tags['target-user-id'] || body}-${time}`,
           user: body.trim(),
+          userId: target || undefined,
+          channel,
           duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
           time,
         });
