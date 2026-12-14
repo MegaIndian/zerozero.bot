@@ -5,6 +5,7 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dataDir } from './settings.ts';
+import { locked } from './retention.ts';
 import type { Emit, Platform } from './types.ts';
 
 export type ActivityKind =
@@ -81,7 +82,7 @@ function save(a: Activity) {
   queue = queue
     .then(async () => {
       await mkdir(activityDir(), { recursive: true });
-      await appendFile(file, line, 'utf8');
+      await locked(() => appendFile(file, line, 'utf8'));
     })
     .catch((err) => console.error('Could not save activity:', (err as Error).message));
 }

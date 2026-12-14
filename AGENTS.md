@@ -48,6 +48,7 @@ There is no build step. `npm test` runs the unit tests in `test/` with Node's bu
 | `src/counters.ts` | Counters chat can change (`!deaths add 3`): rules, saving, undo, the OBS text source |
 | `src/onstream.ts`, `src/obs*.ts`, `src/hotkeys.ts` | Alerts and on-stream text; OBS WebSocket; global hotkeys |
 | `src/tts.ts` | Text to speech |
+| `src/history.ts`, `src/retention.ts`, `src/stream-info-log.ts`, `public/history.js` | The History window; how long saved history is kept and deleting it. Every write to a saved history file goes through `locked()` |
 | `src/ask.ts`, `src/ai-*.ts`, `src/local-llm.ts`, `src/mcp*.ts`, `src/stats.ts` | Ask AI, its tools, local models, the MCP server, saved stats |
 | `src/predictions.ts`, `src/stream-controls.ts` | Predictions, titles, polls |
 | `src/profiles.ts`, `src/settings.ts` | Profiles, `FEATURES`, app-data folders |

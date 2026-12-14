@@ -97,6 +97,9 @@ import {
   undoChange,
   upsertCounter,
 } from './counters.ts';
+import { historyCsv, historyInfo, historyMonth, historyRange, type ExportKind } from './history.ts';
+import { startTitleRecorder } from './stream-info-log.ts';
+import { KEEP_OPTIONS, previewPrune, removeRange, setRetention, startRetention, type Keep } from './retention.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
@@ -326,6 +329,7 @@ const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/ai/', 'ai'],
   ['/api/onstream/', 'onstream'],
   ['/api/activity', 'activity'],
+  ['/api/history', 'history'],
   ['/api/tts', 'tts'],
   ['/api/obs', 'obs'],
   ['/deck/', 'obs'],
@@ -394,6 +398,68 @@ const server = createServer(async (req, res) => {
       const summary = summarize(items);
       if (kinds.length) items = items.filter((a) => kinds.includes(a.kind));
       return sendJson(res, 200, { items: items.slice(0, 5000), total: items.length, summary, feed: feedState() });
+    }
+
+    if (url.pathname === '/api/history/keep') {
+      // GET ?keep=1w: what that setting would delete now. POST {keep}: save it and delete.
+      try {
+        if (req.method === 'GET') {
+          const k = url.searchParams.get('keep') as Keep;
+          if (!KEEP_OPTIONS.includes(k)) return sendJson(res, 400, { error: 'Unknown choice.' });
+          return sendJson(res, 200, await previewPrune(k));
+        }
+        if (req.method === 'POST') {
+          if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+          const body = JSON.parse((await readBody(req)) || '{}');
+          return sendJson(res, 200, await setRetention(body.keep));
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 405, { error: 'Use GET or POST.' });
+    }
+
+    if (url.pathname === '/api/history/clear') {
+      // GET ?from=<ms>&to=<ms>: what clearing that stream or day would delete. POST {from, to}: delete it.
+      try {
+        if (req.method === 'GET') {
+          return sendJson(res, 200, await removeRange(Number(url.searchParams.get('from')), Number(url.searchParams.get('to')), true));
+        }
+        if (req.method === 'POST') {
+          if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+          const body = JSON.parse((await readBody(req)) || '{}');
+          return sendJson(res, 200, await removeRange(Number(body.from), Number(body.to)));
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 405, { error: 'Use GET or POST.' });
+    }
+
+    if (url.pathname.startsWith('/api/history') && req.method === 'GET') {
+      // Look back at past streams: /api/history/info, /month?y=2026&m=6, /range?from=<ms>&to=<ms>,
+      // /export?kind=chat|activity|viewers&from=<ms>&to=<ms> (a CSV download).
+      const num = (k: string) => Number(url.searchParams.get(k));
+      try {
+        if (url.pathname === '/api/history/info') return sendJson(res, 200, { ...(await historyInfo()), saveChat: aiSettings().saveChat });
+        if (url.pathname === '/api/history/month') return sendJson(res, 200, await historyMonth(num('y'), num('m')));
+        if (url.pathname === '/api/history/range') return sendJson(res, 200, await historyRange(num('from'), num('to')));
+        if (url.pathname === '/api/history/export') {
+          const kind = url.searchParams.get('kind') as ExportKind;
+          if (!['chat', 'activity', 'viewers'].includes(kind)) return sendJson(res, 400, { error: 'Unknown export.' });
+          const body = await historyCsv(kind, num('from'), num('to'));
+          const day = new Date(num('from')).toLocaleDateString('sv-SE');
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="zerozero-${kind}-${day}.csv"`,
+          });
+          res.end('\ufeff' + body); // BOM so Excel reads names in any language
+          return;
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
     if (url.pathname.startsWith('/api/twitch/') || url.pathname.startsWith('/api/predictions')) {
@@ -685,9 +751,14 @@ server.listen(PORT, HOST, () => {
   initStreamControls(emit);
   initModeration(emit);
   initYouTubeAuth(emit).catch((err) => console.error('YouTube sign-in check failed:', (err as Error).message));
+  // History shows viewer counts too, so either window being on keeps them coming.
   startRecorder(() =>
-    featureOn('viewerGraph') ? { twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count } : null,
+    featureOn('viewerGraph') || featureOn('history')
+      ? { twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count }
+      : null,
   );
+  startTitleRecorder(() => featureOn('history') && lastViewers.twitch?.count != null);
+  startRetention().catch((err) => console.error('Could not load the history setting:', (err as Error).message));
   initCommands(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load commands:', (err as Error).message));
   initTts(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load TTS settings:', (err as Error).message));
   initTimers(emit, () => lastViewers.twitch?.count != null, () => featureOn('commands')).catch((err) =>
