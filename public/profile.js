@@ -23,7 +23,7 @@
   // scripts add later are hidden too.
   const FEATURE_SELECTORS = {
     controls: '#open-controls',
-    predictions: '#open-predictions',
+    predictions: '#open-predictions, #open-auto-predictions',
     commands: '#open-commands',
     viewerGraph: '#open-graph',
     ai: '#open-ask',
@@ -31,6 +31,7 @@
     activity: '#open-activity',
     tts: '#open-tts',
     obs: '#open-obs',
+    autoPredictions: '#open-auto-predictions',
   };
 
   function apply(s) {
