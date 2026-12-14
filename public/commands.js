@@ -498,7 +498,7 @@
   });
 
   openBtn.addEventListener('click', async () => {
-    showError('');
+    showError(auth.error || botAuth.error || '');
     editing = null;
     editingTimer = null;
     editingCounter = null;

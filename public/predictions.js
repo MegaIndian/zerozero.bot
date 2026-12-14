@@ -241,7 +241,7 @@
   $('pr-cancel-login').onclick = () => post('/api/twitch/cancel').catch(() => {});
 
   $('open-predictions').onclick = () => {
-    showError('');
+    showError(auth.error || '');
     if (!outcomesBox.children.length) resetForm();
     dlg.showModal();
     render();
