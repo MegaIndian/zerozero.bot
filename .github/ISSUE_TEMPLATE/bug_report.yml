@@ -8,7 +8,7 @@ body:
       value: |
         Thanks for reporting! The more you fill in, the faster it gets fixed.
 
-        **Only the latest release is supported.** The app updates itself, so press **Check for updates** at the bottom of the sidebar first and make sure it still happens.
+        **Only the latest release (or the latest beta, if you picked Beta) is supported.** The app updates itself, so press **Check for updates** at the bottom of the sidebar first and make sure it still happens.
 
         **Don't paste tokens, keys, passwords or Stream Deck links** (they hold a secret). Security problems go [here, privately](https://github.com/MegaIndian/zerozero.bot/security/advisories/new).
 
@@ -113,9 +113,10 @@ body:
     id: latest
     attributes:
       label: Are you on the latest release?
-      description: Only the latest release is supported. Reports on an older version may be closed until it's updated and re-tested.
+      description: Only the latest release and the latest beta are supported. Reports on an older version may be closed until it's updated and re-tested.
       options:
         - Yes, I'm on the latest release (or latest main) and it still happens
+        - Yes, I'm on the latest beta and it still happens
         - No, I'm on an older version
     validations:
       required: true

@@ -8,7 +8,7 @@
 // Two come ready-made: Stream (only features marked ready; can't be deleted) and Test
 // (new features on). Make, copy, rename and delete as many more as you like in the app.
 // The list and which one is in use are saved in profiles.json in the app-data folder.
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -65,6 +65,7 @@ export const PROFILE_FILES = [
   'hotkeys.json',
   'obs-stage.json',
   'counters.json',
+  'auto-predictions.json',
   'chat-buttons.json',
   'other-chats.json',
 ];
@@ -212,6 +213,44 @@ export function deleteProfile(id: string): string | null {
   return keptAt;
 }
 
+const KEEP_BACKUPS = 5;
+
+/**
+ * The desktop app calls this at every start. The first start on Beta copies every
+ * profile's setup to backups/before-beta-<time> in the app folder, so there is a copy
+ * from before the beta touched anything. Later starts on Beta leave it alone; a start on
+ * Stable means the next move to Beta gets a new copy. Sign-ins aren't in it: they're in
+ * the OS password store. Returns the folder if it made one.
+ */
+export function backupBeforeBeta(onBeta: boolean): string | null {
+  const backups = join(baseDir(), 'backups');
+  const marker = join(backups, 'on-beta');
+  try {
+    if (!onBeta) {
+      rmSync(marker, { force: true });
+      return null;
+    }
+    if (existsSync(marker)) return null;
+    const stamp = new Date().toISOString().slice(0, 23).replace(/[:T.]/g, '-');
+    const dir = join(backups, `before-beta-${stamp}`);
+    mkdirSync(dir, { recursive: true });
+    if (existsSync(registryFile())) cpSync(registryFile(), join(dir, 'profiles.json'));
+    for (const p of reg.profiles) {
+      for (const f of PROFILE_FILES) {
+        const src = join(profileDir(p.id), f);
+        if (existsSync(src)) cpSync(src, p.id === DEFAULT_PROFILE ? join(dir, f) : join(dir, 'profiles', p.id, f));
+      }
+    }
+    writeFileSync(marker, '', 'utf8');
+    const old = readdirSync(backups).filter((n) => n.startsWith('before-beta-')).sort().slice(0, -KEEP_BACKUPS);
+    for (const n of old) rmSync(join(backups, n), { recursive: true, force: true });
+    return dir;
+  } catch (err) {
+    console.error(`Couldn't back up the settings before Beta: ${(err as Error).message}`);
+    return null; // never a reason not to start
+  }
+}
+
 /** `--profile <name or id>` on the command line picks the profile to start in. */
 export function startProfileFromArgs(argv = process.argv): void {
   const i = argv.indexOf('--profile');
@@ -229,7 +268,8 @@ export function startProfileFromArgs(argv = process.argv): void {
 // ---- Features ---------------------------------------------------------------------------
 // Parts of the app that can be switched on or off per profile. The chat itself always is on.
 //   stage 'ready': on unless switched off in that profile.
-//   stage 'new':   on only in profiles that take new features, unless switched on.
+//   stage 'new':   on only in profiles that take new features, unless switched on. With the
+//                  desktop app on Beta, on in every profile unless switched off.
 // Add every new feature here as 'new'; change it to 'ready' once it has been tried.
 export interface Feature {
   label: string;
@@ -247,6 +287,7 @@ export const FEATURES = {
   tts: { label: 'Text to speech (TTS)', stage: 'new' },
   obs: { label: 'OBS scenes and hotkeys', stage: 'new' },
   counters: { label: 'Counters chat can change', stage: 'new' },
+  autoPredictions: { label: 'AI auto-Predictions', stage: 'new' },
   people: { label: 'Notes on people and your own chat buttons', stage: 'new' },
   chats: { label: 'Other people’s chats next to yours', stage: 'new' },
 } satisfies Record<string, Feature>;
