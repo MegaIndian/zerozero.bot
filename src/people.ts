@@ -296,6 +296,7 @@ async function runButton(button: ChatButton, target: Target, api: typeof service
   const profile = profileDataDir();
   const getChannel = target.platform === 'youtube' ? youtubeChannel : twitchChannel;
   const channel = getChannel();
+  if (previous) await previous;
   // Reject an incompatible button before any earlier action can take effect.
   for (const step of steps) {
     if (target.platform === 'youtube' && ['say', 'command'].includes(step.action)) {
@@ -306,7 +307,6 @@ async function runButton(button: ChatButton, target: Target, api: typeof service
     }
     replyFor(step);
   }
-  if (previous) await previous;
   const uses = button.uses + 1;
   const results: string[] = [];
   for (const step of steps) {
