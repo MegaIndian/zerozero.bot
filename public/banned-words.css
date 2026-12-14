@@ -1,0 +1,42 @@
+/* Banned words window and the folded rows in chat. Uses the shared tokens on :root. */
+#banned textarea {
+  display: block; width: 100%; margin-top: 5px; padding: 7px 10px; font: 13px var(--font-mono);
+  background: var(--background); color: var(--foreground);
+  border: 1px solid var(--input); border-radius: 8px; resize: vertical;
+}
+#banned textarea:focus { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent); }
+#banned .bw-terms:not(:focus) { filter: blur(4px); }
+#banned .count { float: right; font-weight: 400; font-family: var(--font-mono); }
+#banned label.inline { display: flex; align-items: center; gap: 8px; color: var(--foreground); font-size: 13px; font-weight: 400; }
+#banned label.inline input { width: auto; margin: 0; flex: none; }
+#banned code { font: 12px var(--font-mono); }
+
+.bw-first {
+  margin: 0 0 16px; padding: 10px 12px; border-radius: var(--radius);
+  background: var(--warning-surface); border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+  font-size: 13px;
+}
+.bw-first summary { cursor: pointer; font-weight: 600; }
+.bw-first p, .bw-first ol { margin: 10px 0 0; line-height: 1.5; }
+.bw-first ol { padding-left: 20px; }
+.bw-first li + li { margin-top: 4px; }
+.bw-first .row.wrap { margin-top: 12px; }
+.bw-first .bw-done { margin: 12px 0 0; }
+.bw-step-tag {
+  margin-left: 6px; padding: 1px 6px; border-radius: 6px; font: 11px var(--font-mono);
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); color: var(--foreground);
+}
+.bw-first a.btn {
+  display: inline-block; padding: 6px 12px; border-radius: 8px; font-size: 13px; text-decoration: none;
+  border: 1px solid var(--border); background: var(--card); color: var(--foreground);
+}
+.bw-first a.btn:hover { border-color: var(--ring); }
+
+.bw-try { margin: 4px 0 12px; }
+.bw-try-out { margin: -6px 0 0; font-size: 13px; min-height: 1.4em; overflow-wrap: anywhere; }
+.bw-try-out[data-state="hit"] { color: var(--destructive); }
+.bw-try-out[data-state="ok"] { color: var(--muted-foreground); }
+.bw-saved { margin: 0 auto 0 0; align-self: center; }
+
+.msg.banned-row { display: flex; align-items: center; gap: 8px; opacity: .6; font-size: 12px; font-style: italic; }
+.msg.banned-row .banned-show { font-size: 11px; padding: 1px 8px; font-style: normal; }

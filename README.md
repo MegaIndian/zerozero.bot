@@ -284,6 +284,20 @@ Click **Stream** in the sidebar.
 - Twitch needs extra permissions for this: if you connected Twitch before, the window shows **Reconnect Twitch**.
 - YouTube needs **Connect YouTube** (Google sign-in). Reading chat and viewer counts still needs no sign-in. See [docs/google-project.md](docs/google-project.md) for why the project's Google keys are not in this repo.
 
+### Banned words (a backup to Twitch's own filters)
+
+**Set up Twitch's filters first.** In your Twitch dashboard, Settings → Moderation: turn on **AutoMod** (it holds risky messages for you or your mods) and add your words to **Blocked Terms** (a message with one never shows in your chat). On YouTube: YouTube Studio → Settings → Community → **Blocked words**. Those stop a message for everyone in chat; nothing in this app can do that.
+
+Then click **Banned words** for the backup list. (A new feature: on in the Test profile, or switch it on under Profile → Features.) It catches what gets past those filters, on what this app puts on stream:
+
+- **Chat overlay:** a message with a banned word is kept off the overlay (or, if you pick it, shown with the word starred out). In the app it shows folded as "Hidden from stream", with a **Show** button.
+- **Alerts:** a cheer, sub or Super Chat with a banned word still plays its alert, with the word starred out; a viewer name with one shows as "a viewer".
+- **Bot replies:** a message with a banned word never runs a command, a counter or `!ask` and is never read out by text to speech, and the bot never posts a reply, answer or timed message that contains one.
+- One word or phrase per line. Capitals, accents, repeated letters (`baaad`) and look-alikes (`b4d`, `$`, `0`) are caught. Whole words only (`ass` leaves `class` alone); a `*` at either end catches longer words too (`dumb*` catches `dumbest`). **Try it** shows what a sample message would do.
+- **From chat:** you and your mods can type `!banword word` and `!unbanword word` (mods can be turned off). Those lines never show on stream, and the bot never repeats the word; the result shows in the app only.
+- It works on other people's chats too, in the app and on your overlay. `!banword` works in your own chat only.
+- Each profile has its own list (`banned-words.json` in the profile's folder). Saved chat keeps the original message.
+
 ### Overlays page (preview, colours, copy link)
 
 Click **Overlays** in the sidebar. Change how the chat overlay looks: the background (transparent, black or any colour), colours and size, and watch the live preview change. Press **Copy link** and paste it into an OBS Browser Source, at the width and height shown under the link.

@@ -115,6 +115,7 @@ import {
 } from './auto-predictions.ts';
 import { addChat, chatsState, initChats, inOrder, reloadChats, removeChat, removeGroup, saveGroup, stamp } from './other-chats.ts';
 import { addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
+import { BANNED_LIMITS, bannedSettings, handleListCommand, initBanned, maskText, reloadBanned, saveBanned, screen, tryText } from './banned-words.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
@@ -149,11 +150,24 @@ function sendToPages(event: BotEvent) {
 }
 
 function emit(event: BotEvent) {
+  // Banned words (banned-words.ts): saved chat keeps the original; everything shown, read out
+  // or acted on gets the screened copy. `quiet` = it must not set off anything in the app.
+  let quiet = false;
   if (event.type === 'chat') {
     if (aiSettings().saveChat) logChat(event);
-    if (featureOn('ai')) onChat(event);
-    onChatForStage(event);
-    if (autoOn()) onChatForAuto(event);
+    handleListCommand(event).catch((err) => console.error('Banned words:', (err as Error).message));
+    const screened = screen(event);
+    event = screened.message;
+    quiet = screened.quiet;
+    if (!quiet && featureOn('ai')) onChat(event);
+    if (!event.hidden) onChatForStage(event);
+    if (!quiet && autoOn()) onChatForAuto(event);
+  } else if (event.type === 'ask') {
+    const asked = { ...event };
+    for (const key of ['question', 'answer'] as const) {
+      if (typeof asked[key] === 'string') asked[key] = maskText(asked[key]);
+    }
+    event = asked;
   }
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
@@ -173,20 +187,21 @@ function emit(event: BotEvent) {
     event.type === 'counters' ||
     event.type === 'autopredict' ||
     event.type === 'autopredict-line' ||
-    event.type === 'people'
+    event.type === 'people' ||
+    event.type === 'banned-words'
   ) {
-    /* replayed from authState() / feedState() / ttsState() / obsState(); activity, the TTS log, counters and people are loaded by their windows */
+    /* replayed from authState() / feedState() / ttsState() / obsState(); activity, the TTS log, counters, people and banned words are loaded by their windows */
   } else {
     stamp(event);
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
   }
   sendToPages(event);
-  if (event.type === 'chat' && featureOn('commands')) {
+  if (event.type === 'chat' && !quiet && featureOn('commands')) {
     handleChat(event);
     noteChat(event);
   }
-  if (event.type === 'chat' && featureOn('tts')) handleChatForTts(event);
+  if (event.type === 'chat' && !quiet && featureOn('tts')) handleChatForTts(event);
 }
 
 function restartSources() {
@@ -221,6 +236,8 @@ await initHotkeys(emit, () => featureOn('obs'));
 // Counters (counters.ts) are typed like commands and live in the Commands window, so they need both.
 const countersOn = () => featureOn('counters') && featureOn('commands');
 await initCounters(emit, countersOn);
+// Banned words (banned-words.ts): loaded before chat connects, so the first message is screened.
+await initBanned(emit, () => featureOn('bannedWords'));
 // Notes on people and the streamer's own buttons on chat messages (people.ts).
 await initPeople(emit, () => normalizeTwitchChannel(settings.twitchChannel));
 // Other people's chats, next to yours (other-chats.ts).
@@ -233,11 +250,11 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
 };
 
-async function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage, max = 10_000): Promise<string> {
   let body = '';
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 10_000) throw new Error('too large');
+    if (body.length > max) throw new Error('too large');
   }
   return body;
 }
@@ -292,7 +309,7 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions(), reloadButtons(), reloadChats()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions(), reloadButtons(), reloadChats(), reloadBanned()]);
     obsProfileChanged();
     resetChangeLog();
     history.length = 0;
@@ -372,6 +389,7 @@ const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/counters', 'counters'],
   ['/api/people', 'people'],
   ['/api/chats', 'chats'],
+  ['/api/banned-words', 'bannedWords'],
   ['/api/viewers/history', 'viewerGraph'],
   ['/api/ai/', 'ai'],
   ['/api/onstream/', 'onstream'],
@@ -626,6 +644,17 @@ const server = createServer(async (req, res) => {
           series: (['twitch', 'youtube'].includes(series ?? '') ? series : 'total') as Series,
         }),
       );
+    }
+
+    if (url.pathname.startsWith('/api/banned-words')) {
+      if (req.method === 'GET' && url.pathname === '/api/banned-words') {
+        return sendJson(res, 200, { settings: bannedSettings(), limits: BANNED_LIMITS, twitchChannel: settings.twitchChannel });
+      }
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req, 500_000)) || '{}');
+      if (url.pathname === '/api/banned-words/save') return sendJson(res, 200, { settings: await saveBanned(body) });
+      if (url.pathname === '/api/banned-words/try') return sendJson(res, 200, tryText(String(body.text ?? '').slice(0, 600)));
+      return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
     if (url.pathname.startsWith('/api/tts')) {

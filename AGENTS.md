@@ -50,6 +50,7 @@ There is no build step. `npm test` runs the unit tests in `test/` with Node's bu
 | `src/counters.ts` | Counters chat can change (`!deaths add 3`): rules, saving, undo, the OBS text source |
 | `src/onstream.ts`, `src/obs*.ts`, `src/hotkeys.ts` | Alerts and on-stream text; OBS WebSocket; global hotkeys |
 | `src/tts.ts` | Text to speech |
+| `src/banned-words.ts`, `public/banned-words.js` | Banned words: `emit()` in `src/server.ts` screens every chat message before anything shows it or reacts to it |
 | `src/ask.ts`, `src/ai-*.ts`, `src/local-llm.ts`, `src/mcp*.ts`, `src/stats.ts` | Ask AI, its tools, local models, the MCP server, saved stats |
 | `src/predictions.ts`, `src/stream-controls.ts` | Predictions, titles, polls |
 | `src/auto-predictions*.ts`, `public/auto-predictions.js`, `public/stt-worker.js` | AI auto-Predictions: the loop, its rules, the panel, speech to text |
