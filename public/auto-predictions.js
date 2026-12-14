@@ -6,7 +6,8 @@
 // (stt-worker.js). Audio never leaves the computer; only the text goes to the app, which keeps
 // the last few minutes in memory for the AI model you picked.
 (() => {
-  if (new URLSearchParams(location.search).has('overlay')) return;
+  const page = new URLSearchParams(location.search);
+  if (page.has('overlay') || page.has('popout')) return; // a pop-out must not take the microphone from the main window
 
   const css = document.createElement('link');
   css.rel = 'stylesheet';

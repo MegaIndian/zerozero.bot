@@ -2,7 +2,10 @@
 // followed, raided, cheered, sent Super Chats, and who got banned or timed out.
 // Builds its own sidebar button and window, like the other windows.
 (() => {
-  const overlay = new URLSearchParams(location.search).has('overlay');
+  const params = new URLSearchParams(location.search);
+  const overlay = params.has('overlay');
+  // ?popout=activity: this window shows only the Activity panel, always open (popout.js).
+  const poppedOut = !overlay && params.get('popout') === 'activity';
   const chat = document.getElementById('chat');
 
   const el = (tag, props = {}, ...kids) => {
@@ -108,7 +111,7 @@
     dlg = el('dialog', { id: 'activity', className: 'wide act-dlg' });
     dlg.setAttribute('aria-labelledby', 'act-title');
     dlg.innerHTML = `
-      <div class="dlg-head"><h2 id="act-title">Activity</h2><button type="button" data-close aria-label="Close">✕</button></div>
+      <div class="dlg-head"><h2 id="act-title">Activity</h2><button type="button" id="popout-activity" class="popout-btn" data-panel="activity" title="Open Activity in its own window, to move anywhere on your screens">↗ Pop out</button><button type="button" data-close aria-label="Close">✕</button></div>
       <div class="act-feed" id="act-feed"></div>
       <div class="act-chips" role="group" aria-label="Show"></div>
       <div class="act-controls">
@@ -139,7 +142,8 @@
         <thead><tr><th>When</th><th></th><th>What</th><th>Who</th><th>Got it</th><th>Tier</th><th>Details</th></tr></thead>
         <tbody id="act-list"></tbody>
       </table></div>`;
-    document.body.append(dlg);
+    if (poppedOut) document.getElementById('main').append(dlg);
+    else document.body.append(dlg);
 
     const chips = dlg.querySelector('.act-chips');
     for (const [key, label] of GROUPS) {
@@ -159,7 +163,7 @@
     countLine = dlg.querySelector('#act-count');
 
     dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
-    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('click', (e) => { if (e.target === dlg && !poppedOut) dlg.close(); });
     dlg.querySelector('#act-days').addEventListener('change', (e) => { filter.days = e.target.value; load(); });
     dlg.querySelector('#act-platform').addEventListener('change', (e) => { filter.platform = e.target.value; load(); });
     let typing;
@@ -173,6 +177,14 @@
       load();
       dlg.showModal();
     });
+    dlg.querySelector('#popout-activity').addEventListener('click', () => {
+      dlg.close();
+      window.zzbPopout?.open('activity');
+    });
+    if (poppedOut) {
+      dlg.show(); // not modal: it is the whole window
+      load();
+    }
   }
 
   async function load() {

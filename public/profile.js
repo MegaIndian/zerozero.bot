@@ -30,10 +30,11 @@
     viewerGraph: '#open-graph',
     ai: '#open-ask',
     onstream: '#open-onstream',
-    activity: '#open-activity',
+    activity: '#open-activity,#popout-activity',
     tts: '#open-tts',
     obs: '#open-obs',
     autoPredictions: '#open-auto-predictions',
+    popouts: '#popout-chat,#popout-activity,.go-setting',
   };
 
   function apply(s) {

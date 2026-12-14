@@ -457,3 +457,86 @@ body[data-profile="other"] #sidebar { box-shadow: inset 3px 0 0 var(--warning); 
 .update-channel button:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
 .update-channel button[aria-pressed="true"] { background: var(--active); color: var(--foreground); font-weight: 600; }
 .update-channel #channel-beta[aria-pressed="true"] { background: var(--warning-surface); color: var(--warning); }
+
+/* ---------- pop-outs (popout.js) ---------- */
+.popout-btn { margin-left: auto; font-size: 12px; padding: 3px 10px; color: var(--muted-foreground); }
+.popout-btn:hover { color: var(--foreground); }
+.dlg-head .popout-btn { margin: 0 8px 0 auto; }
+.popped-note {
+  margin: 16px; padding: 14px 16px; border: 1px dashed var(--input); border-radius: var(--radius);
+  color: var(--muted-foreground); font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.popped-note span { color: var(--foreground); }
+body.chat-popped #chats, body.chat-popped #chats-note, body.chat-popped #chat, body.chat-popped #resume, body.chat-popped #overlay-viewers { display: none !important; }
+dialog.popped > :not(.dlg-head):not(.popped-note) { display: none !important; }
+dialog.popped .popped-note { margin: 4px 0 0; }
+
+/* the pop-out window itself: just the panel and a slim header */
+body.popout #sidebar { display: none; }
+body.popout #bar { display: flex; height: 40px; padding: 0 10px 0 14px; }
+body.popout #bar .crumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.popout-tools { margin-left: auto; display: flex; align-items: center; gap: 12px; flex: none; }
+.popout-tools button { font-size: 12px; padding: 3px 10px; }
+body.popout-activity #chats, body.popout-activity #chats-note, body.popout-activity #chat, body.popout-activity #resume { display: none !important; }
+body.popout-activity dialog.act-dlg {
+  position: static; display: flex; flex: 1; min-height: 0; width: auto; max-width: none; max-height: none;
+  margin: 0; border: 0; border-radius: 0; padding: 12px 14px;
+}
+body.popout-activity dialog.act-dlg > .dlg-head { display: none; }
+@media (max-width: 720px) {
+  body:not(.popout) .popout-btn { display: none; }
+  body.popout #bar .crumb { display: none; }
+}
+
+/* ---------- Game overlay: the Chat pop-out over a game (popout.js) ---------- */
+/* See-through: only the background fades (--go-alpha, from the slider); text keeps a shadow. */
+body.game-overlay { background: rgba(10, 10, 12, var(--go-alpha, .4)); color: #f5f5f5; overflow: hidden; }
+body.game-overlay #shell, body.game-overlay #main { background: transparent; min-height: 0; }
+body.game-overlay #chats, body.game-overlay #chats-note, body.game-overlay #bar, body.game-overlay #resume, body.game-overlay .empty, body.game-overlay .popped-note { display: none !important; }
+body.game-overlay #chat { min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 6px 0; }
+body.game-overlay .msg { text-shadow: 0 1px 2px #000, 0 0 4px #000; border-left-width: 3px; }
+body.game-overlay .msg:hover, body.game-overlay .msg.highlight { background: transparent; }
+body.game-overlay .msg.twitch .src { background: var(--twitch); color: #fff; text-shadow: none; }
+body.game-overlay .msg.youtube .src { background: var(--youtube); color: #fff; text-shadow: none; }
+body.game-overlay .msg .time { color: #c8c8c8; }
+body.game-overlay #mod-tools, body.game-overlay #mod-result { display: none !important; }
+
+/* The corner control: faint until hovered, then it takes the mouse (the rest lets clicks through). */
+.go-ctl {
+  position: fixed; top: 6px; right: 6px; z-index: 50; display: flex; flex-direction: column; align-items: flex-end;
+  gap: 6px; color: #f5f5f5; font-size: 12px; text-shadow: none;
+}
+.go-pill {
+  padding: 2px 9px; border-radius: 999px; background: rgba(0, 0, 0, .55); border: 1px solid rgba(255, 255, 255, .25);
+  opacity: .55; cursor: default; user-select: none;
+}
+.go-ctl.open .go-pill { opacity: 1; }
+.go-more {
+  display: none; flex-direction: column; gap: 8px; min-width: 210px; padding: 10px 12px;
+  background: rgba(17, 17, 22, .94); border: 1px solid rgba(255, 255, 255, .18); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+}
+.go-ctl.open .go-more { display: flex; }
+.go-range { display: grid; grid-template-columns: auto 1fr 3.2em; align-items: center; gap: 8px; color: #d0d0d0; }
+.go-range input { width: 100%; accent-color: var(--primary); }
+.go-range output { text-align: right; font-family: var(--font-mono); }
+.go-key { color: #a8a8a8; }
+.go-more button { align-self: flex-start; background: #24242c; color: #f5f5f5; border-color: #3a3a44; }
+
+/* A browser pop-out: why there's no click-through, and the see-through link for OBS. */
+.go-note {
+  position: absolute; top: 44px; right: 10px; z-index: 40; max-width: 340px; padding: 12px 14px;
+  background: var(--card); border: 1px solid var(--input); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+  font-size: 13px;
+}
+.go-note p { margin: 0 0 8px; }
+.go-note code { display: block; margin-bottom: 8px; padding: 4px 6px; border-radius: 6px; background: var(--background); font-size: 12px; overflow-wrap: anywhere; }
+
+/* Channels (settings): the Game overlay hotkey, desktop app only. */
+.go-setting { margin-bottom: 16px; }
+.go-setting h2 { margin-top: 18px; }
+.go-hk-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.go-setting .hk-record { min-width: 210px; font-family: var(--font-mono); }
+.go-setting .hk-record.recording { outline: 2px solid #f5b041; }
+.go-setting .hk-warn { margin-top: 8px; font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); }
+.go-setting .hk-warn.bad { border-color: #e11d2e; color: #ff8a93; }
