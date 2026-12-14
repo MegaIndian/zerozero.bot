@@ -322,7 +322,7 @@ let switching: Promise<void> = Promise.resolve();
 
 /** Switches the whole app to another profile, in place: nothing restarts or reconnects but chat. */
 function switchProfile(id: string): Promise<void> {
-  switching = switching.then(async () => {
+  const attempt = switching.then(async () => {
     if (activeProfile().id === id) return;
     setActive(id);
     settings = await loadSettings();
@@ -335,7 +335,9 @@ function switchProfile(id: string): Promise<void> {
     console.log(`Switched to profile: ${activeProfile().label}`);
     emit({ type: 'profile', ...profileState() });
   });
-  return switching;
+  // Report this failure to its caller without blocking later switches.
+  switching = attempt.catch(() => {});
+  return attempt;
 }
 
 async function profilesApi(req: IncomingMessage, res: ServerResponse, path: string) {

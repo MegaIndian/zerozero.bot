@@ -7,10 +7,8 @@
 // - Never posts two timed messages within a minute of each other.
 // - Posted as the bot account if one is connected, otherwise your main account.
 // Saved in the app-data folder (timers.json), never in the project folder.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { profileList } from './profile-list.ts';
 import { randomUUID } from 'node:crypto';
-import { profileDataDir } from './settings.ts';
 import { fill, sendState, sendTwitchChat } from './commands.ts';
 import type { ChatMessage, Emit } from './types.ts';
 
@@ -38,13 +36,12 @@ let timers: Timer[] = [];
 let emit: Emit = () => {};
 let isLive = () => false;
 let tickTimer: NodeJS.Timeout | undefined;
-let saveTimer: NodeJS.Timeout | undefined;
 let lastAnyPost = 0;
 let wasLive = false;
 /** Per timer: when it last posted (or when its clock was last reset) and chat lines since. */
 const clock = new Map<string, { at: number; lines: number }>();
 
-const file = () => join(profileDataDir(), 'timers.json');
+const { load: readList, save, saveSoon } = profileList('timers', () => timers);
 const resetClock = (id: string) => clock.set(id, { at: Date.now(), lines: 0 });
 
 const int = (v: unknown, min: number, max: number, fallback: number) => {
@@ -71,7 +68,7 @@ export function cleanTimer(raw: any, existing?: Timer): Timer {
 
 async function load(): Promise<void> {
   try {
-    const raw = JSON.parse(await readFile(file(), 'utf8'));
+    const raw = await readList();
     timers = [];
     for (const t of Array.isArray(raw?.timers) ? raw.timers : []) {
       try {
@@ -83,18 +80,8 @@ async function load(): Promise<void> {
   } catch {
     timers = [];
   }
+  clock.clear();
   for (const t of timers) resetClock(t.id);
-}
-
-async function save(): Promise<void> {
-  clearTimeout(saveTimer);
-  await mkdir(profileDataDir(), { recursive: true });
-  await writeFile(file(), JSON.stringify({ version: 1, timers }, null, 2), 'utf8');
-}
-
-function saveSoon() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => save().catch((e) => console.error('Could not save timed messages:', e.message)), 3000);
 }
 
 // ---------- what the window calls ----------
@@ -183,7 +170,6 @@ let enabled: () => boolean = () => true;
 /** Loads the timed messages of the profile in use (after a profile switch); clocks start fresh. */
 export async function reloadTimers(): Promise<void> {
   await load();
-  clock.clear();
 }
 
 export async function initTimers(emitter: Emit, liveNow: () => boolean, isEnabled?: () => boolean): Promise<void> {

@@ -1,5 +1,6 @@
 // Start-up smoke test: launches the server with a temporary data directory,
 // verifies core endpoints return HTTP 200, and shuts the process down cleanly.
+import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,7 +24,7 @@ async function waitForReady(child: ChildProcess, logs: () => string): Promise<vo
     }
     try {
       const res = await fetch(`${BASE_URL}/api/stats`);
-      if (res.ok) return;
+      if (res.ok && logs().includes('zerozero.bot is running: ' + BASE_URL)) return;
     } catch {
       // Server not listening yet.
     }
@@ -52,6 +53,7 @@ async function main(): Promise<void> {
       ...process.env,
       PORT: String(PORT),
       ZEROZERO_BOT_DATA: tempDir,
+      ZZB_SECRET_SERVICE: 'ZeroZeroBotSmoke-' + process.pid,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -70,6 +72,16 @@ async function main(): Promise<void> {
       if (res.status !== 200) {
         throw new Error(`GET ${path} returned status ${res.status}, expected 200`);
       }
+    }
+    const switchTo = (id: string) => fetch(BASE_URL + '/api/profiles/switch', {
+      method: 'POST', headers: { Origin: BASE_URL, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    assert.equal((await switchTo('missing')).status, 400);
+    for (const id of ['test', 'stream']) {
+      const res = await switchTo(id);
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).active, id);
     }
     console.log(`smoke test passed (${ENDPOINTS.join(', ')} returned 200)`);
   } finally {

@@ -6,10 +6,8 @@
 // your main Twitch account (either needs the user:write:chat permission). Twitch turns links into clickable links by itself.
 // YouTube viewers can use commands too, but posting into YouTube chat needs a Google
 // sign-in that isn't built yet, so their commands are shown in the app only.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { profileList } from './profile-list.ts';
 import { randomUUID } from 'node:crypto';
-import { profileDataDir } from './settings.ts';
 import { bot, hasScope, helix, onAuthChange, signedInUser } from './twitch-auth.ts';
 import { normalizeTwitchChannel } from './twitch.ts';
 import { findBanned } from './banned-words.ts';
@@ -78,9 +76,8 @@ const lastRun = new Map<string, number>();
 /** Replies the bot sent recently, so its own message coming back through chat never triggers anything. */
 const recentReplies = new Map<string, number>();
 const broadcasterIds = new Map<string, string>();
-let saveTimer: NodeJS.Timeout | undefined;
 
-const file = () => join(profileDataDir(), 'commands.json');
+const { load: readList, save, saveSoon } = profileList('commands', () => commands);
 
 /** "link", "!Link " -> "!link". Words with no symbol in front get "!". */
 export function normalizeTrigger(input: string): string {
@@ -123,7 +120,7 @@ export function cleanCommand(raw: any, existing?: Command): Command {
 
 async function load(): Promise<void> {
   try {
-    const raw = JSON.parse(await readFile(file(), 'utf8'));
+    const raw = await readList();
     const list: Command[] = [];
     for (const c of Array.isArray(raw?.commands) ? raw.commands : []) {
       try {
@@ -137,18 +134,6 @@ async function load(): Promise<void> {
   } catch {
     commands = [];
   }
-}
-
-async function save(): Promise<void> {
-  clearTimeout(saveTimer);
-  await mkdir(profileDataDir(), { recursive: true });
-  await writeFile(file(), JSON.stringify({ version: 1, commands }, null, 2), 'utf8');
-}
-
-/** Use counts change on every run; write them at most every few seconds. */
-function saveSoon() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => save().catch((e) => console.error('Could not save commands:', e.message)), 3000);
 }
 
 // ---------- what the Commands window calls ----------
