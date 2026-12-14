@@ -99,7 +99,7 @@ Run `npm run check-privacy` to check every file at any time.
 Please keep these true in any change:
 
 - Listens only on `127.0.0.1`, never on the network.
-- No tracking, analytics or calls home (the update check asks GitHub for the latest release, nothing else).
+- No tracking, analytics or calls home (the update check asks GitHub for its releases, nothing else).
 - Sign-ins and keys go in the password store, never in a file.
 - Viewers using `!ask` or chat commands can never change settings or control OBS. The one exception is a counter's number: people the streamer ticked can change it, and it can show in the one OBS text source the streamer picked for it (only the words in it).
 

@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('zzbDesktopUpdate', {
   status: () => ipcRenderer.invoke('zzb-update', 'status'),
   check: () => ipcRenderer.invoke('zzb-update', 'check'),
   install: () => ipcRenderer.invoke('zzb-update', 'install'),
+  channel: (channel) => ipcRenderer.invoke('zzb-update', 'channel', channel),
 });
 
 // The little the chat screen may ask of the desktop app about pop-outs (public/popout.js).

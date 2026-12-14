@@ -13,12 +13,14 @@ import {
   moveOldDataDir,
   loadFeatureChoices,
   featureOn,
+  onBeta,
   setFeature,
   type Settings,
 } from './settings.ts';
 import {
   DEFAULT_PROFILE,
   FEATURES,
+  backupBeforeBeta,
   activeProfile,
   createProfile,
   deleteProfile,
@@ -30,7 +32,7 @@ import {
   type FeatureId,
 } from './profiles.ts';
 import { resetChangeLog } from './ai-build.ts';
-import { startTwitch } from './twitch.ts';
+import { normalizeTwitchChannel, startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
 import { authState, bot, cancelLogin, hasScope, initAuth, onAuthChange, signedInUser, signOut, startLogin } from './twitch-auth.ts';
@@ -97,12 +99,29 @@ import {
   undoChange,
   upsertCounter,
 } from './counters.ts';
+import {
+  addTranscript,
+  autoState,
+  clearSuggestions,
+  featureSwitchedOff as autoSwitchedOff,
+  featureSwitchedOn as autoSwitchedOn,
+  initAutoPredictions,
+  onChatForAuto,
+  reloadAutoPredictions,
+  removeSuggestion,
+  saveAutoSettings,
+  settleByHand,
+  tick as autoCheckNow,
+} from './auto-predictions.ts';
+import { addChat, chatsState, initChats, inOrder, reloadChats, removeChat, removeGroup, saveGroup, stamp } from './other-chats.ts';
+import { addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
-  status: () => { current: string; state: string; version?: string; percent?: number; detail?: string };
+  status: () => { current: string; channel: string; state: string; version?: string; older?: boolean; percent?: number; detail?: string };
   check: () => Promise<void>;
   install: () => void;
+  setChannel: (channel: string) => Promise<void>;
 };
 
 const HOST = '127.0.0.1';
@@ -116,16 +135,25 @@ const lastStatus: Partial<Record<Platform, StatusEvent>> = {};
 const lastViewers: Partial<Record<Platform, ViewersEvent>> = {};
 let sources: ChatSource[] = [];
 await moveOldDataDir();
+// Before anything below reads or changes the settings.
+if (process.versions.electron) backupBeforeBeta(onBeta());
 startProfileFromArgs();
 let settings: Settings = await loadSettings();
 await loadFeatureChoices();
 let lastPredictionEvent: BotEvent | null = null;
+
+/** To every open page, and nothing else: other people's chat goes only here (other-chats.ts). */
+function sendToPages(event: BotEvent) {
+  const data = `data: ${JSON.stringify(event)}\n\n`;
+  for (const res of clients) res.write(data);
+}
 
 function emit(event: BotEvent) {
   if (event.type === 'chat') {
     if (aiSettings().saveChat) logChat(event);
     if (featureOn('ai')) onChat(event);
     onChatForStage(event);
+    if (autoOn()) onChatForAuto(event);
   }
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
@@ -142,15 +170,18 @@ function emit(event: BotEvent) {
     event.type === 'tts-log' ||
     event.type === 'obs' ||
     event.type === 'obs-hotkeys' ||
-    event.type === 'counters'
+    event.type === 'counters' ||
+    event.type === 'autopredict' ||
+    event.type === 'autopredict-line' ||
+    event.type === 'people'
   ) {
-    /* replayed from authState() / feedState() / ttsState() / obsState(); activity, the TTS log and counters are loaded by their windows */
+    /* replayed from authState() / feedState() / ttsState() / obsState(); activity, the TTS log, counters and people are loaded by their windows */
   } else {
+    stamp(event);
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
   }
-  const data = `data: ${JSON.stringify(event)}\n\n`;
-  for (const res of clients) res.write(data);
+  sendToPages(event);
   if (event.type === 'chat' && featureOn('commands')) {
     handleChat(event);
     noteChat(event);
@@ -177,6 +208,9 @@ onAuthChange(() => {
 
 // Ask AI, the stats API and MCP (ai-routes.ts) read live counts and the channel from here.
 await initAi(emit);
+// AI auto-Predictions (auto-predictions.ts) needs Predictions on too.
+const autoOn = () => featureOn('autoPredictions') && featureOn('predictions');
+await initAutoPredictions(emit, autoOn);
 setLiveSource(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
 // On-stream text and alerts (onstream.ts), shown at /stage.html.
 await initOnStream(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
@@ -187,6 +221,10 @@ await initHotkeys(emit, () => featureOn('obs'));
 // Counters (counters.ts) are typed like commands and live in the Commands window, so they need both.
 const countersOn = () => featureOn('counters') && featureOn('commands');
 await initCounters(emit, countersOn);
+// Notes on people and the streamer's own buttons on chat messages (people.ts).
+await initPeople(emit, () => normalizeTwitchChannel(settings.twitchChannel));
+// Other people's chats, next to yours (other-chats.ts).
+await initChats(sendToPages, () => settings);
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -233,6 +271,7 @@ function profileState() {
     active: me.id,
     label: me.label,
     newFeaturesOn: me.newFeaturesOn,
+    beta: onBeta(),
     isDefault: me.id === DEFAULT_PROFILE,
     profiles: listProfiles().map((p) => ({ ...p, isDefault: p.id === DEFAULT_PROFILE })),
     features: (Object.keys(FEATURES) as FeatureId[]).map((id) => ({
@@ -253,7 +292,7 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions(), reloadButtons(), reloadChats()]);
     obsProfileChanged();
     resetChangeLog();
     history.length = 0;
@@ -287,7 +326,10 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
           label: body.label === undefined ? undefined : String(body.label),
           newFeaturesOn: typeof body.newFeaturesOn === 'boolean' ? body.newFeaturesOn : undefined,
         });
-        if (typeof body.newFeaturesOn === 'boolean') countersSwitched(); // it can switch counters on or off too
+        if (typeof body.newFeaturesOn === 'boolean') {
+          countersSwitched(); // it can switch counters and other chats on or off too
+          await reloadChats();
+        }
         break;
       case '/api/profiles/delete':
         return sendJson(res, 200, { keptAt: deleteProfile(String(body.id ?? '')), ...profileState() });
@@ -297,6 +339,11 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         await setFeature(f, body.on);
         if (f === 'tts' && !body.on) ttsStopAll();
         if (f === 'counters' || f === 'commands') countersSwitched();
+        if (f === 'autoPredictions' || f === 'predictions') {
+          if (!body.on) autoSwitchedOff();
+          else if (autoOn()) autoSwitchedOn();
+        }
+        if (f === 'chats') await reloadChats();
         if (f === 'obs') {
           obsProfileChanged();
           applyHotkeys();
@@ -319,9 +366,12 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
 const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/controls', 'controls'],
   ['/api/predictions', 'predictions'],
+  ['/api/autopredict', 'autoPredictions'],
   ['/api/commands', 'commands'],
   ['/api/timers', 'commands'],
   ['/api/counters', 'counters'],
+  ['/api/people', 'people'],
+  ['/api/chats', 'chats'],
   ['/api/viewers/history', 'viewerGraph'],
   ['/api/ai/', 'ai'],
   ['/api/onstream/', 'onstream'],
@@ -359,8 +409,10 @@ const server = createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify(ttsState())}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'obs', ...obsState() })}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'obs-hotkeys', hotkeys: listHotkeys(), status: hotkeyStatus() })}\n\n`);
+      if (autoOn()) res.write(`data: ${JSON.stringify(autoState())}\n\n`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
-      for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
+      res.write(`data: ${JSON.stringify(chatsState())}\n\n`);
+      for (const e of inOrder(history)) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
       req.on('close', () => {
@@ -457,6 +509,37 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
+    // AI auto-Predictions: the window's settings and buttons, and the transcript from the page that listens.
+    if (url.pathname.startsWith('/api/autopredict')) {
+      if (!featureOn('predictions')) return sendJson(res, 404, { error: 'Turn on Twitch Predictions in this profile first.' });
+      if (req.method === 'GET' && url.pathname === '/api/autopredict') return sendJson(res, 200, autoState());
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        switch (url.pathname) {
+          case '/api/autopredict/settings':
+            return sendJson(res, 200, await saveAutoSettings(body));
+          case '/api/autopredict/transcript':
+            return sendJson(res, 200, addTranscript(String(body.clientId ?? '').slice(0, 64), String(body.text ?? ''), Number(body.spokenAt)));
+          case '/api/autopredict/settle':
+            await settleByHand(body.outcomeId ? String(body.outcomeId) : null);
+            return sendJson(res, 200, autoState());
+          case '/api/autopredict/check':
+            await autoCheckNow(true);
+            return sendJson(res, 200, autoState());
+          case '/api/autopredict/suggestions/remove':
+            removeSuggestion(String(body.id ?? ''));
+            return sendJson(res, 200, autoState());
+          case '/api/autopredict/suggestions/clear':
+            clearSuggestions();
+            return sendJson(res, 200, autoState());
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
+    }
+
     if (url.pathname === '/api/moderation') {
       if (req.method === 'GET') return sendJson(res, 200, moderationState());
       if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
@@ -465,6 +548,65 @@ const server = createServer(async (req, res) => {
       } catch (err) {
         return sendJson(res, 400, { error: (err as Error).message });
       }
+    }
+
+    if (url.pathname.startsWith('/api/chats')) {
+      if (req.method === 'GET' && url.pathname === '/api/chats') return sendJson(res, 200, chatsState());
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      try {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        if (url.pathname === '/api/chats/add') return sendJson(res, 200, { added: (await addChat(body)).id, ...chatsState() });
+        if (url.pathname === '/api/chats/group') return sendJson(res, 200, { saved: (await saveGroup(body)).id, ...chatsState() });
+        if (url.pathname === '/api/chats/group/remove') {
+          await removeGroup(String(body.id ?? ''));
+          return sendJson(res, 200, chatsState());
+        }
+        if (url.pathname === '/api/chats/remove') {
+          await removeChat(String(body.id ?? ''));
+          return sendJson(res, 200, chatsState());
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
+    }
+
+    if (url.pathname.startsWith('/api/people')) {
+      if (req.method === 'GET' && url.pathname === '/api/people') return sendJson(res, 200, peopleState());
+      if (req.method === 'GET' && url.pathname === '/api/people/past') {
+        try {
+          return sendJson(res, 200, await pastRemovals(Object.fromEntries(url.searchParams)));
+        } catch (err) {
+          return sendJson(res, 400, { error: (err as Error).message });
+        }
+      }
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      let done = {};
+      try {
+        switch (url.pathname) {
+          case '/api/people/note':
+            await addNote(body);
+            break;
+          case '/api/people/note/remove':
+            await removeNote(body);
+            break;
+          case '/api/people/press':
+            done = await pressButton(body);
+            break;
+          case '/api/people/button':
+            await upsertButton(body);
+            break;
+          case '/api/people/button/delete':
+            await deleteButton(String(body.id ?? ''));
+            break;
+          default:
+            return sendJson(res, 404, { error: 'Unknown request.' });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 200, { ...done, ...peopleState() });
     }
 
     if (await handleControls(req, res, url, { allowedChange, readBody, sendJson })) return;
@@ -608,14 +750,21 @@ const server = createServer(async (req, res) => {
 
     // Updates: only the desktop app can update itself; it plugs in this hook
     // before starting the server. Run from source (`npm start`), there is none.
-    if (url.pathname === '/api/update' || url.pathname === '/api/update/check' || url.pathname === '/api/update/install') {
+    if (['/api/update', '/api/update/check', '/api/update/install', '/api/update/channel'].includes(url.pathname)) {
       const hook = (globalThis as { __zzbUpdate?: UpdateHook }).__zzbUpdate;
       if (!hook) return sendJson(res, 200, { desktop: false });
       const status = async () => ({ desktop: true, ...hook.status(), live: (await liveNow()).live });
       if (url.pathname === '/api/update' && req.method === 'GET') return sendJson(res, 200, await status());
       if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
-      if (url.pathname === '/api/update/check') await hook.check();
-      else hook.install();
+      if (url.pathname === '/api/update/channel') {
+        try {
+          const { channel } = JSON.parse((await readBody(req)) || '{}');
+          await hook.setChannel(channel);
+        } catch (err) {
+          return sendJson(res, 400, { error: (err as Error).message });
+        }
+      } else if (url.pathname === '/api/update/check') await hook.check();
+      else if (url.pathname === '/api/update/install') hook.install();
       return sendJson(res, 200, await status());
     }
 

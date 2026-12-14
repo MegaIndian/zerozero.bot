@@ -15,7 +15,7 @@
 // /?popout=chat&seethrough=40 only gives the see-through look, e.g. for an OBS Browser Source.
 (() => {
   const params = new URLSearchParams(location.search);
-  if (params.has('overlay')) return;
+  if (params.has('overlay') || params.has('chat')) return; // ?chat= is already a window of its own
 
   const PANELS = { chat: 'Chat', activity: 'Activity' };
   const mine = Object.hasOwn(PANELS, params.get('popout')) ? params.get('popout') : null;

@@ -4,10 +4,11 @@
 // window instead of a browser tab. Closing the window keeps the bot running in
 // the tray / menu bar; Quit from there stops it.
 import { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from 'electron';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RELEASES, createUpdates } from './updates.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -80,6 +81,10 @@ async function start() {
     process.argv.push('--no-open'); // the app has its own window; don't open a browser tab
     // The chat screen's Update button talks to this through the server (/api/update).
     globalThis.__zzbUpdate = updateHook;
+    // Beta testers also get the features still marked new (featureOn in src/settings.ts).
+    // Read once: switching channels never turns something on in the middle of a stream.
+    if (updates.status().channel === 'beta') process.env.ZZB_BETA = '1';
+    else delete process.env.ZZB_BETA;
     // OBS hotkeys that work while a game has focus, on Windows, Mac and Linux (src/hotkeys.ts).
     globalThis.zzbGlobalShortcut = globalShortcut;
     // Keys the app keeps for itself, so an OBS hotkey can't take them (and the other way round).
@@ -88,10 +93,11 @@ async function start() {
   }
   // The same thing straight from the window, for when the bot was already
   // running and its server has no hook. Only our own pages may ask.
-  ipcMain.handle('zzb-update', async (event, action) => {
+  ipcMain.handle('zzb-update', async (event, action, channel) => {
     if (!isOurs(event.senderFrame?.url)) throw new Error('Not allowed.');
     if (action === 'check') await updateHook.check();
     else if (action === 'install') updateHook.install();
+    else if (action === 'channel') await updateHook.setChannel(channel);
     return updateHook.status();
   });
   await waitForServer();
@@ -544,134 +550,73 @@ function makeTray() {
 }
 
 // --- Updates -----------------------------------------------------------------
-// Windows and Linux: new versions download in the background from GitHub
-// Releases and install when the app quits (never in the middle of a stream);
-// the tray offers "Restart to update" once one is ready.
-// Mac: the app isn't signed, so macOS won't let it replace itself; the tray
-// offers "Download" instead, which opens the release page.
-// The only thing sent is the request for the latest release; nothing about the
-// user, their channels or their computer.
-const RELEASES = 'https://github.com/MegaIndian/zerozero.bot/releases/latest';
+// The work is in updates.mjs; this connects it to the tray and the chat screen.
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 let rebuildTray = () => {};
-let update = { state: 'idle' }; // idle | checking | none | available | ready | error
+
+// Stable or Beta, picked at the bottom of the sidebar. It belongs to the app, not
+// to a profile, so it sits in the app's own folder.
+const channelFile = () => join(app.getPath('userData'), 'update-channel.json');
+function savedChannel() {
+  try {
+    return JSON.parse(readFileSync(channelFile(), 'utf8')).channel;
+  } catch {
+    return undefined; // never picked
+  }
+}
+
+const updates = createUpdates({
+  current: app.getVersion(),
+  packaged: app.isPackaged && !process.env.ZZ_SNAPSHOT,
+  savedChannel: savedChannel(),
+  saveChannel(channel) {
+    mkdirSync(app.getPath('userData'), { recursive: true });
+    writeFileSync(channelFile(), JSON.stringify({ channel }), 'utf8');
+  },
+  loadUpdater: async () => (await import('electron-updater')).default.autoUpdater,
+  openLink: (url) => shell.openExternal(url),
+  testFeed: process.env.ZZB_UPDATE_FEED,
+  onChange: () => rebuildTray(),
+});
 
 // What the chat screen's Update button can see and do.
 const updateHook = {
-  status: () => ({
-    current: app.getVersion(),
-    state: app.isPackaged ? update.state : 'unpackaged',
-    version: update.version,
-    percent: update.percent,
-    detail: update.detail,
-    platform: process.platform,
-    outside: outsideBot,
-  }),
-  check: () => checkForUpdates(),
+  status: () => ({ ...updates.status(), outside: outsideBot }),
+  check: updates.check,
+  setChannel: updates.setChannel,
   install: installUpdate,
 };
 
-function setUpdate(next) {
-  update = next;
-  rebuildTray();
+function installUpdate() {
+  if (updates.install()) quitting = true;
 }
 
-function newer(a, b) {
-  const pa = a.replace(/^v/, '').split(/[.-]/).map(Number);
-  const pb = b.replace(/^v/, '').split(/[.-]/).map(Number);
-  for (let i = 0; i < 3; i++) {
-    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
-  }
-  return false;
-}
-
-// electron-updater throws these when GitHub has no published release yet, e.g.
-// while the newest release is still a draft (its files aren't public, so
-// latest.yml is a 404). There's nothing newer, so say so rather than an error.
-const NO_RELEASE_CODES = new Set(['ERR_UPDATER_NO_PUBLISHED_VERSIONS', 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND']);
-function setUpdateError(err) {
-  if (NO_RELEASE_CODES.has(err?.code)) setUpdate({ state: 'none' });
-  else setUpdate({ state: 'error', detail: err?.message });
-}
-
-let updater = null;
-async function checkForUpdates(manual = false) {
-  if (!app.isPackaged || process.env.ZZ_SNAPSHOT) return;
-  if (['checking', 'downloading', 'ready'].includes(update.state)) return; // already on it
-  setUpdate({ state: 'checking' });
-  try {
-    if (process.platform === 'darwin') {
-      const res = await fetch('https://api.github.com/repos/MegaIndian/zerozero.bot/releases/latest', {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'zerozero.bot-updater' },
-      });
-      if (res.status === 404) return setUpdate({ state: 'none' });
-      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-      const { tag_name: tag, html_url: url, assets = [] } = await res.json();
-      // The .dmg for this Mac's chip, so Update downloads it straight away.
-      const dmg = assets.find((a) => a.name?.endsWith(`-mac-${process.arch}.dmg`))?.browser_download_url;
-      if (tag && newer(tag, app.getVersion())) setUpdate({ state: 'available', version: tag.replace(/^v/, ''), url: dmg || url });
-      else setUpdate({ state: 'none' });
-    } else {
-      if (!updater) {
-        ({ autoUpdater: updater } = (await import('electron-updater')).default);
-        updater.autoDownload = true;
-        updater.autoInstallOnAppQuit = true;
-        updater.allowPrerelease = false; // stable releases only
-        // Testing only: point at a local folder of release files instead of GitHub.
-        if (process.env.ZZB_UPDATE_FEED) updater.setFeedURL({ provider: 'generic', url: process.env.ZZB_UPDATE_FEED });
-        updater.on('update-available', (i) => setUpdate({ state: 'downloading', version: i.version, percent: 0 }));
-        updater.on('download-progress', (p) => {
-          const percent = Math.floor(p.percent);
-          if (percent !== update.percent) setUpdate({ state: 'downloading', version: update.version, percent });
-        });
-        updater.on('update-not-available', () => setUpdate({ state: 'none' }));
-        updater.on('update-downloaded', (i) => setUpdate({ state: 'ready', version: i.version }));
-        updater.on('error', setUpdateError);
-      }
-      const result = await updater.checkForUpdates();
-      // The background download reports failure through the 'error' event;
-      // catch its promise too so it isn't logged as unhandled.
-      result?.downloadPromise?.catch(() => {});
-    }
-  } catch (err) {
-    setUpdateError(err);
-  }
-  if (!manual) return;
-  if (update.state === 'none') {
-    dialog.showMessageBox({ message: `zerozero.bot ${app.getVersion()} is the newest version.`, buttons: ['OK'] });
-  } else if (update.state === 'error') {
+async function checkFromTray() {
+  await updates.check();
+  const { state, current, detail } = updates.status();
+  if (state === 'none') {
+    dialog.showMessageBox({ message: `zerozero.bot ${current} is the newest version.`, buttons: ['OK'] });
+  } else if (state === 'error') {
     dialog.showMessageBox({
       message: 'Couldn\'t check for updates.',
-      detail: `${update.detail || 'No answer from GitHub.'}\n\nYou can always get the newest version from ${RELEASES}`,
+      detail: `${detail || 'No answer from GitHub.'}\n\nYou can always get the newest version from ${RELEASES}`,
       buttons: ['OK'],
     });
   }
 }
 
-// The Update button: restart into a downloaded update (Windows, Linux), open
-// the new .dmg (Mac), or check now if nothing is waiting.
-function installUpdate() {
-  if (update.state === 'ready' && updater) {
-    quitting = true;
-    setImmediate(() => updater.quitAndInstall(false, true)); // silent install, reopen after
-  } else if (update.state === 'available') {
-    shell.openExternal(update.url || RELEASES);
-  } else {
-    checkForUpdates();
-  }
-}
-
 function startUpdateChecks() {
-  setTimeout(() => checkForUpdates(), 15000);
-  setInterval(() => checkForUpdates(), SIX_HOURS);
+  setTimeout(updates.check, 15000);
+  setInterval(updates.check, SIX_HOURS);
 }
 
 function updateMenuItems() {
   if (!app.isPackaged) return [];
   const items = [];
+  const update = updates.status();
   if (update.state === 'ready') {
     items.push({
-      label: `Restart to update to ${update.version}`,
+      label: `Restart to ${update.older ? 'go back' : 'update'} to ${update.version}`,
       click: installUpdate,
     });
   } else if (update.state === 'available') {
@@ -681,7 +626,7 @@ function updateMenuItems() {
   } else if (update.state === 'checking') {
     items.push({ label: 'Checking for updates…', enabled: false });
   } else {
-    items.push({ label: 'Check for updates', click: () => checkForUpdates(true) });
+    items.push({ label: 'Check for updates', click: checkFromTray });
   }
   items.push({ label: `Version ${app.getVersion()}`, enabled: false }, { type: 'separator' });
   return items;

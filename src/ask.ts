@@ -197,6 +197,15 @@ async function getClient() {
   return client;
 }
 
+/** The Claude client and SDK, for other AI features that use the same key (auto-predictions.ts). */
+export async function anthropicClient(): Promise<{ client: any; sdk: any }> {
+  const c = await getClient();
+  return { client: c, sdk };
+}
+
+/** Is there a key for Claude? */
+export const hasAnthropicKey = () => Boolean(apiKey());
+
 /** Models that accept server-side refusal fallbacks ("default" routing). */
 const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2']);
 

@@ -448,6 +448,15 @@ body[data-profile="other"] #sidebar { box-shadow: inset 3px 0 0 var(--warning); 
 .update[data-state="available"] .update-button:hover { background: color-mix(in srgb, var(--primary) 88%, #fff); }
 .update[data-confirm] .update-button { background: var(--warning); border-color: var(--warning); color: #111; }
 .update-note { font-size: 11px; color: var(--muted-foreground); padding: 0 2px; }
+/* Stable | Beta: which versions the app gets. */
+.update-channel { display: flex; margin-top: 4px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.update-channel button {
+  flex: 1; font-size: 12px; padding: 4px 8px; border: 0; border-radius: 0;
+  background: transparent; color: var(--muted-foreground); cursor: pointer;
+}
+.update-channel button:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
+.update-channel button[aria-pressed="true"] { background: var(--active); color: var(--foreground); font-weight: 600; }
+.update-channel #channel-beta[aria-pressed="true"] { background: var(--warning-surface); color: var(--warning); }
 
 /* ---------- pop-outs (popout.js) ---------- */
 .popout-btn { margin-left: auto; flex: none; white-space: nowrap; font-size: 12px; padding: 3px 10px; color: var(--muted-foreground); }
@@ -458,7 +467,7 @@ body[data-profile="other"] #sidebar { box-shadow: inset 3px 0 0 var(--warning); 
   color: var(--muted-foreground); font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
 }
 .popped-note span { color: var(--foreground); }
-body.chat-popped #chat, body.chat-popped #resume, body.chat-popped #overlay-viewers { display: none !important; }
+body.chat-popped #chats, body.chat-popped #chats-note, body.chat-popped #chat, body.chat-popped #resume, body.chat-popped #overlay-viewers { display: none !important; }
 dialog.popped > :not(.dlg-head):not(.popped-note) { display: none !important; }
 dialog.popped .popped-note { margin: 4px 0 0; }
 
@@ -468,7 +477,7 @@ body.popout #bar { display: flex; height: 40px; padding: 0 10px 0 14px; }
 body.popout #bar .crumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .popout-tools { margin-left: auto; display: flex; align-items: center; gap: 12px; flex: none; }
 .popout-tools button { font-size: 12px; padding: 3px 10px; }
-body.popout-activity #chat, body.popout-activity #resume { display: none !important; }
+body.popout-activity #chats, body.popout-activity #chats-note, body.popout-activity #chat, body.popout-activity #resume { display: none !important; }
 body.popout-activity dialog.act-dlg {
   position: static; display: flex; flex: 1; min-height: 0; width: auto; max-width: none; max-height: none;
   margin: 0; border: 0; border-radius: 0; padding: 12px 14px;
@@ -484,7 +493,7 @@ body.popout-activity dialog.act-dlg > .dlg-head { display: none; }
 /* Always dark behind the chat, so names keep their bright colors when the computer is in light mode. */
 body.game-overlay { color-scheme: dark; background: rgba(10, 10, 12, var(--go-alpha, .4)); color: #f5f5f5; overflow: hidden; }
 body.game-overlay #shell, body.game-overlay #main { background: transparent; min-height: 0; }
-body.game-overlay #bar, body.game-overlay #resume, body.game-overlay .empty, body.game-overlay .popped-note { display: none !important; }
+body.game-overlay #chats, body.game-overlay #chats-note, body.game-overlay #bar, body.game-overlay #resume, body.game-overlay .empty, body.game-overlay .popped-note { display: none !important; }
 body.game-overlay #chat { min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 6px 0; }
 body.game-overlay .msg { text-shadow: 0 1px 2px #000, 0 0 4px #000; border-left-width: 3px; }
 body.game-overlay .msg:hover, body.game-overlay .msg.highlight { background: transparent; }
@@ -535,3 +544,4 @@ body.game-overlay #mod-tools, body.game-overlay #mod-result { display: none !imp
 
 /* With a panel open the header is narrow: the line under the title gives way, not the buttons. */
 #bar .crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#add-chat { flex: none; white-space: nowrap; }

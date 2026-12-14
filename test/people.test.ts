@@ -1,0 +1,126 @@
+// Notes on people and the streamer's own buttons: what is saved, what is refused, and what a press does.
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { baseDir, createProfile, profileDir, setActive } from '../src/profiles.ts';
+import { initCommands } from '../src/commands.ts';
+import { countersState, initCounters, upsertCounter } from '../src/counters.ts';
+import { addNote, cleanButton, deleteButton, initPeople, loadPeople, PEOPLE_LIMITS, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from '../src/people.ts';
+
+let events: any[] = [];
+const emit = (e: any) => void events.push(e);
+await initCommands(emit, () => 'test_channel');
+await initCounters(emit, () => true);
+await initPeople(emit, () => 'test_channel');
+
+const OWL = { platform: 'twitch', userId: '123', user: 'NightOwl' } as const;
+const notes = (userId = '123') => peopleState().people.find((p) => p.userId === userId)?.notes.map((n) => n.text) ?? [];
+const notesFile = () => join(baseDir(), 'people-notes.json');
+
+beforeEach(async () => {
+  setActive('stream');
+  await reloadButtons();
+  for (const b of peopleState().buttons) await deleteButton(b.id);
+  for (const p of peopleState().people) for (const n of p.notes) await removeNote({ ...p, id: n.id });
+  events = [];
+});
+
+test('a note is kept by account, newest first, through a restart and a new name', async () => {
+  await addNote({ ...OWL, text: ' likes horror games ' });
+  await addNote({ ...OWL, user: 'DayOwl', text: 'warned about spoilers' });
+  await loadPeople();
+  assert.deepEqual(notes(), ['warned about spoilers', 'likes horror games']);
+  assert.equal(peopleState().people.length, 1);
+  assert.equal(peopleState().people[0].user, 'DayOwl');
+});
+
+test('the same ID on the other platform is someone else', async () => {
+  await addNote({ ...OWL, text: 'a' });
+  await addNote({ ...OWL, platform: 'youtube', text: 'b' });
+  assert.equal(peopleState().people.length, 2);
+});
+
+test('removing the last note forgets the person', async () => {
+  const n = await addNote({ ...OWL, text: 'a' });
+  await removeNote({ ...OWL, id: n.id });
+  assert.deepEqual(peopleState().people, []);
+  await assert.rejects(removeNote({ ...OWL, id: n.id }), /already removed/);
+});
+
+test('the event every page gets, the overlay too, never has the note in it', async () => {
+  await addNote({ ...OWL, text: 'private words' });
+  assert.deepEqual(events, [{ type: 'people' }]);
+});
+
+test('refuses empty or long notes and messages with no account', async () => {
+  await assert.rejects(addNote({ ...OWL, text: '  ' }), /Write the note/);
+  await assert.rejects(addNote({ ...OWL, text: 'x'.repeat(PEOPLE_LIMITS.noteMax + 1) }), /too long/);
+  await assert.rejects(addNote({ ...OWL, userId: '', text: 'a' }), /no account ID/);
+  await assert.rejects(addNote({ ...OWL, userId: '../x', text: 'a' }), /no account ID/);
+  await assert.rejects(addNote({ ...OWL, platform: 'other', text: 'a' }), /Unknown platform/);
+});
+
+test('a damaged notes file is copied before it is written over', async () => {
+  writeFileSync(notesFile(), '{"people": [');
+  await loadPeople();
+  await addNote({ ...OWL, text: 'new' });
+  assert.equal(readFileSync(join(baseDir(), 'people-notes-unreadable.json'), 'utf8'), '{"people": [');
+  assert.deepEqual(notes(), ['new']);
+});
+
+test('checks a button before saving it', () => {
+  assert.throws(() => cleanButton({ label: '', action: 'say', text: 'hi' }), /name/);
+  assert.throws(() => cleanButton({ label: 'x'.repeat(21), action: 'say', text: 'hi' }), /too long/);
+  assert.throws(() => cleanButton({ label: 'a', action: 'obs', text: 'hi' }), /what the button does/);
+  assert.throws(() => cleanButton({ label: 'a', action: 'say', text: ' ' }), /what the bot should say/);
+  assert.throws(() => cleanButton({ label: 'a', action: 'note' }), /note it should add/);
+  assert.throws(() => cleanButton({ label: 'a', action: 'timeout', seconds: 0 }), /14 days/);
+  assert.throws(() => cleanButton({ label: 'a', action: 'timeout', seconds: 1_209_601 }), /14 days/);
+  assert.throws(() => cleanButton({ label: 'a', action: 'counter' }), /Pick a counter/);
+});
+
+test('a note button fills in the name and counts its presses', async () => {
+  const b = await upsertButton({ label: 'Warn', action: 'note', text: 'Warned {user}, press {count}' });
+  const done = await pressButton({ id: b.id, ...OWL });
+  await pressButton({ id: b.id, ...OWL });
+  assert.equal(done.undo, false);
+  assert.deepEqual(notes(), ['Warned NightOwl, press 2', 'Warned NightOwl, press 1']);
+  await reloadButtons();
+  assert.equal(peopleState().buttons[0].uses, 2);
+});
+
+test('a counter button moves the counter, and says so when it is gone', async () => {
+  const c = await upsertCounter({ name: 'saves', total: 5, stream: 1 });
+  const b = await upsertButton({ label: 'Save', action: 'counter', counterId: c.id, by: 1 });
+  const { result } = await pressButton({ id: b.id, ...OWL });
+  assert.equal(result, 'saves: 2 this stream, 6 total');
+  assert.equal(countersState().counters.find((x) => x.id === c.id)!.total, 6);
+  await upsertButton({ ...b, counterId: 'gone' });
+  await assert.rejects(pressButton({ id: b.id, ...OWL }), /counter was deleted/);
+});
+
+test('say and timeout buttons explain what is missing, and a failed press is not counted', async () => {
+  const say = await upsertButton({ label: 'Hi', action: 'say', text: 'Hi {user}' });
+  const out = await upsertButton({ label: 'Spoiler', action: 'timeout', seconds: 300, text: 'Spoilers' });
+  await assert.rejects(pressButton({ id: say.id, ...OWL }), /Connect a Twitch account/);
+  await assert.rejects(pressButton({ id: say.id, ...OWL, platform: 'youtube' }), /YouTube chat yet/);
+  await assert.rejects(pressButton({ id: out.id, ...OWL }), /Connect Twitch first/);
+  assert.deepEqual(peopleState().buttons.map((b) => b.uses), [0, 0]);
+});
+
+test('buttons belong to a profile and are copied with it; notes are the same in all', async () => {
+  await upsertButton({ label: 'Hi', action: 'say', text: 'Hi' });
+  await addNote({ ...OWL, text: 'a' });
+  const copy = createProfile({ label: 'Copy', copyFrom: 'stream', newFeaturesOn: true });
+  assert.ok(existsSync(join(profileDir(copy.id), 'chat-buttons.json')));
+  setActive('test');
+  await reloadButtons();
+  assert.deepEqual(peopleState().buttons, []);
+  assert.deepEqual(notes(), ['a']);
+});
+
+test('no more than the most buttons', async () => {
+  for (let i = 0; i < PEOPLE_LIMITS.buttons; i++) await upsertButton({ label: `b${i}`, action: 'note', text: 'x' });
+  await assert.rejects(upsertButton({ label: 'more', action: 'note', text: 'x' }), /most buttons/);
+});
