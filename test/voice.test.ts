@@ -179,7 +179,7 @@ test('programs start without a shell', async () => {
   assert.deepEqual(await steamGames(root), [{ id: 'steam:252490', name: 'Rust (Steam)' }]);
 });
 
-test('Minecraft: commands get a place, and RCON logs in, runs and reports', async () => {
+test('Minecraft: commands get a place, and RCON logs in, runs and reports', async (t) => {
   assert.equal(serverCommand('summon tnt ~ ~3 ~', 'viewer_01'), 'execute as viewer_01 at @s run summon tnt ~ ~3 ~');
   assert.equal(serverCommand('give {player} diamond', 'viewer_01'), 'give viewer_01 diamond');
   assert.equal(serverCommand('time set night', ''), 'time set night');
@@ -209,19 +209,21 @@ test('Minecraft: commands get a place, and RCON logs in, runs and reports', asyn
     });
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { if (server.listening) server.close(); });
   const port = (server.address() as { port: number }).port;
   assert.equal(await rcon({ host: '127.0.0.1', port, password: 'right', command: 'summon tnt' }), 'Summoned new Primed TNT');
   assert.deepEqual(got, ['summon tnt']);
   await assert.rejects(rcon({ host: '127.0.0.1', port, password: 'wrong', command: 'x' }), /refused the RCON password/);
+  const store = { saveSecret: async () => {}, deleteSecret: async () => {} };
   // The password only ever goes to the server it was typed for.
-  await saveMinecraft({ host: '127.0.0.1', port, player: 'viewer_01', password: 'right' });
+  await saveMinecraft({ host: '127.0.0.1', port, player: 'viewer_01', password: 'right' }, store);
   assert.equal(await runOnServer('time set night'), 'Summoned new Primed TNT');
   await saveMinecraft({ port: port === 65_000 ? 65_001 : 65_000 });
   assert.equal(minecraftState().hasPassword, false);
   await assert.rejects(runOnServer('time set night'), /Add the RCON password/);
   await saveMinecraft({ port });
   assert.equal(minecraftState().hasPassword, true);
-  await saveMinecraft({ password: '' });
+  await saveMinecraft({ password: '' }, store);
   server.close();
   await assert.rejects(rcon({ host: '127.0.0.1', port, password: 'x', command: 'x' }), /Couldn't reach/);
 });

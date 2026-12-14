@@ -2,10 +2,10 @@
 // plain file and never in the project folder:
 //   macOS   -> Keychain (`security` command)
 //   Windows -> a file encrypted with Windows DPAPI (only your Windows account can read it)
-//   Linux   -> Secret Service (`secret-tool`), or a file only you can read if that's missing
+//   Linux   -> Secret Service (`secret-tool`), legacy files remain readable
 // Tokens never leave the local server process; the chat screen never sees them.
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dataDir } from './settings.ts';
 
@@ -21,7 +21,10 @@ function run(cmd: string, args: string[], input?: string): Promise<string> {
       if (err) reject(err);
       else resolve(stdout.toString());
     });
-    if (input !== undefined) child.stdin?.end(input);
+    if (input !== undefined) {
+      child.stdin?.on('error', reject);
+      child.stdin?.end(input);
+    }
   });
 }
 
@@ -52,10 +55,7 @@ export async function saveSecret(account: string, value: string): Promise<void> 
   try {
     await run('secret-tool', ['store', `--label=${SERVICE} ${account}`, 'service', SERVICE, 'account', account], value);
   } catch {
-    console.warn('No Linux keyring (secret-tool) found; storing the sign-in in a file only your user can read.');
-    const f = fileFor(account, 'json');
-    await writeFile(f, value, { encoding: 'utf8', mode: 0o600 });
-    await chmod(f, 0o600);
+    throw new Error('Could not save to the Linux keyring. Install secret-tool and unlock your keyring, then try again.');
   }
 }
 

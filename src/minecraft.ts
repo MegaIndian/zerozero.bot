@@ -113,14 +113,14 @@ export async function runOnServer(command: string): Promise<string> {
 // ---------- saving ----------
 
 /** `password`: a new one to save, '' to forget it, undefined to keep the saved one. */
-export async function saveMinecraft(raw: any) {
+export async function saveMinecraft(raw: any, store = { saveSecret, deleteSecret }) {
   const next = cleanMinecraft({ ...settings, ...raw });
   if (typeof raw?.password === 'string') {
     const all = { ...passwords };
     if (raw.password) all[address(next)] = raw.password.slice(0, 200);
     else delete all[address(next)];
-    if (Object.keys(all).length) await saveSecret(KEY, JSON.stringify(all));
-    else await deleteSecret(KEY);
+    if (Object.keys(all).length) await store.saveSecret(KEY, JSON.stringify(all));
+    else await store.deleteSecret(KEY);
     passwords = all;
   }
   await mkdir(profileDataDir(), { recursive: true });

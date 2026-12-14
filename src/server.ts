@@ -52,6 +52,7 @@ import {
 import { MAX_RANGE_MS, SAMPLE_MS, startRecorder, viewerHistory, type Series } from './viewer-history.ts';
 import {
   deleteCommand,
+  flushCommands,
   handleChat,
   initCommands,
   LIMITS as COMMAND_LIMITS,
@@ -64,7 +65,7 @@ import {
 import { handleControls } from './controls-routes.ts';
 import { initYouTubeAuth, youtubeAuthState } from './google-auth.ts';
 import { currentPolls, initStreamControls } from './stream-controls.ts';
-import { deleteTimer, initTimers, noteChat, listTimers, postNow, reloadTimers, TIMER_LIMITS, timerState, upsertTimer } from './timers.ts';
+import { deleteTimer, flushTimers, initTimers, noteChat, listTimers, postNow, reloadTimers, TIMER_LIMITS, timerState, upsertTimer } from './timers.ts';
 import { initModeration, moderate, moderationState } from './moderation.ts';
 import { ACTIVITY_KINDS, initActivity, loadActivity, summarize } from './activity.ts';
 import { FEED_SCOPES, feedState, startTwitchEvents } from './twitch-eventsub.ts';
@@ -157,7 +158,11 @@ function sendToPages(event: BotEvent) {
   for (const res of clients) res.write(data);
 }
 
+let changingProfile = false;
+let loadedProfile: string | null = activeProfile().id;
+
 function emit(event: BotEvent) {
+  if (event.type === 'chat' && !loadedProfile) return;
   // Banned words (banned-words.ts): saved chat keeps the original; everything shown, read out
   // or acted on gets the screened copy. `quiet` = it must not set off anything in the app.
   let quiet = false;
@@ -209,7 +214,7 @@ function emit(event: BotEvent) {
     if (history.length > HISTORY_SIZE) history.shift();
   }
   sendToPages(event);
-  if (event.type === 'chat' && !quiet && featureOn('commands')) {
+  if (event.type === 'chat' && !changingProfile && !quiet && featureOn('commands')) {
     handleChat(event);
     noteChat(event);
   }
@@ -321,21 +326,35 @@ function profileState() {
 let switching: Promise<void> = Promise.resolve();
 
 /** Switches the whole app to another profile, in place: nothing restarts or reconnects but chat. */
-function switchProfile(id: string): Promise<void> {
-  switching = switching.then(async () => {
-    if (activeProfile().id === id) return;
-    setActive(id);
-    settings = await loadSettings();
-    await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions(), reloadVoice(), reloadVoiceActions(), reloadMinecraft(), reloadButtons(), reloadChats(), reloadBanned()]);
-    obsProfileChanged();
-    resetChangeLog();
-    history.length = 0;
-    restartSources();
-    console.log(`Switched to profile: ${activeProfile().label}`);
-    emit({ type: 'profile', ...profileState() });
+function switchProfile(target: string | (() => string)): Promise<void> {
+  const attempt = switching.then(async () => {
+    if (loadedProfile === target && activeProfile().id === target) return;
+    changingProfile = true;
+    try {
+      await flushTimers();
+      await flushCommands();
+      const id = typeof target === 'string' ? target : target();
+      setActive(id);
+      loadedProfile = null; // A partial reload must remain retryable, even for the same ID.
+      settings = await loadSettings();
+      await loadFeatureChoices();
+      const results = await Promise.allSettled([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions(), reloadVoice(), reloadVoiceActions(), reloadMinecraft(), reloadButtons(), reloadChats(), reloadBanned()]);
+      const failure = results.find((result) => result.status === 'rejected');
+      if (failure) throw failure.reason;
+      obsProfileChanged();
+      resetChangeLog();
+      history.length = 0;
+      restartSources();
+      loadedProfile = id;
+      console.log(`Switched to profile: ${activeProfile().label}`);
+      emit({ type: 'profile', ...profileState() });
+    } finally {
+      changingProfile = false;
+    }
   });
-  return switching;
+  // Report this failure to its caller without blocking later switches.
+  switching = attempt.catch(() => {});
+  return attempt;
 }
 
 async function profilesApi(req: IncomingMessage, res: ServerResponse, path: string) {
@@ -348,12 +367,13 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         await switchProfile(String(body.id ?? ''));
         break;
       case '/api/profiles/create': {
-        const p = createProfile({
+        const create = () => createProfile({
           label: String(body.label ?? ''),
           copyFrom: body.copyFrom ? String(body.copyFrom) : undefined,
           newFeaturesOn: Boolean(body.newFeaturesOn),
         });
-        if (body.switchTo !== false) await switchProfile(p.id);
+        if (body.switchTo === false) create();
+        else await switchProfile(() => create().id);
         break;
       }
       case '/api/profiles/update':
@@ -804,6 +824,7 @@ const server = createServer(async (req, res) => {
       if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
       const body = JSON.parse((await readBody(req)) || '{}');
       try {
+        if (changingProfile || !loadedProfile) throw new Error('Finish switching profiles first.');
         switch (url.pathname) {
           case '/api/timers/save':
             return sendJson(res, 200, { timer: await upsertTimer(body), timers: listTimers() });
@@ -827,6 +848,7 @@ const server = createServer(async (req, res) => {
       if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
       const body = JSON.parse((await readBody(req)) || '{}');
       try {
+        if (changingProfile || !loadedProfile) throw new Error('Finish switching profiles first.');
         switch (url.pathname) {
           case '/api/commands/save':
             return sendJson(res, 200, { command: await upsertCommand(body), commands: listCommands() });
@@ -985,7 +1007,7 @@ server.listen(PORT, HOST, () => {
   startRetention().catch((err) => console.error('Could not load the history setting:', (err as Error).message));
   initCommands(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load commands:', (err as Error).message));
   initTts(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load TTS settings:', (err as Error).message));
-  initTimers(emit, () => lastViewers.twitch?.count != null, () => featureOn('commands')).catch((err) =>
+  initTimers(emit, () => lastViewers.twitch?.count != null, () => !changingProfile && !!loadedProfile && featureOn('commands')).catch((err) =>
     console.error('Could not load timed messages:', (err as Error).message),
   );
   initAuth(emit)
