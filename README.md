@@ -134,6 +134,21 @@ Click **Activity** in the sidebar for one list of everything that happened, newe
 - Follows, bans, timeouts and unbans also get a short line in the chat list.
 - Saved in the app-data folder (`activity/`, one small file per day), never in the project folder; the same list is at `GET /api/activity?days=7` (`&kind=gift,gift-bomb`, `&platform=twitch`, `&q=name`).
 
+### History: look back at any stream
+
+Click **History** to go back to any past stream or day, months or years later. (A new feature: on in the Test profile, or switch it on under Profile → Features.) Every profile shows the same history.
+
+- **Keep history for:** 1 day, 1 week, 1 month, 1 year or **Forever** (the default). Picking a shorter time first shows exactly what would be deleted (chat messages, viewer counts, sub/follow/ban events, title changes, and the size) and deletes only after you confirm. After that, anything older is deleted every hour and whenever the app starts. Saved as `history-settings.json` in the app-data folder; also `GET /api/history/keep?keep=1w` (what it would delete) and `POST /api/history/keep` with `{"keep":"1w"}`.
+
+- **Calendar:** each month shows which days you were live, with the peak and how long; days with chat but no stream are marked too. **Go to day** jumps to any date.
+- **Streams list:** every stream that month with its title and category, average and peak viewers, chat messages, subs and follows.
+- **One stream or day:** the viewer graph (Twitch, YouTube and total), every chat message (search by words or name; click the graph to jump to what chat was saying at that moment), who subbed, resubbed, gifted subs and to whom, tier, follows, raids, bits, Super Chats, bans and timeouts, and the top chatters.
+- **Delete this stream / Delete this day:** removes everything saved for that one stream or day (chat, viewer counts, subs and events, title changes). It first shows exactly what goes, with spreadsheet links to keep a copy, and deletes only after you confirm. Also `GET /api/history/clear?from=<ms>&to=<ms>` (what it would delete) and `POST /api/history/clear` with `{"from":…,"to":…}`.
+- **Download as a spreadsheet:** chat, subs and events, or viewer counts for that stream or day, as a CSV file that opens in Excel or Google Sheets.
+- The title and category are checked every 5 minutes while you are live on Twitch and signed in (Predictions → Connect Twitch), saved only when they change (`stream-info/`). YouTube titles are not checked, to save the shared YouTube quota.
+- Everything is read from the app-data folder (`viewer-history/`, `chat-history/`, `activity/`, `stream-info/`); the top of the window shows how far back it goes, how much space it uses, and copies the folder path. Data is only saved while the app is running, so leave it open while you stream. Chat is kept unless you turn off **Save chat on this computer** in Ask AI → Settings.
+- The same data as JSON: `GET /api/history/month?y=2026&m=6`, `GET /api/history/range?from=<ms>&to=<ms>`, `GET /api/history/export?kind=chat|activity|viewers&from=<ms>&to=<ms>`.
+
 ### Twitch Predictions
 
 Click **Predictions**, then **Connect Twitch** once: the app shows a code, you approve it on twitch.tv/activate, and it stays signed in. Your channel must be Affiliate or Partner.
@@ -352,7 +367,7 @@ Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to 
 
 ## Privacy
 
-- Your channel names, viewer history, chat history and notes on people are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`, `people-notes.json`), never in this project folder, and never uploaded. When you use Ask AI with Claude, only your question and the numbers or messages it looks up are sent to Anthropic. With a local model they go only to the server address you chose.
+- Your channel names, viewer history, chat history and notes on people are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`, `activity/`, `stream-info/`, `people-notes.json`), never in this project folder, and never uploaded. When you use Ask AI with Claude, only your question and the numbers or messages it looks up are sent to Anthropic. With a local model they go only to the server address you chose.
 - The app only listens on `127.0.0.1`, so nothing outside your computer can reach it.
 - No tracking or analytics of any kind.
 

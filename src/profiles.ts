@@ -293,6 +293,7 @@ export const FEATURES = {
   chats: { label: 'Other people’s chats next to yours', stage: 'new' },
   popouts: { label: 'Pop-out windows and Game overlay', stage: 'new' },
   bannedWords: { label: 'Banned words (kept off your stream)', stage: 'new' },
+  history: { label: 'History (past streams)', stage: 'new' },
 } satisfies Record<string, Feature>;
 
 export type FeatureId = keyof typeof FEATURES;

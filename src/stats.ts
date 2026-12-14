@@ -239,13 +239,14 @@ export async function viewerStats(opts: { from?: unknown; to?: unknown; platform
 
 // ---------- streams ----------
 
-interface Session {
+export interface Session {
   start: number;
   end: number;
   samples: Sample[];
 }
 
-function sessions(samples: Sample[]): Session[] {
+/** Splits saved viewer samples into streams (a gap over 10 minutes starts a new one). */
+export function sessions(samples: Sample[]): Session[] {
   const out: Session[] = [];
   for (const s of samples) {
     const cur = out.at(-1);
