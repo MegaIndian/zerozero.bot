@@ -47,6 +47,10 @@
         <div id="update" class="update" hidden>
           <button id="update-button" type="button" class="update-button"></button>
           <small id="update-note" class="update-note"></small>
+          <div class="update-channel" role="group" aria-label="Which version of the app to get">
+            <button id="channel-stable" type="button" aria-pressed="true" title="Finished versions. Best for streaming.">Stable</button>
+            <button id="channel-beta" type="button" aria-pressed="false" title="New features first. Things can break.">Beta</button>
+          </div>
         </div>
         <label class="toggle"><input type="checkbox" id="opt-time"><span class="switch" aria-hidden="true"></span> Show times</label>
       </div>
@@ -208,13 +212,24 @@
     </form>
   </dialog>
 
+  <dialog id="beta-confirm" aria-labelledby="beta-title">
+    <h2 id="beta-title">Switch to Beta?</h2>
+    <p>You get new features first. Things can break, even mid-stream. Use it at your own risk.</p>
+    <p><span id="beta-when">From the next restart</span>, features marked <b>NEW</b> are on in every profile<span id="beta-list"></span>. Viewers can use some of them. Switch off any you don't want in <b>Profile → Features…</b>. Your settings are backed up before the first start on Beta.</p>
+    <p>Nothing restarts until you say so, and you can go back to Stable any time.</p>
+    <div class="row">
+      <button type="button" id="beta-no">Cancel</button>
+      <button type="button" id="beta-yes" class="primary">Switch to Beta</button>
+    </div>
+  </dialog>
+
   <dialog id="pf-features-dlg" aria-labelledby="pf-features-title">
     <div class="dlg-head">
       <h2 id="pf-features-title">Features</h2>
       <button type="button" id="pf-features-close" aria-label="Close">✕</button>
     </div>
     <div id="pf-features" class="pf-list"></div>
-    <p class="hint">Saved in this profile only. <b>NEW</b> features start on only in profiles that take new features.</p>
+    <p class="hint">Saved in this profile only. <span id="pf-new-note"><b>NEW</b> features start on only in profiles that take new features.</span></p>
     <p class="error" id="pf-features-error" hidden></p>
   </dialog>
 
@@ -224,6 +239,7 @@
   <script src="/moderation.js"></script>
   <script src="/viewers.js"></script>
   <script src="/predictions.js"></script>
+  <script src="/auto-predictions.js"></script>
   <script src="/commands.js"></script>
   <script src="/people.js"></script>
   <script src="/controls.js"></script>

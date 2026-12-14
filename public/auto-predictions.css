@@ -1,0 +1,46 @@
+/* AI auto-Predictions window. Uses the app's colour tokens (style.css). */
+#auto-predictions details { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 8px; }
+#auto-predictions summary { cursor: pointer; font-weight: 600; margin-bottom: 10px; }
+#auto-predictions .check { display: flex; align-items: center; gap: 8px; color: var(--foreground); }
+#auto-predictions .check input { width: auto; display: inline; margin: 0; }
+#auto-predictions .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 10px; }
+#auto-predictions input[type="range"] { padding: 0; accent-color: var(--primary); }
+#auto-predictions .status { font-size: 12px; color: var(--muted-foreground); }
+#auto-predictions .status.good { color: var(--success); }
+#auto-predictions h3 { font-size: 13px; margin: 0 0 8px; }
+
+.ap-main { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ap-big { font-size: 14px; color: var(--foreground); }
+.ap-status { font-size: 12px; color: var(--muted-foreground); margin: 6px 0 10px; }
+
+.ap-card {
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); background: var(--warning-surface);
+  border-radius: var(--radius); padding: 10px 12px; margin: 8px 0 12px;
+}
+.ap-card p { margin: 0 0 6px; font-size: 13px; }
+.ap-card .row.wrap { margin-top: 8px; }
+.ap-proof { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted-foreground); }
+
+.ap-mic { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 8px; }
+.ap-meter { width: 60px; height: 6px; border-radius: 3px; background: var(--input); overflow: hidden; flex: none; }
+.ap-meter i { display: block; height: 100%; width: 0; background: var(--success); transition: width .1s; }
+.ap-transcript {
+  max-height: 160px; overflow-y: auto; font-size: 13px; padding: 8px 10px; margin-bottom: 8px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--background);
+}
+.ap-transcript p { margin: 0 0 4px; }
+.ap-transcript small, .ap-item small { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+
+.ap-queue, .ap-log { display: grid; gap: 0; margin-bottom: 10px; }
+.ap-item { display: flex; align-items: baseline; gap: 8px; font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.ap-item > span:last-of-type { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ap-item button { padding: 2px 8px; font-size: 12px; }
+.ap-log { max-height: 260px; overflow-y: auto; }
+.ap-log .tag { flex: none; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; color: var(--muted-foreground); }
+.ap-log .opened .tag, .ap-log .settled .tag { color: var(--success); border-color: color-mix(in srgb, var(--success) 40%, transparent); }
+.ap-log .needs-you .tag { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 40%, transparent); }
+.ap-log .error .tag { color: var(--destructive); border-color: color-mix(in srgb, var(--destructive) 40%, transparent); }
+.ap-log-title { margin-top: 14px !important; }
+
+.ap-link-row { margin: 12px 0 0; }
+.ap-link { font-size: 12px; }

@@ -23,7 +23,7 @@
   // scripts add later are hidden too.
   const FEATURE_SELECTORS = {
     controls: '#open-controls',
-    predictions: '#open-predictions',
+    predictions: '#open-predictions, #open-auto-predictions',
     commands: '#open-commands',
     people: '#open-people',
     viewerGraph: '#open-graph',
@@ -32,6 +32,7 @@
     activity: '#open-activity',
     tts: '#open-tts',
     obs: '#open-obs',
+    autoPredictions: '#open-auto-predictions',
   };
 
   function apply(s) {
@@ -233,6 +234,7 @@
       el('hr'),
       row(state.newFeaturesOn, 'Turn on new features as they arrive', (on) => call('/api/profiles/update', { id: state.active, newFeaturesOn: on })),
     );
+    if (state.beta) $('pf-new-note').textContent = "You're on Beta, so NEW features are on in every profile unless you switch them off.";
   }
   function openFeatures() {
     closeMenu();
