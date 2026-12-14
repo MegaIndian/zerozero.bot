@@ -32,7 +32,7 @@ import {
   type FeatureId,
 } from './profiles.ts';
 import { resetChangeLog } from './ai-build.ts';
-import { startTwitch } from './twitch.ts';
+import { normalizeTwitchChannel, startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
 import { authState, bot, cancelLogin, hasScope, initAuth, onAuthChange, signedInUser, signOut, startLogin } from './twitch-auth.ts';
@@ -113,6 +113,7 @@ import {
   settleByHand,
   tick as autoCheckNow,
 } from './auto-predictions.ts';
+import { addNote, deleteButton, initPeople, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
@@ -164,9 +165,10 @@ function emit(event: BotEvent) {
     event.type === 'obs-hotkeys' ||
     event.type === 'counters' ||
     event.type === 'autopredict' ||
-    event.type === 'autopredict-line'
+    event.type === 'autopredict-line' ||
+    event.type === 'people'
   ) {
-    /* replayed from authState() / feedState() / ttsState() / obsState(); activity, the TTS log and counters are loaded by their windows */
+    /* replayed from authState() / feedState() / ttsState() / obsState(); activity, the TTS log, counters and people are loaded by their windows */
   } else {
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
@@ -212,6 +214,8 @@ await initHotkeys(emit, () => featureOn('obs'));
 // Counters (counters.ts) are typed like commands and live in the Commands window, so they need both.
 const countersOn = () => featureOn('counters') && featureOn('commands');
 await initCounters(emit, countersOn);
+// Notes on people and the streamer's own buttons on chat messages (people.ts).
+await initPeople(emit, () => normalizeTwitchChannel(settings.twitchChannel));
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -279,7 +283,7 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions(), reloadButtons()]);
     obsProfileChanged();
     resetChangeLog();
     history.length = 0;
@@ -353,6 +357,7 @@ const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/commands', 'commands'],
   ['/api/timers', 'commands'],
   ['/api/counters', 'counters'],
+  ['/api/people', 'people'],
   ['/api/viewers/history', 'viewerGraph'],
   ['/api/ai/', 'ai'],
   ['/api/onstream/', 'onstream'],
@@ -516,6 +521,37 @@ const server = createServer(async (req, res) => {
       } catch (err) {
         return sendJson(res, 400, { error: (err as Error).message });
       }
+    }
+
+    if (url.pathname.startsWith('/api/people')) {
+      if (req.method === 'GET' && url.pathname === '/api/people') return sendJson(res, 200, peopleState());
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      let done = {};
+      try {
+        switch (url.pathname) {
+          case '/api/people/note':
+            await addNote(body);
+            break;
+          case '/api/people/note/remove':
+            await removeNote(body);
+            break;
+          case '/api/people/press':
+            done = await pressButton(body);
+            break;
+          case '/api/people/button':
+            await upsertButton(body);
+            break;
+          case '/api/people/button/delete':
+            await deleteButton(String(body.id ?? ''));
+            break;
+          default:
+            return sendJson(res, 404, { error: 'Unknown request.' });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 200, { ...done, ...peopleState() });
     }
 
     if (await handleControls(req, res, url, { allowedChange, readBody, sendJson })) return;

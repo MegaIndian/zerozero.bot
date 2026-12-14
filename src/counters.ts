@@ -208,7 +208,7 @@ function cleanChanges(raw: unknown): Change[] {
 let queue: Promise<void> = Promise.resolve();
 
 /** Windows refuses a file while a virus scanner or backup is using it: try again shortly. */
-async function whenFree<T>(use: () => Promise<T>): Promise<T> {
+export async function whenFree<T>(use: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await use();
