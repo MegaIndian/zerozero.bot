@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { baseDir, createProfile, profileDir, setActive } from '../src/profiles.ts';
-import { initCommands } from '../src/commands.ts';
+import { setFeature } from '../src/settings.ts';
+import { initCommands, upsertCommand } from '../src/commands.ts';
 import { countersState, initCounters, upsertCounter } from '../src/counters.ts';
 import { addNote, cleanButton, deleteButton, initPeople, loadPeople, PEOPLE_LIMITS, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from '../src/people.ts';
 
@@ -12,7 +13,9 @@ let events: any[] = [];
 const emit = (e: any) => void events.push(e);
 await initCommands(emit, () => 'test_channel');
 await initCounters(emit, () => true);
-await initPeople(emit, () => 'test_channel');
+let channel = 'test_channel';
+let youtube = 'video';
+await initPeople(emit, () => channel, () => youtube);
 
 const OWL = { platform: 'twitch', userId: '123', user: 'NightOwl' } as const;
 const notes = (userId = '123') => peopleState().people.find((p) => p.userId === userId)?.notes.map((n) => n.text) ?? [];
@@ -20,6 +23,8 @@ const notesFile = () => join(baseDir(), 'people-notes.json');
 
 beforeEach(async () => {
   setActive('stream');
+  channel = 'test_channel';
+  await setFeature('people', true);
   await reloadButtons();
   for (const b of peopleState().buttons) await deleteButton(b.id);
   for (const p of peopleState().people) for (const n of p.notes) await removeNote({ ...p, id: n.id });
@@ -123,4 +128,105 @@ test('buttons belong to a profile and are copied with it; notes are the same in 
 test('no more than the most buttons', async () => {
   for (let i = 0; i < PEOPLE_LIMITS.buttons; i++) await upsertButton({ label: `b${i}`, action: 'note', text: 'x' });
   await assert.rejects(upsertButton({ label: 'more', action: 'note', text: 'x' }), /most buttons/);
+});
+
+test('a saved sequence runs in order for one account and counts once', async () => {
+  const b = await upsertButton({ label: 'Pair', action: 'note', text: 'First {user} {count}',
+    more: [{ action: 'note', text: 'Second {user} {count}' }] });
+  await reloadButtons();
+  await pressButton({ ...OWL, id: b.id });
+  assert.deepEqual(notes(), ['Second NightOwl 1', 'First NightOwl 1']);
+  assert.equal(peopleState().buttons[0].uses, 1);
+  assert.deepEqual(notes('456'), []);
+});
+
+test('a later unavailable action prevents earlier notes', async () => {
+  const first = { label: 'Check', action: 'note', text: 'Only on success' };
+  const b = await upsertButton({ ...first, more: [{ action: 'say', text: 'Hi' }] });
+  await assert.rejects(pressButton({ ...OWL, platform: 'youtube', id: b.id }), /YouTube/);
+  await upsertButton({ ...first, id: b.id, more: [{ action: 'command', commandId: 'gone' }] });
+  await assert.rejects(pressButton({ ...OWL, id: b.id }), /enabled Twitch command/);
+  assert.deepEqual(peopleState().people, []);
+});
+
+test('a failed step reports earlier actions and skips the rest', async () => {
+  const b = await upsertButton({ label: 'Warn', action: 'note', text: 'First',
+    more: [{ action: 'say', text: 'Hi' }, { action: 'note', text: 'Last' }] });
+  await assert.rejects(pressButton({ ...OWL, id: b.id }), /Stopped at action 2.*First.*Connect a Twitch account/);
+  assert.deepEqual(notes(), ['First']);
+  assert.equal(peopleState().buttons[0].uses, 0);
+});
+
+test('validates every step and only permits a final timeout', () => {
+  const note = { label: 'Warn', action: 'note', text: 'Reminder' };
+  assert.throws(() => cleanButton({ ...note, action: 'command' }), /Pick a command/);
+  assert.throws(() => cleanButton({ ...note, more: [{ action: 'unknown' }] }), /what the button does/);
+  assert.throws(() => cleanButton({ ...note, more: Array(PEOPLE_LIMITS.steps).fill(note) }), /up to/);
+  assert.throws(() => cleanButton({ ...note, action: 'timeout', seconds: 60, more: [note] }), /timeout last/);
+  assert.equal(cleanButton({ ...note, more: [{ action: 'timeout', seconds: 60 }] }).more[0].seconds, 60);
+});
+
+test('only enabled Twitch replies can run and disabling one stops the entire button', async () => {
+  const cmd = await upsertCommand({ trigger: '!welcome', response: 'Welcome {target}' });
+  const other = await upsertCommand({ trigger: '!video', response: 'Hi', platforms: ['youtube'] });
+  assert.ok(peopleState().commands.some((c) => c.id === cmd.id));
+  assert.ok(!peopleState().commands.some((c) => c.id === other.id));
+  const b = await upsertButton({ label: 'Hello', action: 'note', text: 'Greeted',
+    more: [{ action: 'command', commandId: cmd.id }] });
+  await upsertCommand({ ...cmd, enabled: false });
+  await assert.rejects(pressButton({ ...OWL, id: b.id }), /enabled Twitch command/);
+  assert.deepEqual(notes(), []);
+});
+
+test('a command uses the edited reply and a final timeout targets the same viewer with undo', async () => {
+  const cmd = await upsertCommand({ trigger: '!rules', response: 'Old' });
+  const b = await upsertButton({ label: 'Warn', action: 'command', commandId: cmd.id,
+    more: [{ action: 'timeout', seconds: 60, text: 'Spoilers' }] });
+  await upsertCommand({ ...cmd, response: '{user} {target} {count}' });
+  const calls: unknown[] = [];
+  const done = await pressButton({ ...OWL, id: b.id }, {
+    sendTwitchChat: async (text) => { calls.push(text); },
+    moderate: async (input) => { calls.push(input); return { result: 'Timed out' }; },
+  });
+  assert.deepEqual(calls, ['NightOwl NightOwl 1', { ...OWL, action: 'timeout', seconds: 60, reason: 'Spoilers' }]);
+  assert.equal(done.undo, true);
+});
+
+test('a channel change or disabling People stops the remaining actions', async () => {
+  const b = await upsertButton({ label: 'Warn', action: 'say', text: 'Hi',
+    more: [{ action: 'timeout', seconds: 60 }] });
+  const press = (sendTwitchChat: () => Promise<void>) => pressButton({ ...OWL, id: b.id }, {
+    sendTwitchChat, moderate: async () => assert.fail('Unexpected timeout'),
+  });
+  await assert.rejects(press(async () => { channel = 'another'; }), /channel changed/);
+  await assert.rejects(press(() => setFeature('people', false)), /People was switched off/);
+});
+
+test('YouTube actions follow only the selected YouTube channel', async () => {
+  const b = await upsertButton({ label: 'Pair', action: 'note', text: 'First {channel}',
+    more: [{ action: 'note', text: 'Second {channel}' }] });
+  const target = { ...OWL, platform: 'youtube', id: b.id };
+  const first = pressButton(target);
+  channel = 'other_twitch';
+  await first;
+  const second = pressButton(target);
+  youtube = 'other_video';
+  await assert.rejects(second, /channel changed/);
+  assert.deepEqual(notes(), ['First video', 'Second video', 'First video']);
+});
+
+test('rapid presses count different viewers in order and ignore a duplicate press', async () => {
+  const b = await upsertButton({ label: 'Hi', action: 'note', text: 'Hello {user} {count}' });
+  const first = pressButton({ ...OWL, id: b.id });
+  const second = pressButton({ ...OWL, id: b.id, userId: '456', user: 'Lark' });
+  await assert.rejects(pressButton({ ...OWL, id: b.id }), /still running/);
+  await Promise.all([first, second]);
+  assert.deepEqual(notes(), ['Hello NightOwl 1']);
+  assert.deepEqual(notes('456'), ['Hello Lark 2']);
+  assert.equal(peopleState().buttons[0].uses, 2);
+});
+
+test('invalid actions identify their position in the editor', () => {
+  assert.throws(() => cleanButton({ label: 'Warn', action: 'note', text: 'Warning',
+    more: [{ action: 'command' }] }), /Action 2: Pick a command/);
 });

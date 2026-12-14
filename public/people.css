@@ -39,3 +39,10 @@
 
 .ppl-row { padding: 10px 10px 2px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius); }
 .ppl-name { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 13px; }
+
+#btn-steps fieldset {
+  min-width: 0; margin: 12px 0; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+}
+#btn-steps legend { padding: 0 5px; font-weight: 600; }
+#btn-steps .remove-step { margin-top: 8px; font-size: 12px; }
