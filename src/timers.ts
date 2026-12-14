@@ -7,8 +7,8 @@
 // - Never posts two timed messages within a minute of each other.
 // - Posted as the bot account if one is connected, otherwise your main account.
 // Saved in the app-data folder (timers.json), never in the project folder.
-import { profileList } from './profile-list.ts';
 import { randomUUID } from 'node:crypto';
+import { profileList } from './profile-list.ts';
 import { fill, sendState, sendTwitchChat } from './commands.ts';
 import type { ChatMessage, Emit } from './types.ts';
 

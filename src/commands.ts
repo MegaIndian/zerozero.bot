@@ -6,8 +6,8 @@
 // your main Twitch account (either needs the user:write:chat permission). Twitch turns links into clickable links by itself.
 // YouTube viewers can use commands too, but posting into YouTube chat needs a Google
 // sign-in that isn't built yet, so their commands are shown in the app only.
-import { profileList } from './profile-list.ts';
 import { randomUUID } from 'node:crypto';
+import { profileList } from './profile-list.ts';
 import { bot, hasScope, helix, onAuthChange, signedInUser } from './twitch-auth.ts';
 import { normalizeTwitchChannel } from './twitch.ts';
 import { findBanned } from './banned-words.ts';

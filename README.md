@@ -32,7 +32,7 @@ Get the installer for your computer from the [Releases page](https://github.com/
 
 - **Windows:** `zerozero.bot-…-win-x64.exe`. Double-click it; it installs and opens. Windows may say "Windows protected your PC": click **More info**, then **Run anyway** ([why](#why-windows-and-mac-warn-you)).
 - **Mac:** `…-mac-arm64.dmg` for Apple-chip Macs (M1 and newer), `…-mac-x64.dmg` for Intel Macs. Drag it to Applications. The first time, right-click the app and choose **Open** ([why](#why-windows-and-mac-warn-you)).
-- **Linux:** `…-linux-x86_64.AppImage`. Make it executable and run it. To save new sign-ins and keys, install `secret-tool` and unlock your desktop keyring. Older versions could save an unencrypted, user-only file when the keyring was unavailable. Existing files remain readable as a fallback. To move a sign-in to the keyring, sign out and reconnect with the keyring unlocked.
+- **Linux:** `…-linux-x86_64.AppImage`. Make it executable and run it. To save new sign-ins and keys, install the package that provides `secret-tool` (`libsecret-tools` on Ubuntu or Debian) and unlock your desktop keyring. On GNOME, open Passwords and Keys and unlock the Login keyring. Older versions could save an unencrypted, user-only file when the keyring was unavailable. Existing files remain readable as a fallback. To move a sign-in to the keyring, sign out and reconnect with the keyring unlocked.
 
 The app opens in its own window. Closing the window keeps the bot running in the tray (Windows) or menu bar (Mac), so your OBS docks and overlays keep working; **Quit** from that icon stops it. The tray menu also copies your OBS links and can start the bot when your computer starts.
 
