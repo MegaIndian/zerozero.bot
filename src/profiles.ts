@@ -68,6 +68,7 @@ export const PROFILE_FILES = [
   'auto-predictions.json',
   'chat-buttons.json',
   'other-chats.json',
+  'banned-words.json',
 ];
 
 // ---- The list --------------------------------------------------------------------------
@@ -291,6 +292,7 @@ export const FEATURES = {
   people: { label: 'Notes on people and your own chat buttons', stage: 'new' },
   chats: { label: 'Other people’s chats next to yours', stage: 'new' },
   popouts: { label: 'Pop-out windows and Game overlay', stage: 'new' },
+  bannedWords: { label: 'Banned words (kept off your stream)', stage: 'new' },
 } satisfies Record<string, Feature>;
 
 export type FeatureId = keyof typeof FEATURES;

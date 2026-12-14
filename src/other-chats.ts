@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { featureOn, profileDataDir, type Settings } from './settings.ts';
 import { whenFree } from './counters.ts';
+import { screen } from './banned-words.ts';
 import { normalizeTwitchChannel, startTwitch } from './twitch.ts';
 import { startYouTube, youtubeLiveUrl } from './youtube.ts';
 import type { BotEvent, ChatSource, ConnectionState, Emit, Platform } from './types.ts';
@@ -127,7 +128,8 @@ function run(chat: OtherChat, wait = 0): Running {
       }
       setState(event.state, / 404\b/.test(event.detail) ? 'YouTube has no such channel. Is the name right?' : event.detail);
     } else if (event.type === 'chat' || event.type === 'moderation') {
-      const wrapped: BotEvent = { type: 'other-chat', chatId: r.id, event };
+      // Their chat can be on your overlay too, so your banned words count there as well.
+      const wrapped: BotEvent = { type: 'other-chat', chatId: r.id, event: event.type === 'chat' ? screen(event, false).message : event };
       stamp(wrapped);
       r.recent.push(wrapped);
       if (r.recent.length > RECENT) r.recent.shift();

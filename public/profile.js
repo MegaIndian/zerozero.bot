@@ -35,6 +35,7 @@
     obs: '#open-obs',
     autoPredictions: '#open-auto-predictions',
     popouts: '#popout-chat,#popout-activity,.go-setting',
+    bannedWords: '#open-banned',
   };
 
   function apply(s) {

@@ -294,11 +294,48 @@ new ResizeObserver(() => {
 }).observe(chat);
 document.fonts?.ready.then(fitNames);
 
+// A message the banned list kept off the stream: never on the overlay; folded in the app.
+// It keeps the message's account and ID, so Delete, Time out and Ban still work on it.
+function renderHidden(msg, from) {
+  const row = document.createElement('div');
+  row.className = `msg ${msg.platform} banned-row`;
+  row.dataset.platform = msg.platform;
+  row.dataset.id = msg.id;
+  if (msg.userId) row.dataset.userId = msg.userId;
+  row.dataset.user = msg.user;
+  if ((msg.badges || []).includes('Streamer')) row.dataset.streamer = '1';
+  const note = document.createElement('span');
+  note.className = 'banned-note';
+  note.textContent = msg.hidden === 'list change'
+    ? `${msg.user} changed the banned list (hidden from stream)`
+    : 'Hidden from stream (banned word)';
+  const show = document.createElement('button');
+  show.type = 'button';
+  show.className = 'banned-show';
+  show.textContent = 'Show';
+  show.addEventListener('click', () => {
+    const full = renderMessage({ ...msg, hidden: undefined });
+    if (row.classList.contains('removed')) {
+      full.classList.add('removed');
+      full.append(...row.querySelectorAll('.removed-tag'));
+    }
+    if (from) from.mark(full);
+    Object.assign(full.dataset, row.dataset); // which chat it is in, and whether it is a Shared Chat copy
+    row.replaceWith(full);
+    const user = full.querySelector('.head .user');
+    if (user) fitName(user);
+  });
+  row.append(note, show);
+  return row;
+}
+
 /** `from`: whose chat it is, when it isn't yours (chats.js). */
 function addMessage(msg, from = null) {
-  const row = renderMessage(msg);
-  if (from) from.mark(row);
-  else chat.querySelector('.empty')?.remove();
+  if (msg.hidden && overlay) return;
+  const row = msg.hidden ? renderHidden(msg, from) : renderMessage(msg);
+  if (!from) chat.querySelector('.empty')?.remove();
+  else if (msg.hidden) row.dataset.chat = from.id;
+  else from.mark(row);
   chat.appendChild(row);
   const user = row.querySelector('.head .user');
   if (user) fitName(user);
