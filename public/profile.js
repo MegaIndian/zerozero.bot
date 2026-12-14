@@ -26,6 +26,7 @@
     predictions: '#open-predictions, #open-auto-predictions',
     commands: '#open-commands',
     people: '#open-people',
+    chats: '#add-chat, #chats',
     viewerGraph: '#open-graph',
     ai: '#open-ask',
     onstream: '#open-onstream',
