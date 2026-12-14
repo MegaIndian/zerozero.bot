@@ -84,7 +84,7 @@ import {
   updateSettings as updateTts,
 } from './tts.ts';
 import { initObs, obsProfileChanged, obsState } from './obs.ts';
-import { applyHotkeys, hotkeyStatus, initHotkeys, listHotkeys, reloadHotkeys } from './hotkeys.ts';
+import { applyHotkeys, checkCombo, hotkeyStatus, initHotkeys, listHotkeys, reloadHotkeys } from './hotkeys.ts';
 import { initMicBox, reloadMicBox, updateMicBox } from './obs-stage.ts';
 import { handleObsRoutes } from './obs-routes.ts';
 import {
@@ -424,6 +424,18 @@ const server = createServer(async (req, res) => {
 
     if (url.pathname === '/api/profiles' || url.pathname.startsWith('/api/profiles/')) {
       return profilesApi(req, res, url.pathname);
+    }
+
+    // What else uses a key combo, for keys that work whether OBS is on in the profile or not
+    // (the desktop app's Game overlay key): {combo, id?} like /api/obs/hotkeys/check.
+    if (url.pathname === '/api/hotkeys/check') {
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      try {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        return sendJson(res, 200, await checkCombo(body.combo, body.id ? String(body.id) : undefined));
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
     }
 
     const gate = FEATURE_ROUTES.find(([prefix]) => url.pathname.startsWith(prefix));

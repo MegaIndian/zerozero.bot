@@ -5,7 +5,8 @@
 // small profile forms stay popups.
 (() => {
   const params = new URLSearchParams(location.search);
-  if (params.has('overlay') || params.has('chat')) return; // ?chat= is a window with only a chat in it
+  // ?chat= is a window with only a chat in it, ?popout= one with a single panel.
+  if (['overlay', 'chat', 'popout'].some((p) => params.has(p))) return;
 
   const KEY = 'zzb.panel';
   const store = {

@@ -114,6 +114,15 @@ Streaming with a friend? Read their chat in the same window. (A new feature: on 
 
 **On your stream:** the overlay shows only your chat. To show a friend's chat or a combined one, open **Overlays**, pick it under **Whose chat**, and put the new link in OBS. When that chat is closed, the overlay goes back to yours. What a friend's mods remove leaves your stream too, but you can't remove their messages yourself, so pick people whose chat you trust.
 
+### Pop-outs and Game overlay
+
+Click **↗ Pop out** at the top of Chat or Activity to open it in a window of its own, to put on any monitor while the main window is minimized. **Bring back** puts it back. (A new feature: on in the Test profile, or switch it on under Profile → Features.)
+
+- In the desktop app each window remembers its place, size and monitor, has **Always on top**, and opens again with the app.
+- **Game overlay** (desktop app, Chat only) puts chat over your game: see-through, and clicks go to the game. `Ctrl+Shift+O` turns it on and off from inside the game once you have used it the first time; change the key in **Channels**. The tray menu has it too. Point at the small **Overlay** label in its corner to change how see-through it is, or turn it off.
+- Run the game in **borderless** or **windowed** mode. A game in exclusive full screen hides every other window.
+- For see-through chat in OBS, use `http://127.0.0.1:4777/?popout=chat&seethrough=40` as a Browser Source (0 to 100 sets the background).
+
 ### Activity: subs, gifts, follows, bans
 
 Click **Activity** in the sidebar for one list of everything that happened, newest first:

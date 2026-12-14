@@ -2,6 +2,12 @@
 const params = new URLSearchParams(location.search);
 const overlay = params.has('overlay');
 if (overlay) document.body.classList.add('overlay');
+// ?popout=chat or ?popout=activity: just that panel, in its own window (popout.js).
+const popout = !overlay && ['chat', 'activity'].includes(params.get('popout')) ? params.get('popout') : null;
+if (popout) {
+  document.body.classList.add('popout', `popout-${popout}`);
+  document.title = `zerozero.bot · ${popout === 'chat' ? 'Chat' : 'Activity'}`;
+}
 // ?overlay=1&viewers=1 also shows the viewer counts above the chat on stream.
 if (params.has('viewers')) document.body.classList.add('show-viewers');
 // Look settings from the Overlays page: bg=transparent|RRGGBB, text=RRGGBB, size=10-48 (px), shadow=0.
@@ -431,7 +437,7 @@ if (params.has('demo')) {
   ].forEach((m, i) => addMessage({ type: 'chat', id: `demo${i}`, kind: 'message', time: now, ...m }));
 }
 connect();
-if (!overlay && !params.has('chat')) {
+if (!overlay && !popout && !params.has('chat')) {
   fetch('/api/settings').then((r) => r.json()).then((s) => {
     if (!s.twitchChannel && !s.youtubeChannel) openSettings();
   });
