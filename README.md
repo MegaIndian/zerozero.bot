@@ -13,6 +13,7 @@
 - Twitch and YouTube chat together, with live viewer counts and a viewer graph
 - Moderate both from one screen: delete, time out, ban, undo
 - Chat commands and timed messages, with an optional bot account
+- Counters chat can change (deaths, wins, fails), shown in chat, on stream or in an OBS text source
 - Alerts and on-stream text for OBS from one Browser Source
 - Text to speech from a chat command or a channel point reward
 - OBS scenes, sources, mute, hotkeys and Stream Deck links
@@ -33,7 +34,14 @@ Get the installer for your computer from the [Releases page](https://github.com/
 
 The app opens in its own window. Closing the window keeps the bot running in the tray (Windows) or menu bar (Mac), so your OBS docks and overlays keep working; **Quit** from that icon stops it. The tray menu also copies your OBS links and can start the bot when your computer starts.
 
-**Updates:** the app checks for a new stable release when it starts and every few hours. On Windows and Linux it downloads in the background, then the **Update to x.y.z** button at the bottom of the sidebar restarts into it (or it installs the next time you quit, so nothing restarts mid-stream; if you're live, the button asks twice). On a Mac the button downloads the new `.dmg` to drag into Applications. **Check for updates** in the same spot checks right away. The check only asks GitHub for the latest release; nothing about you or your channels is sent.
+**Updates:** the app checks for a new stable release when it starts and every few hours. On Windows and Linux it downloads in the background, then the **Update to x.y.z** button at the bottom of the sidebar restarts into it (or it installs the next time you quit, so nothing restarts mid-stream; if you're live, the button asks twice). On a Mac the button downloads the new `.dmg` to drag into Applications. **Check for updates** in the same spot checks right away. If you start the bot outside the app (`npm start`), the button in the app's window updates only the app, and the bot keeps running. Update the bot with `git pull` and start it again. The check only asks GitHub for its releases; nothing about you or your channels is sent.
+
+**Stable or Beta:** under the update button, pick which versions you get.
+
+- **Stable** (the default): finished versions. Best for streaming.
+- **Beta:** new features first, at your own risk. Things can break, even mid-stream. The app asks before switching, and nothing restarts until you say so. From the next restart, features marked NEW are on in every profile, including ones viewers can use such as `!tts`; switch off any you don't want in **Profile → Features…**. When the finished version comes out, you get that too.
+- **Going back:** click **Stable**. The app offers the newest finished version, even if it's older than your beta. Your settings stay as they are. A copy from before your first start on Beta is in `backups` in the app-data folder (sign-ins aren't in it); to use it, quit the app and copy what's inside the newest `before-beta-…` folder back into the app-data folder. Features marked NEW go back to each profile's own choice at the next restart.
+- Found a bug? [Report it](https://github.com/MegaIndian/zerozero.bot/issues/new/choose) and say you're on the beta.
 
 ### Why Windows and Mac warn you
 
@@ -114,13 +122,37 @@ Let the AI run Predictions for you, so chat has something to bet on without you 
 
 Click **Commands**, then **+ New command**. Type the command (`!link`) and what the bot should say (`Here's the link: https://example.com`). When anyone types `!link` in chat, the bot posts that reply, and Twitch turns the link into a clickable link.
 
-- **Fill-ins** you can put in a reply: `{user}` (who typed it), `{target}` (the @name they typed, or them), `{args}` (everything after the command), `{1}` to `{9}` (single words after it), `{count}` (times used), `{platform}`, `{channel}`, `{random:a|b|c}` (one at random). The **Try it** box shows the reply before you save.
+- **Fill-ins** you can put in a reply: `{user}` (who typed it), `{target}` (the @name they typed, or them), `{args}` (everything after the command), `{1}` to `{9}` (single words after it), `{count}` (times used), `{platform}`, `{channel}`, `{random:a|b|c}` (one at random), and any [counter](#counters), like `{deaths}`. The **Try it** box shows the reply before you save.
 - **More options:** other words that run the same command (`!discord !socials`), who can use it (everyone, subs/VIPs/members, mods, only you), how many seconds to wait between uses (mods and you skip the wait), and which platforms it answers on.
 - Each time a command runs, a small line in the app's chat says whether it was answered, skipped or failed (never shown on the OBS overlay).
 - **Bot account (optional):** in Commands, press **Connect a bot account** and approve the code while signed in to Twitch as your bot (a private window is easiest). Replies then come from the bot's name instead of yours; your main account still runs Predictions and viewer counts. Make the bot a mod (`/mod <botname>` in your chat) so slow mode and follower-only chat never block it. **Disconnect** goes back to your main account.
 - With no bot account, replies come from your main Twitch account (the same sign-in as Predictions). If you connected before commands existed, the Commands window asks you to reconnect once so it may post.
 - **YouTube:** commands typed in YouTube chat are recognised and the reply is shown in the app, but posting into YouTube chat needs a Google sign-in that isn't built yet.
 - Commands are saved in your computer's app-data folder (`commands.json`), never in this project folder.
+
+### Counters
+
+A number your chat can change: deaths, wins, how many you caught. In **Commands**, open the **Counters** tab and press **+ New counter**. Make as many as you like; every setting below belongs to one counter. (A new feature: on in the Test profile, or switch it on under **Profile → Features…**.)
+
+| Someone types | What happens |
+|---|---|
+| `!deaths` | The bot answers, for example `12 this stream, 340 total` |
+| `!deaths add` or `!deaths add 3` | Adds 1, or 3, to both numbers |
+| `!deaths remove 2` | Takes 2 off both, never below 0 |
+| `!deaths set 340` | Corrects the total (only mods and you) |
+| `!deaths new` | Starts this stream at 0 and keeps the total (only mods and you) |
+
+- **Who can change it** and **who can check it:** tick any mix of Anyone, Subs, VIPs, Members (YouTube) and Mods. You always can. Tick nothing and it's only you.
+- **Seconds between changes** (0 to 3600, starts at 10) stops two people counting the same death. Mods wait too; you don't. 0 means no wait. Checking has its own wait, so people asking never block a change.
+- **Most per change** (starts at 10): `!deaths add 500` does nothing. Anything that isn't a whole number does nothing either.
+- **In the app:** **+1**, **−1**, **New stream**, and **Recent changes**: who changed it, by how much and when, each with **Undo**.
+- **In your own texts:** `{deaths}` is the total and `{deaths_stream}` is this stream. They work in command replies, timed messages and on-stream text boxes, so "Deaths: {deaths}" on stream is always current.
+- **In OBS:** if you already have a text source for it, connect [OBS](#obs-scenes-sources-mute-and-hotkeys) and pick that source in the counter. The app changes only the words in it (you write them, like `Deaths: {deaths}`); the font, colour and place stay yours. If OBS is closed, counting goes on and the text catches up when OBS opens.
+- **YouTube:** changes typed in YouTube chat count, but the bot's reply shows only in the app for now.
+- In a Twitch Shared Chat, only what people type in your own channel counts.
+- Saved the moment it changes, per profile, in `counters.json` in the app-data folder.
+
+**Moving over from Streamer.bot (or another bot):** make the counter, type your current number in **Total**, and pick the text source your old bot was writing to. Then turn off the death commands in the old bot. If both stay on, both will answer in chat and they'll write over each other in OBS.
 
 ### Timed messages
 
@@ -131,7 +163,7 @@ In **Commands**, open the **Timed messages** tab and press **+ New timed message
 - **Only while I'm live on Twitch** (on by default). Going live starts every clock fresh, so nothing posts the moment you start.
 - Two timed messages never post within a minute of each other.
 - **Post now** sends one straight away; the switch on each row turns it off without deleting it. Each row shows when it posts next and how many times it has posted.
-- Fill-ins: `{channel}`, `{count}` (times posted), `{random:a|b|c}`.
+- Fill-ins: `{channel}`, `{count}` (times posted), `{random:a|b|c}`, and any [counter](#counters), like `{deaths}`.
 - Posted as the bot account if one is connected, otherwise your main account; Twitch only for now. Saved in `timers.json` in the app-data folder.
 ### Text to speech (TTS)
 
@@ -220,7 +252,7 @@ Click **Overlays** in the sidebar. Change how the chat overlay looks: the backgr
 
 Add one Browser Source in OBS: `http://127.0.0.1:4777/stage.html`, 1920 × 1080. Everything below shows there (transparent everywhere else), and updates without refreshing. `?only=alerts` or `?only=text` shows just one kind.
 
-- **Text boxes** go in one of nine spots on screen and fill in live values: `{viewers}`, `{twitch_viewers}`, `{youtube_viewers}`, `{peak_today}`, `{messages_today}`, `{chatters_today}`, `{last_chatter}`, `{last_sub}`, `{last_gift}`, `{last_bits}`, `{last_raid}`, `{last_superchat}`, `{last_member}`, `{time}`.
+- **Text boxes** go in one of nine spots on screen and fill in live values: `{viewers}`, `{twitch_viewers}`, `{youtube_viewers}`, `{peak_today}`, `{messages_today}`, `{chatters_today}`, `{last_chatter}`, `{last_sub}`, `{last_gift}`, `{last_bits}`, `{last_raid}`, `{last_superchat}`, `{last_member}`, `{time}`, and any [counter](#counters), like `{deaths}`.
 - **Alerts** pop up with a sound (chime, bell, pop or fanfare, made in the page, no files) for Twitch subs, resubs, gifted subs (a gift bomb counts once), bits and raids, and YouTube Super Chats, Super Stickers and new members. Give an alert a minimum to make tiers: when several match, the highest minimum wins. Alerts play one at a time.
 - The **On stream** window shows a live preview, the OBS address, and every text box and alert with Test, Show/Hide and Delete. Type what you want there and Ask AI builds it.
 
@@ -228,7 +260,7 @@ Twitch follows aren't available yet (they need a different Twitch connection).
 
 ### OBS: scenes, sources, mute and hotkeys
 
-Click **OBS** in the sidebar. It works with the scenes and sources you made in OBS: switch scenes, show or hide sources, mute or unmute audio. It never adds, renames or deletes anything in OBS. (A new feature: on in the Test profile, or switch it on under Profile → Features.)
+Click **OBS** in the sidebar. It works with the scenes and sources you made in OBS: switch scenes, show or hide sources, mute or unmute audio. It never adds, renames or deletes anything in OBS. A [counter](#counters) can also write its number into a text source you pick. (A new feature: on in the Test profile, or switch it on under Profile → Features.)
 
 - **Connect:** in OBS, open **Tools → WebSocket Server Settings**, tick **Enable WebSocket server**, and press **Show Connect Info**. Copy the Server Port (usually 4455) and Server Password into the app; the address is `127.0.0.1` when OBS runs on the same computer. The password goes in your computer's password store and is never shown again. The app reconnects by itself every 5 seconds while OBS is closed.
 - **Scenes:** one button per scene, the live one in red. Click one to go live with it.
@@ -249,7 +281,7 @@ Click **OBS** in the sidebar. It works with the scenes and sources you made in O
 
 Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to switch between setups. Make as many as you like.
 
-- **What a profile holds:** your channels, chat commands, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, OBS hotkeys and the MIC MUTED box, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
+- **What a profile holds:** your channels, chat commands, counters, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, OBS hotkeys and the MIC MUTED box, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
 - **What every profile shares:** your sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat and the activity log.
 - **The menu:** pick a profile (✓ marks the one in use), **New…** (starts empty), **Duplicate…** (a copy of the one in use), **Rename…**, **Remove** (asks twice) and **Features…** (switch parts of the app on or off for this profile).
 - Two come ready-made: **Stream** (only features marked ready; can't be removed) and **Test** (new features switched on as they arrive). Any profile but Stream shows its name in orange so you always know where you are.
@@ -281,7 +313,9 @@ npm start          # try it
 npm run dist       # build the installer for this computer into desktop/dist/
 ```
 
-Pushing a tag like `v0.1.0` builds the Windows, Mac and Linux installers on GitHub and attaches them to a draft release.
+Pushing a tag like `v0.1.0` builds the Windows, Mac and Linux installers on GitHub and attaches them to a draft release. The tag must match the version in `desktop/package.json`.
+
+**Betas** come from `main`, like everything else; there's no beta branch. Set the version to the coming release plus a beta number (`0.2.0-beta.1`) and push the tag `v0.2.0-beta.1`. Its draft has **Set as a pre-release** ticked; leave it ticked when you publish, and only people on Beta get it. When the features have proven themselves, change them from `new` to `ready` in `src/profiles.ts`, set the version to `0.2.0` and tag `v0.2.0`: everyone gets it, beta testers included.
 
 ## Contributing
 

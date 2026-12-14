@@ -13,12 +13,14 @@ import {
   moveOldDataDir,
   loadFeatureChoices,
   featureOn,
+  onBeta,
   setFeature,
   type Settings,
 } from './settings.ts';
 import {
   DEFAULT_PROFILE,
   FEATURES,
+  backupBeforeBeta,
   activeProfile,
   createProfile,
   deleteProfile,
@@ -86,6 +88,18 @@ import { applyHotkeys, hotkeyStatus, initHotkeys, listHotkeys, reloadHotkeys } f
 import { initMicBox, reloadMicBox, updateMicBox } from './obs-stage.ts';
 import { handleObsRoutes } from './obs-routes.ts';
 import {
+  bumpCounter,
+  COUNTER_LIMITS,
+  countersState,
+  countersSwitched,
+  deleteCounter,
+  initCounters,
+  newStream,
+  reloadCounters,
+  undoChange,
+  upsertCounter,
+} from './counters.ts';
+import {
   addTranscript,
   autoState,
   clearSuggestions,
@@ -102,9 +116,10 @@ import {
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
-  status: () => { current: string; state: string; version?: string; percent?: number; detail?: string };
+  status: () => { current: string; channel: string; state: string; version?: string; older?: boolean; percent?: number; detail?: string };
   check: () => Promise<void>;
   install: () => void;
+  setChannel: (channel: string) => Promise<void>;
 };
 
 const HOST = '127.0.0.1';
@@ -118,6 +133,8 @@ const lastStatus: Partial<Record<Platform, StatusEvent>> = {};
 const lastViewers: Partial<Record<Platform, ViewersEvent>> = {};
 let sources: ChatSource[] = [];
 await moveOldDataDir();
+// Before anything below reads or changes the settings.
+if (process.versions.electron) backupBeforeBeta(onBeta());
 startProfileFromArgs();
 let settings: Settings = await loadSettings();
 await loadFeatureChoices();
@@ -145,10 +162,11 @@ function emit(event: BotEvent) {
     event.type === 'tts-log' ||
     event.type === 'obs' ||
     event.type === 'obs-hotkeys' ||
+    event.type === 'counters' ||
     event.type === 'autopredict' ||
     event.type === 'autopredict-line'
   ) {
-    /* replayed from authState() / feedState() / ttsState() / obsState(); activity and the TTS log are loaded by their windows */
+    /* replayed from authState() / feedState() / ttsState() / obsState(); activity, the TTS log and counters are loaded by their windows */
   } else {
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
@@ -191,6 +209,9 @@ await initOnStream(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: 
 await initObs(emit, () => featureOn('obs'));
 await initMicBox(() => featureOn('obs'));
 await initHotkeys(emit, () => featureOn('obs'));
+// Counters (counters.ts) are typed like commands and live in the Commands window, so they need both.
+const countersOn = () => featureOn('counters') && featureOn('commands');
+await initCounters(emit, countersOn);
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -237,6 +258,7 @@ function profileState() {
     active: me.id,
     label: me.label,
     newFeaturesOn: me.newFeaturesOn,
+    beta: onBeta(),
     isDefault: me.id === DEFAULT_PROFILE,
     profiles: listProfiles().map((p) => ({ ...p, isDefault: p.id === DEFAULT_PROFILE })),
     features: (Object.keys(FEATURES) as FeatureId[]).map((id) => ({
@@ -257,7 +279,7 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadAutoPredictions()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions()]);
     obsProfileChanged();
     resetChangeLog();
     history.length = 0;
@@ -291,6 +313,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
           label: body.label === undefined ? undefined : String(body.label),
           newFeaturesOn: typeof body.newFeaturesOn === 'boolean' ? body.newFeaturesOn : undefined,
         });
+        if (typeof body.newFeaturesOn === 'boolean') countersSwitched(); // it can switch counters on or off too
         break;
       case '/api/profiles/delete':
         return sendJson(res, 200, { keptAt: deleteProfile(String(body.id ?? '')), ...profileState() });
@@ -299,6 +322,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         if (!isFeatureId(f) || typeof body.on !== 'boolean') throw new Error('Unknown feature.');
         await setFeature(f, body.on);
         if (f === 'tts' && !body.on) ttsStopAll();
+        if (f === 'counters' || f === 'commands') countersSwitched();
         if (f === 'autoPredictions' || f === 'predictions') {
           if (!body.on) autoSwitchedOff();
           else if (autoOn()) autoSwitchedOn();
@@ -328,6 +352,7 @@ const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/autopredict', 'autoPredictions'],
   ['/api/commands', 'commands'],
   ['/api/timers', 'commands'],
+  ['/api/counters', 'counters'],
   ['/api/viewers/history', 'viewerGraph'],
   ['/api/ai/', 'ai'],
   ['/api/onstream/', 'onstream'],
@@ -597,16 +622,58 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
+    if (url.pathname.startsWith('/api/counters')) {
+      if (!countersOn()) return sendJson(res, 404, { error: 'Turn on chat commands in this profile first.' });
+      if (req.method === 'GET' && url.pathname === '/api/counters') {
+        const { status, textSources } = obsState();
+        return sendJson(res, 200, { ...countersState(), limits: COUNTER_LIMITS, obs: { status, textSources } });
+      }
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const id = String(body.id ?? '');
+      try {
+        switch (url.pathname) {
+          case '/api/counters/save':
+            await upsertCounter(body);
+            break;
+          case '/api/counters/delete':
+            await deleteCounter(id);
+            break;
+          case '/api/counters/bump':
+            await bumpCounter(id, body.by);
+            break;
+          case '/api/counters/new-stream':
+            await newStream(id);
+            break;
+          case '/api/counters/undo':
+            await undoChange(id, String(body.change ?? ''));
+            break;
+          default:
+            return sendJson(res, 404, { error: 'Unknown request.' });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 200, countersState());
+    }
+
     // Updates: only the desktop app can update itself; it plugs in this hook
     // before starting the server. Run from source (`npm start`), there is none.
-    if (url.pathname === '/api/update' || url.pathname === '/api/update/check' || url.pathname === '/api/update/install') {
+    if (['/api/update', '/api/update/check', '/api/update/install', '/api/update/channel'].includes(url.pathname)) {
       const hook = (globalThis as { __zzbUpdate?: UpdateHook }).__zzbUpdate;
       if (!hook) return sendJson(res, 200, { desktop: false });
       const status = async () => ({ desktop: true, ...hook.status(), live: (await liveNow()).live });
       if (url.pathname === '/api/update' && req.method === 'GET') return sendJson(res, 200, await status());
       if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
-      if (url.pathname === '/api/update/check') await hook.check();
-      else hook.install();
+      if (url.pathname === '/api/update/channel') {
+        try {
+          const { channel } = JSON.parse((await readBody(req)) || '{}');
+          await hook.setChannel(channel);
+        } catch (err) {
+          return sendJson(res, 400, { error: (err as Error).message });
+        }
+      } else if (url.pathname === '/api/update/check') await hook.check();
+      else if (url.pathname === '/api/update/install') hook.install();
       return sendJson(res, 200, await status());
     }
 
