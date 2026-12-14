@@ -2,6 +2,7 @@
 // verifies core endpoints return HTTP 200, and shuts the process down cleanly.
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,9 +23,14 @@ async function waitForReady(child: ChildProcess, logs: () => string): Promise<vo
     if (child.exitCode !== null) {
       throw new Error(`server exited early with code ${child.exitCode}\n${logs()}`);
     }
+    // Only probe once this child has bound the port, not an existing app on it.
+    if (!logs().includes(`zerozero.bot is running: ${BASE_URL} `)) {
+      await delay(POLL_INTERVAL_MS);
+      continue;
+    }
     try {
       const res = await fetch(`${BASE_URL}/api/stats`);
-      if (res.ok && logs().includes('zerozero.bot is running: ' + BASE_URL)) return;
+      if (res.ok) return;
     } catch {
       // Server not listening yet.
     }
@@ -53,7 +59,7 @@ async function main(): Promise<void> {
       ...process.env,
       PORT: String(PORT),
       ZEROZERO_BOT_DATA: tempDir,
-      ZZB_SECRET_SERVICE: 'ZeroZeroBotSmoke-' + process.pid,
+      ZZB_SECRET_SERVICE: `ZeroZeroBotSmoke-${randomUUID()}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
