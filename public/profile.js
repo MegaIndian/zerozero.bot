@@ -36,6 +36,7 @@
     autoPredictions: '#open-auto-predictions',
     popouts: '#popout-chat,#popout-activity,.go-setting',
     bannedWords: '#open-banned',
+    history: '#open-history',
   };
 
   function apply(s) {

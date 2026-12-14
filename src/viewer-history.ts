@@ -5,6 +5,7 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dataDir } from './settings.ts';
+import { locked } from './retention.ts';
 import { VIEWER_POLL_MS, type Platform } from './types.ts';
 
 /** One saved sample: [time in ms, Twitch viewers or null, YouTube viewers or null]. */
@@ -30,7 +31,7 @@ export async function recordSample(t: number, twitch: number | null, youtube: nu
   if (twitch == null && youtube == null) return;
   await mkdir(historyDir(), { recursive: true });
   const line: Sample = [t, twitch, youtube];
-  await appendFile(fileFor(monthKey(t)), JSON.stringify(line) + '\n', 'utf8');
+  await locked(() => appendFile(fileFor(monthKey(t)), JSON.stringify(line) + '\n', 'utf8'));
 }
 
 function monthsBetween(from: number, to: number): string[] {
