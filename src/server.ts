@@ -1012,8 +1012,7 @@ server.listen(PORT, HOST, () => {
   initTimers(emit, () => lastViewers.twitch?.count != null, () => !changingProfile && !!loadedProfile && featureOn('commands')).catch((err) =>
     console.error('Could not load timed messages:', (err as Error).message),
   );
-  initAuth(emit)
-    .then(() => bot.init(emit))
-    .catch((err) => console.error('Twitch sign-in check failed:', (err as Error).message));
+  initAuth(emit).catch((err) => console.error('Twitch sign-in check failed:', (err as Error).message));
+  bot.init(emit).catch((err) => console.error('Twitch bot sign-in check failed:', (err as Error).message));
   openBrowser(link);
 });
