@@ -1,0 +1,42 @@
+/* Other people's chats (chats.js): the tabs above chat, and whose chat a message is from. */
+#add-chat { margin-left: auto; padding: 3px 10px; font-size: 12px; }
+#chats {
+  display: flex; align-items: center; gap: 6px; flex: none; padding: 6px 16px;
+  border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin;
+}
+#chats[hidden] { display: none; }
+#chats button { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; font-size: 12px; white-space: nowrap; }
+#chats .chat-tab { color: var(--muted-foreground); background: transparent; }
+#chats .chat-tab[aria-pressed="true"] { color: var(--foreground); background: var(--active); border-color: var(--chat, var(--ring)); }
+#chats .chat-tab.waiting .chat-name { font-style: italic; }
+#chats .chat-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+#chats .chat-tab small { font-size: 11px; color: var(--muted-foreground); }
+#chats .chat-tab-box { display: inline-flex; flex: none; }
+#chats .chat-tab-box .chat-tab { border-radius: 8px 0 0 8px; }
+#chats .chat-side { border-left: 0; border-radius: 0 8px 8px 0; padding: 3px 7px; color: var(--muted-foreground); background: transparent; }
+#chats .chat-more { margin-left: auto; }
+#chats .chat-dots { display: inline-flex; gap: 2px; }
+#chats .chat-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--chat, var(--ring)); }
+#chats-note { margin: 0; padding: 10px 16px 0; font-size: 12px; color: var(--muted-foreground); }
+
+.chat-tag {
+  display: none; align-items: center; max-width: 110px; padding: 1px 6px; border-radius: 5px;
+  font-size: .78em; line-height: 1.4; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--chat); border: 1px solid color-mix(in srgb, var(--chat) 45%, transparent);
+}
+#chat.combined .chat-tag { display: inline-block; }
+#chat.combined > .empty { display: none; }
+#main.has-chats #mod-result { top: 96px; }
+
+#combine-list { margin: 12px 0; max-height: 40vh; overflow-y: auto; }
+#combine-list .chk { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--foreground); }
+#combine-list input { display: inline-block; width: auto; margin: 0; }
+#combine-delete { margin-right: auto; }
+
+/* /?chat=<id>: one tab in its own window */
+body.solo-chat #sidebar, body.solo-chat #bar, body.solo-chat #chats { display: none; }
+body.solo-chat #main.has-chats #mod-result { top: 12px; }
+
+/* The overlay, when its link picked a friend's or a combined chat */
+body.overlay #chats-note { display: none; }
+body.overlay .chat-tag { color-scheme: dark; text-shadow: none; background: rgba(0, 0, 0, .6); }

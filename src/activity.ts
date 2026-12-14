@@ -20,10 +20,11 @@ export type ActivityKind =
   | 'unban'
   | 'raid'
   | 'cheer'
-  | 'superchat';
+  | 'superchat'
+  | 'ai-prediction'; // what AI auto-Predictions opened, locked or paid out, and why
 
 export const ACTIVITY_KINDS: ActivityKind[] = [
-  'sub', 'resub', 'gift', 'gift-bomb', 'gift-upgrade', 'follow', 'ban', 'timeout', 'unban', 'raid', 'cheer', 'superchat',
+  'sub', 'resub', 'gift', 'gift-bomb', 'gift-upgrade', 'follow', 'ban', 'timeout', 'unban', 'raid', 'cheer', 'superchat', 'ai-prediction',
 ];
 
 export interface Activity {
@@ -34,6 +35,9 @@ export interface Activity {
   time: number;
   /** Who did it: subscriber, gifter, follower, raider, cheerer; for bans, who was banned. */
   user: string;
+  /** Bans, timeouts and unbans: the account ID (names change) and the Twitch channel it happened in. Older rows have neither. */
+  userId?: string;
+  channel?: string;
   /** Who got the gifted sub. */
   recipient?: string;
   /** "Tier 1", "Tier 2", "Tier 3", "Prime", or a YouTube membership level name. */
@@ -87,7 +91,9 @@ function save(a: Activity) {
     .catch((err) => console.error('Could not save activity:', (err as Error).message));
 }
 
-const sameUser = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const REMOVALS: ActivityKind[] = ['ban', 'timeout', 'unban'];
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const sameUser = (a: Activity, b: Activity) => (a.userId && b.userId ? a.userId === b.userId : sameName(a.user, b.user));
 
 /** Records one event, shows it in the app, and returns it (or the row it was merged into). */
 export function addActivity(input: NewActivity): Activity {
@@ -105,8 +111,8 @@ export function addActivity(input: NewActivity): Activity {
     (r) =>
       r.platform === a.platform &&
       r.kind === a.kind &&
-      ['ban', 'timeout', 'unban'].includes(a.kind) &&
-      sameUser(r.user, a.user) &&
+      REMOVALS.includes(a.kind) &&
+      sameUser(r, a) &&
       Math.abs(r.time - a.time) < MERGE_MS,
   );
   if (twin) {
@@ -147,6 +153,20 @@ export async function loadActivity(from: number, to: number): Promise<Activity[]
     }
   }
   return [...byId.values()].sort((a, b) => b.time - a.time);
+}
+
+/** Rows saved before userId was: the ones seen in chat have it inside their own ID. */
+const idOf = (a: Activity) => a.userId ?? a.id.match(/^(?:twitch-clear|youtube-removed)-(.+)-\d+$/)?.[1];
+
+/** One person's bans, timeouts and unbans, newest first. Twitch rows known to be from another channel are left out. */
+export async function loadRemovals(who: { platform: Platform; userId: string; user: string }, channel: string, from: number): Promise<Activity[]> {
+  return (await loadActivity(from, Date.now())).filter((a) => {
+    if (a.platform !== who.platform || !REMOVALS.includes(a.kind)) return false;
+    if (a.channel && a.channel !== channel) return false;
+    const id = idOf(a);
+    // YouTube names are not unique, so only Twitch falls back to the name.
+    return id ? id === who.userId : a.platform === 'twitch' && sameName(a.user, who.user);
+  });
 }
 
 /** Totals for the summary tiles. */

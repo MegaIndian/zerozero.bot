@@ -4,7 +4,9 @@
 // is reopened when the app starts. Channels and Overlays dock too; only the
 // small profile forms stay popups.
 (() => {
-  if (new URLSearchParams(location.search).has('overlay')) return;
+  const params = new URLSearchParams(location.search);
+  // ?chat= is a window with only a chat in it, ?popout= one with a single panel.
+  if (['overlay', 'chat', 'popout'].some((p) => params.has(p))) return;
 
   const KEY = 'zzb.panel';
   const store = {

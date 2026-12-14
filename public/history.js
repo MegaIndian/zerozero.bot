@@ -36,6 +36,7 @@
     raid: ['⚑', 'Raided'],
     cheer: ['◆', 'Cheered'],
     superchat: ['$', 'Super Chat'],
+    'ai-prediction': ['%', 'AI Prediction'],
   };
   const kindLabel = (a) => (a.platform === 'youtube' && KINDS[a.kind]?.[2]) || KINDS[a.kind]?.[1] || a.kind;
   const actDetail = (a) => {

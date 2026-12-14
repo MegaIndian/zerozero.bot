@@ -1,7 +1,7 @@
 // Twitch chat, read-only, with no login: Twitch allows anonymous "justinfan"
 // connections to read any public channel's chat over its WebSocket chat server.
 // Sending messages will need a login later (EventSub + Send Chat Message API).
-import { VIEWER_POLL_MS, type ChatSource, type Emit, type MessagePart, type StreamEvent } from './types.ts';
+import { VIEWER_POLL_MS, type ChatSource, type Emit, type MessagePart, type SourceOptions, type StreamEvent } from './types.ts';
 import { helix, signedInUser } from './twitch-auth.ts';
 import { loadTwitchBadges, twitchBadgeIcons } from './twitch-badges.ts';
 import { addActivity, twitchTier } from './activity.ts';
@@ -192,7 +192,7 @@ export function recordUserNotice(tags: Record<string, string>, body: string): vo
   }
 }
 
-export function startTwitch(channelInput: string, emit: Emit): ChatSource {
+export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false }: SourceOptions = {}): ChatSource {
   const channel = normalizeTwitchChannel(channelInput);
   let ws: WebSocket | undefined;
   let stopped = false;
@@ -227,7 +227,7 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
       // /me messages arrive wrapped in \x01ACTION ... \x01
       if (text.startsWith('\u0001ACTION ') && text.endsWith('\u0001')) text = text.slice(8, -1);
       const bits = Number(tags.bits ?? 0);
-      if (bits > 0 && !fromOtherChannel(tags)) {
+      if (bits > 0 && !chatOnly && !fromOtherChannel(tags)) {
         addActivity({
           platform: 'twitch',
           kind: 'cheer',
@@ -253,11 +253,12 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         amount: bits > 0 ? `${bits} bits` : undefined,
         event: bits > 0 ? { type: 'bits', amount: bits } : undefined,
         rewardId: tags['custom-reward-id'] || undefined,
+        sourceId: tags['source-id'] || undefined,
         otherChannel: fromOtherChannel(tags) || undefined,
       });
     } else if (command === 'USERNOTICE') {
       // Subs, resubs, gifts and raids. system-msg says what happened.
-      if (!fromOtherChannel(tags)) recordUserNotice(tags, body);
+      if (!chatOnly && !fromOtherChannel(tags)) recordUserNotice(tags, body);
       const what = tags['system-msg'];
       if (!what) return;
       const parts: MessagePart[] = [{ type: 'text', text: what }];
@@ -275,6 +276,7 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         time: Number(tags['tmi-sent-ts']) || Date.now(),
         kind: 'highlight',
         event: noticeEvent(tags),
+        sourceId: tags['source-id'] || undefined,
       });
     } else if (command === 'CLEARCHAT') {
       // A timeout or ban (from this app, another mod, or Twitch itself), or /clear with no user.
@@ -289,7 +291,7 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
         by: 'platform',
       });
       // A ban (no ban-duration) or a timeout of one viewer; without a name it's "chat cleared".
-      if (body && !fromOtherChannel(tags)) {
+      if (body && !chatOnly && !fromOtherChannel(tags)) {
         const duration = Number(tags['ban-duration']);
         const time = Number(tags['tmi-sent-ts']) || Date.now();
         addActivity({
@@ -297,6 +299,8 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
           kind: tags['ban-duration'] ? 'timeout' : 'ban',
           id: `twitch-clear-${tags['target-user-id'] || body}-${time}`,
           user: body.trim(),
+          userId: target || undefined,
+          channel,
           duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
           time,
         });
@@ -355,8 +359,8 @@ export function startTwitch(channelInput: string, emit: Emit): ChatSource {
       if (!stopped && lastCount === undefined) emit({ type: 'viewers', platform: 'twitch', count: null });
     }
   };
-  pollViewers();
-  const viewerTimer = setInterval(pollViewers, VIEWER_POLL_MS);
+  if (!chatOnly) pollViewers();
+  const viewerTimer = chatOnly ? undefined : setInterval(pollViewers, VIEWER_POLL_MS);
 
   return {
     stop() {

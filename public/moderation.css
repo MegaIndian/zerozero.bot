@@ -3,34 +3,41 @@
 .msg:focus-visible { outline-offset: -2px; }
 
 #mod-tools {
-  position: absolute; right: 10px; top: -14px; z-index: 5;
-  display: flex; gap: 2px; padding: 2px;
+  position: absolute; right: 10px; bottom: calc(100% - 6px); z-index: 5;
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; padding: 2px; max-width: calc(100% - 20px);
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
   font-size: 12px;
 }
-.msg:first-child #mod-tools { top: 2px; }
-#mod-tools > button {
+/* No room above the top message in view: hang from its bottom edge instead. */
+#mod-tools.below { bottom: auto; top: calc(100% - 6px); }
+#mod-tools .own-tools { display: contents; }
+#mod-tools:not(.folded) > [data-act="own"], #mod-tools.folded .own-tools:not(.open) { display: none; }
+#mod-tools > button, #mod-tools .own-tools button {
   font: 600 12px var(--font-sans); padding: 3px 8px; border-radius: 6px;
   background: transparent; border: 1px solid transparent; color: var(--foreground); cursor: pointer;
 }
-#mod-tools > button:hover { background: var(--hover); border-color: var(--border); }
+#mod-tools .own-tools button { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mod-tools .own-tools button:disabled { opacity: .4; cursor: default; }
+#mod-tools > button:hover, #mod-tools .own-tools button:not(:disabled):hover { background: var(--hover); border-color: var(--border); }
 #mod-tools > button.ban { color: var(--destructive); }
 #mod-tools > button.ban.confirming { background: var(--destructive); border-color: var(--destructive); color: #fff; }
-#mod-tools .mod-menu {
+#mod-tools .mod-menu, #mod-tools.folded .own-tools.open {
   position: absolute; right: 0; top: calc(100% + 4px);
   display: flex; flex-direction: column; min-width: 150px; padding: 4px;
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
 }
+#mod-tools.up .mod-menu, #mod-tools.up.folded .own-tools.open { top: auto; bottom: calc(100% + 4px); }
 #mod-tools .mod-menu[hidden] { display: none; }
-#mod-tools .mod-menu button {
+#mod-tools .mod-menu button, #mod-tools.folded .own-tools button {
   text-align: left; font: 13px var(--font-sans); padding: 6px 10px; border-radius: 6px;
   background: transparent; border: 0; color: var(--foreground); cursor: pointer;
 }
 #mod-tools .mod-menu button:hover, #mod-tools .mod-menu button:focus-visible { background: var(--hover); }
 
-.msg.removed { opacity: .45; }
+.msg.removed { color: color-mix(in srgb, var(--foreground) 45%, transparent); }
+.msg.removed > :not(#mod-tools) { opacity: .45; }
 .msg.removed > :not(.removed-tag):not(#mod-tools) { text-decoration: line-through; }
 .msg.removed img { filter: grayscale(1); }
 .removed-tag {
@@ -39,8 +46,8 @@
 }
 
 #mod-result {
-  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 6;
-  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px);
+  position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 32px);
   padding: 8px 10px 8px 14px; border-radius: 10px;
   background: var(--card); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
   font-size: 13px;

@@ -2,6 +2,12 @@
 const params = new URLSearchParams(location.search);
 const overlay = params.has('overlay');
 if (overlay) document.body.classList.add('overlay');
+// ?popout=chat or ?popout=activity: just that panel, in its own window (popout.js).
+const popout = !overlay && ['chat', 'activity'].includes(params.get('popout')) ? params.get('popout') : null;
+if (popout) {
+  document.body.classList.add('popout', `popout-${popout}`);
+  document.title = `zerozero.bot · ${popout === 'chat' ? 'Chat' : 'Activity'}`;
+}
 // ?overlay=1&viewers=1 also shows the viewer counts above the chat on stream.
 if (params.has('viewers')) document.body.classList.add('show-viewers');
 // Look settings from the Overlays page: bg=transparent|RRGGBB, text=RRGGBB, size=10-48 (px), shadow=0.
@@ -41,7 +47,7 @@ timeBox.addEventListener('change', () => {
 });
 
 function showEmpty() {
-  if (chat.children.length === 0) {
+  if (!chat.querySelector(':scope > :not([data-chat])')) {
     const p = document.createElement('p');
     p.className = 'empty';
     p.textContent = 'Waiting for chat… Set your channels with the Channels button.';
@@ -288,15 +294,57 @@ new ResizeObserver(() => {
 }).observe(chat);
 document.fonts?.ready.then(fitNames);
 
-function addMessage(msg) {
-  const empty = chat.querySelector('.empty');
-  if (empty) empty.remove();
-  const row = renderMessage(msg);
+// A message the banned list kept off the stream: never on the overlay; folded in the app.
+// It keeps the message's account and ID, so Delete, Time out and Ban still work on it.
+function renderHidden(msg, from) {
+  const row = document.createElement('div');
+  row.className = `msg ${msg.platform} banned-row`;
+  row.dataset.platform = msg.platform;
+  row.dataset.id = msg.id;
+  if (msg.userId) row.dataset.userId = msg.userId;
+  row.dataset.user = msg.user;
+  if ((msg.badges || []).includes('Streamer')) row.dataset.streamer = '1';
+  const note = document.createElement('span');
+  note.className = 'banned-note';
+  note.textContent = msg.hidden === 'list change'
+    ? `${msg.user} changed the banned list (hidden from stream)`
+    : 'Hidden from stream (banned word)';
+  const show = document.createElement('button');
+  show.type = 'button';
+  show.className = 'banned-show';
+  show.textContent = 'Show';
+  show.addEventListener('click', () => {
+    const full = renderMessage({ ...msg, hidden: undefined });
+    if (row.classList.contains('removed')) {
+      full.classList.add('removed');
+      full.append(...row.querySelectorAll('.removed-tag'));
+    }
+    if (from) from.mark(full);
+    Object.assign(full.dataset, row.dataset); // which chat it is in, and whether it is a Shared Chat copy
+    row.replaceWith(full);
+    const user = full.querySelector('.head .user');
+    if (user) fitName(user);
+  });
+  row.append(note, show);
+  return row;
+}
+
+/** `from`: whose chat it is, when it isn't yours (chats.js). */
+function addMessage(msg, from = null) {
+  if (msg.hidden && overlay) return;
+  const row = msg.hidden ? renderHidden(msg, from) : renderMessage(msg);
+  if (!from) chat.querySelector('.empty')?.remove();
+  else if (msg.hidden) row.dataset.chat = from.id;
+  else from.mark(row);
   chat.appendChild(row);
   const user = row.querySelector('.head .user');
   if (user) fitName(user);
-  while (chat.children.length > MAX_MESSAGES) chat.firstChild.remove();
-  if (stickToBottom || overlay) chat.scrollTop = chat.scrollHeight;
+  // Counted per chat, so a busy friend's chat never pushes yours out.
+  const same = chat.querySelectorAll(from ? `:scope > [data-chat="${from.id}"]` : ':scope > :not([data-chat])');
+  for (let i = 0; i < same.length - MAX_MESSAGES; i++) same[i].remove();
+  if (getComputedStyle(row).display === 'none') return; // in a tab that isn't shown
+  // While the pointer is on the buttons, chat holds still, so a click never lands on the next person.
+  if (overlay || (stickToBottom && !chat.querySelector('#mod-tools:hover'))) chat.scrollTop = chat.scrollHeight;
   else resume.hidden = false;
 }
 
@@ -304,9 +352,10 @@ function addMessage(msg) {
 // The app greys the messages out so you can see what was removed; the OBS overlay
 // drops them, so nothing removed stays on stream.
 const MOD_LABEL = { timeout: 'timed out', ban: 'removed', delete: 'deleted', clear: 'chat cleared' };
-function applyModeration(ev) {
+function applyModeration(ev, chatId = '') {
   if (ev.action === 'unban') return;
   const rows = [...chat.querySelectorAll(`.msg[data-platform="${ev.platform}"]`)].filter((row) => {
+    if ((row.dataset.chat ?? '') !== chatId) return false;
     if (ev.action === 'clear') return true;
     if (ev.messageId && row.dataset.id === ev.messageId) return true;
     return ev.action !== 'delete' && ev.userId && row.dataset.userId === ev.userId;
@@ -407,7 +456,7 @@ form.addEventListener('submit', async (e) => {
       youtubeChannel: form.youtubeChannel.value,
     }),
   });
-  chat.replaceChildren();
+  for (const row of chat.querySelectorAll(':scope > :not([data-chat])')) row.remove();
   showEmpty();
   dialog.close();
 });
@@ -425,7 +474,7 @@ if (params.has('demo')) {
   ].forEach((m, i) => addMessage({ type: 'chat', id: `demo${i}`, kind: 'message', time: now, ...m }));
 }
 connect();
-if (!overlay) {
+if (!overlay && !popout && !params.has('chat')) {
   fetch('/api/settings').then((r) => r.json()).then((s) => {
     if (!s.twitchChannel && !s.youtubeChannel) openSettings();
   });
