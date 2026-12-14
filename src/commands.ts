@@ -77,7 +77,7 @@ const lastRun = new Map<string, number>();
 const recentReplies = new Map<string, number>();
 const broadcasterIds = new Map<string, string>();
 
-const { load: readList, save, saveSoon } = profileList('commands', () => commands);
+const { load: readList, save, saveSoon, flush } = profileList('commands', () => commands);
 
 /** "link", "!Link " -> "!link". Words with no symbol in front get "!". */
 export function normalizeTrigger(input: string): string {
@@ -327,6 +327,7 @@ function handleCounter(msg: ChatMessage, words: string[]): void {
 }
 
 /** Loads the commands of the profile in use (after a profile switch). */
+export { flush as flushCommands };
 export const reloadCommands = () => load();
 
 export async function initCommands(emitter: Emit, getTwitchChannel: () => string): Promise<void> {

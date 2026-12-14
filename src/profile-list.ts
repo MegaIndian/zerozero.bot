@@ -8,6 +8,7 @@ export function profileList(name: 'commands' | 'timers', items: () => unknown[])
   let dir = profileDataDir();
   let timer: NodeJS.Timeout | undefined;
   let writes = Promise.resolve();
+  let failed = false;
 
   function save() {
     clearTimeout(timer);
@@ -18,7 +19,10 @@ export function profileList(name: 'commands' | 'timers', items: () => unknown[])
       await mkdir(folder, { recursive: true });
       await writeFile(join(folder, name + '.json'), json, 'utf8');
     });
-    writes = write.catch((e) => console.error('Could not save ' + name, e.message));
+    writes = write.then(() => { failed = false; }, (e) => {
+      failed = true;
+      console.error('Could not save ' + name, e.message);
+    });
     return write;
   }
 
@@ -26,16 +30,19 @@ export function profileList(name: 'commands' | 'timers', items: () => unknown[])
     timer ??= setTimeout(() => { void save(); }, 3000);
   }
 
+  // Retry a failed background write before letting a switch detach its list.
+  async function flush() {
+    await writes;
+    if (timer || failed) await save();
+  }
+
   async function load() {
     const next = profileDataDir();
-    if (timer) void save();
-    await writes;
+    await flush();
     const raw = await readFile(join(next, name + '.json'), 'utf8').catch(() => '[]');
-    // A chat line may have arrived while reading the incoming profile.
-    if (timer) void save();
     dir = next;
     return JSON.parse(raw);
   }
 
-  return { load, save, saveSoon };
+  return { load, save, saveSoon, flush };
 }

@@ -41,7 +41,7 @@ let wasLive = false;
 /** Per timer: when it last posted (or when its clock was last reset) and chat lines since. */
 const clock = new Map<string, { at: number; lines: number }>();
 
-const { load: readList, save, saveSoon } = profileList('timers', () => timers);
+const { load: readList, save, saveSoon, flush } = profileList('timers', () => timers);
 const resetClock = (id: string) => clock.set(id, { at: Date.now(), lines: 0 });
 
 const int = (v: unknown, min: number, max: number, fallback: number) => {
@@ -114,29 +114,39 @@ export async function deleteTimer(id: string): Promise<void> {
 }
 
 /** Posts one timed message right away (the "Post now" button). */
-export async function postNow(id: string): Promise<void> {
+export async function postNow(id: string, send = sendTwitchChat): Promise<void> {
   const t = timers.find((x) => x.id === id);
   if (!t) throw new Error('That timed message was deleted.');
-  await post(t, true);
+  await post(t, true, send);
 }
 
 // ---------- running ----------
 
-async function post(t: Timer, manual = false): Promise<void> {
+let posting = 0;
+
+export async function flushTimers() {
+  if (posting) throw new Error('A timed message is still sending. Try switching profiles again in a moment.');
+  await flush();
+}
+
+async function post(t: Timer, manual = false, send = sendTwitchChat): Promise<void> {
   const channel = sendState().channel;
   const text = fill(t.message, { user: channel, args: [], uses: t.posts + 1, platform: 'twitch', channel });
   resetClock(t.id);
   lastAnyPost = Date.now();
   const report = (result: 'sent' | 'error', detail: string) =>
     emit({ type: 'command', source: 'timer', platform: 'twitch', user: '', trigger: t.name, result, reply: text, detail, time: Date.now() });
+  posting++;
   try {
-    await sendTwitchChat(text);
+    await send(text);
     t.posts += 1;
     saveSoon();
     report('sent', manual ? 'posted now' : `posted, next in ${t.intervalMinutes} min`);
   } catch (err) {
     report('error', (err as Error).message);
     if (manual) throw err;
+  } finally {
+    posting--;
   }
 }
 

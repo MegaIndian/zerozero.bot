@@ -122,8 +122,8 @@ const find = (id: string) => reg.profiles.find((p) => p.id === id);
 /** Makes `id` the profile in use. The caller reloads everything that depends on it. */
 export function setActive(id: string): Profile {
   if (!find(id)) throw new Error('No such profile.');
+  writeRegistry({ ...reg, active: id });
   reg.active = id;
-  writeRegistry(reg);
   return activeProfile();
 }
 
