@@ -4,6 +4,7 @@
 // after the setting changes. Nothing outside those four folders is touched.
 import { readdir, readFile, rename, unlink, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { whenFree } from './counters.ts';
 import { dataDir } from './settings.ts';
 
 export type Keep = '1d' | '1w' | '1m' | '1y' | 'forever';
@@ -112,6 +113,32 @@ async function listFiles(name: string): Promise<string[]> {
   }
 }
 
+/** Replaces a file with fewer lines, or deletes it when none are left. Throws when it is still there. */
+async function replaceLines(path: string, kept: string[]): Promise<void> {
+  if (!kept.length) {
+    await whenFree(() => unlink(path)).catch((err) => {
+      if (err.code !== 'ENOENT') throw err;
+    });
+    return;
+  }
+  const tmp = `${path}.tmp`;
+  try {
+    await writeFile(tmp, kept.join('\n') + '\n', 'utf8');
+    await whenFree(() => rename(tmp, path));
+  } catch (err) {
+    await unlink(tmp).catch(() => {}); // a half-done copy would keep the lines you deleted
+    throw err;
+  }
+}
+
+/** Copies a crash left behind: they hold lines that may have been deleted since. */
+async function removeLeftovers(): Promise<void> {
+  for (const { name } of FOLDERS) {
+    const files = await readdir(join(dataDir(), name)).catch(() => [] as string[]);
+    for (const f of files) if (f.endsWith('.jsonl.tmp')) await unlink(join(dataDir(), name, f)).catch(() => {});
+  }
+}
+
 /** What a setting would delete right now: messages, samples, events and bytes. */
 export async function previewPrune(k: Keep) {
   const cutoff = cutoffFor(k);
@@ -144,6 +171,7 @@ export async function prune(now = Date.now()): Promise<number> {
   const cutoff = cutoffFor(keep, now);
   if (cutoff == null) return 0;
   let removed = 0;
+  let stuck = 0;
   for (const folder of FOLDERS) {
     for (const p of plan(await listFiles(folder.name), folder, cutoff)) {
       const path = join(dataDir(), folder.name, p.file);
@@ -156,18 +184,16 @@ export async function prune(now = Date.now()): Promise<number> {
         }
         const lines = text.split('\n').filter(Boolean);
         const kept = p.action === 'all' ? [] : lines.filter((l) => keepLine(l, folder, cutoff));
-        if (!kept.length) {
-          await unlink(path).catch(() => {});
-        } else if (kept.length !== lines.length) {
-          const tmp = `${path}.tmp`;
-          await writeFile(tmp, kept.join('\n') + '\n', 'utf8');
-          await rename(tmp, path);
-        }
+        if (kept.length !== lines.length || !lines.length) await replaceLines(path, kept);
         return lines.length - kept.length;
+      }).catch(() => {
+        stuck++; // in use by another program: carry on with the other files
+        return 0;
       });
     }
   }
   if (removed) console.log(`History: deleted ${removed.toLocaleString()} saved lines older than the "keep" setting.`);
+  if (stuck) throw new Error(`The setting is saved, but ${stuck} old history file${stuck === 1 ? ' is' : 's are'} in use by another program. The app tries again every hour.`);
   return removed;
 }
 
@@ -189,6 +215,7 @@ export async function removeRange(from: number, to: number, dryRun = false) {
   if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) throw new Error('Pick a start and end.');
   if (to - from > 2 * 86_400_000) throw new Error('Clear one stream or one day at a time.');
   const out = { from, to, bytes: 0, lines: 0, byFolder: {} as Record<string, number> };
+  let stuck = 0;
   const inRange = (line: string, folder: (typeof FOLDERS)[number]) => {
     try {
       const t = folder.time(JSON.parse(line));
@@ -213,29 +240,26 @@ export async function removeRange(from: number, to: number, dryRun = false) {
         const lines = text.split('\n').filter(Boolean);
         const gone = lines.filter((l) => inRange(l, folder));
         if (!gone.length) return 0;
+        if (!dryRun) await replaceLines(path, lines.filter((l) => !inRange(l, folder)));
         for (const l of gone) out.bytes += Buffer.byteLength(l) + 1;
-        if (dryRun) return gone.length;
-        const kept = lines.filter((l) => !inRange(l, folder));
-        if (!kept.length) {
-          await unlink(path).catch(() => {});
-        } else {
-          const tmp = `${path}.tmp`;
-          await writeFile(tmp, kept.join('\n') + '\n', 'utf8');
-          await rename(tmp, path);
-        }
         return gone.length;
+      }).catch(() => {
+        stuck++;
+        return 0;
       });
     }
     out.byFolder[folder.name] = n;
     out.lines += n;
   }
   if (!dryRun && out.lines) console.log(`History: cleared ${out.lines.toLocaleString()} saved lines (one stream or day).`);
+  if (stuck) throw new Error(`Not everything was deleted: ${stuck} file${stuck === 1 ? ' is' : 's are'} in use by another program. Try again in a moment.`);
   return out;
 }
 
 /** Loads the setting, prunes once, then every hour. */
 export async function startRetention(): Promise<() => void> {
   await loadRetention();
+  await locked(removeLeftovers);
   prune().catch((err) => console.error('Could not tidy old history:', (err as Error).message));
   const timer = setInterval(
     () => prune().catch((err) => console.error('Could not tidy old history:', (err as Error).message)),

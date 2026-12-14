@@ -220,3 +220,11 @@ test('SuggestionQueue: remove, clear and old ideas drop off', () => {
   q.clear();
   assert.equal(q.list(20 * MIN).length, 0);
 });
+
+test('proof counts words in languages without spaces', () => {
+  const p = { id: 'p', title: 'q', status: 'ACTIVE', outcomes: [{ id: 'o1', title: 'はい', color: 'BLUE', users: 0, points: 0 }, { id: 'o2', title: 'いいえ', color: 'PINK', users: 0, points: 0 }], windowSeconds: 60, createdAt: new Date(1000).toISOString(), lockedAt: null, endedAt: null, winningOutcomeId: null } as any;
+  const gate = (line: string) => settleGate({ action: 'settle', reason: '', winner: 'はい', confidence: 1, evidence: [line] }, p, [{ t: 2000, text: line }], 0.9).auto;
+  assert.equal(gate('やっとボスを倒しました'), true);
+  assert.equal(gate('はい'), false);
+  assert.equal(gate('i won'), false);
+});

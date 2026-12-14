@@ -34,7 +34,7 @@ There is no build step. `npm test` runs the unit tests in `test/` with Node's bu
 
 - Listen on anything but `127.0.0.1`.
 - Add tracking, analytics or calls home (the update check asks GitHub for its releases, nothing else).
-- Let viewers (chat commands, `!ask`, the overlay) change settings, control OBS or reach a sign-in. One exception: a counter's number (`src/counters.ts`), by the people the streamer ticked, shown in the one OBS text source the streamer picked for it. Only the `text` of that source, never anything else in OBS.
+- Let viewers (chat commands, `!ask`, the overlay) change settings, control OBS or reach a sign-in. Two exceptions. The banned words list (`src/banned-words.ts`), by the streamer and, unless they switch it off, their mods. And a counter's number (`src/counters.ts`), by the people the streamer ticked, shown in the one OBS text source the streamer picked for it: only the `text` of that source, never anything else in OBS.
 - Commit personal data: the privacy guard blocks real emails, home-folder paths and tokens. Use a GitHub noreply email.
 
 ## Where things are

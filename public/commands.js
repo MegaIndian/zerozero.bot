@@ -2,7 +2,7 @@
 // and see each time one runs.
 // Builds its own button and window, so the page layout only needs this script.
 (() => {
-  const overlay = new URLSearchParams(location.search).has('overlay');
+  const overlay = onStream; // app.js: the overlay or the see-through link
   const chat = document.getElementById('chat');
 
   // ---------- command lines in the chat list ----------

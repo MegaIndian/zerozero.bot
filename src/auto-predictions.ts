@@ -16,13 +16,15 @@
 //     transcript, any answer still on its way.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { profileDataDir } from './settings.ts';
+import { dataDir, profileDataDir } from './settings.ts';
 import { signedInUser } from './twitch-auth.ts';
 import { currentPrediction, endPrediction, LIMITS, startPrediction, type Prediction } from './predictions.ts';
 import { aiSettings, anthropicClient, DEFAULT_MODEL, hasAnthropicKey } from './ask.ts';
 import { askLocalJson } from './local-llm.ts';
 import { sendState, sendTwitchChat } from './commands.ts';
 import { addActivity } from './activity.ts';
+import { findBanned } from './banned-words.ts';
+import { spokeSince } from './tts.ts';
 import {
   DECISION_SCHEMA,
   isRunning,
@@ -136,6 +138,11 @@ async function save(): Promise<void> {
 const TICK_MS = 20_000;
 const LOG_MAX = 80;
 const CHAT_MAX = 200;
+/** Most chat sent to the AI each round, in characters: a spammer can't run up your bill. */
+const CHAT_LINE_CHARS = 200;
+const CHAT_PROMPT_CHARS = 6000;
+/** A web address. Never put on your stream or in chat in a prediction a viewer thought up. */
+const LINK = /https?:|www\.|[\p{L}\p{N}-]\.(com|net|org|gg|tv|io|co|ly|xyz|ru|link|shop|site|live|app|info)(?![\p{L}\p{N}])/iu;
 
 interface ChatLine extends Line {
   platform: 'twitch' | 'youtube';
@@ -169,8 +176,29 @@ const queue = new SuggestionQueue();
 let log: LogEntry[] = [];
 let openedAt: number[] = [];
 /** Predictions the AI opened (it only locks and settles these). */
-const aiOpened = new Set<string>();
+const aiOpened = new Map<string, number>(); // id -> when
 let pending: Pending | null = null;
+
+// Which predictions the AI opened, so it still settles its own after a restart. Kept for the app, not
+// per profile: they belong to the channel.
+const OPENED_KEEP_MS = 24 * 3_600_000;
+const openedFile = () => join(dataDir(), 'auto-predictions-opened.json');
+async function saveOpened(list: { id: string; t: number }[]): Promise<void> {
+  await mkdir(dataDir(), { recursive: true });
+  await writeFile(openedFile(), JSON.stringify(list), 'utf8');
+}
+async function loadOpened(): Promise<void> {
+  try {
+    const list = JSON.parse(await readFile(openedFile(), 'utf8'));
+    for (const o of Array.isArray(list) ? list : []) {
+      if (typeof o?.id !== 'string' || typeof o?.t !== 'number' || now() - o.t > OPENED_KEEP_MS || aiOpened.has(o.id)) continue;
+      aiOpened.set(o.id, o.t);
+      openedAt.push(o.t);
+    }
+  } catch {
+    /* none yet */
+  }
+}
 let status = 'Off.';
 let lastSeen = '';
 /** The page that sends the transcript; another open window can't add a second copy. */
@@ -192,7 +220,7 @@ export function autoState() {
     /** False while the feature (or Predictions) is switched off in this profile. */
     active: featureOn(),
     status,
-    busy,
+    busy: busy && settings.enabled, // switched off while it was thinking: the answer is thrown away
     log,
     queue: queue.list(),
     pending: pending && p && p.id === pending.predictionId && isRunning(p) ? { ...pending, outcomes: p.outcomes.map((o) => ({ id: o.id, title: o.title })) } : null,
@@ -209,8 +237,9 @@ function publish() {
   emit(autoState() as any);
 }
 
-function note(kind: LogEntry['kind'], text: string, activity = false) {
-  log = [{ t: now(), kind, text }, ...log].slice(0, LOG_MAX);
+/** `heard`: your own words, shown in the window only. Activity is saved on disk and your words never are. */
+function note(kind: LogEntry['kind'], text: string, activity = false, heard = '') {
+  log = [{ t: now(), kind, text: text + heard }, ...log].slice(0, LOG_MAX);
   if (activity) deps.addActivity({ platform: 'twitch', kind: 'ai-prediction', user: 'AI', message: text });
   publish();
 }
@@ -227,7 +256,7 @@ function aiProblem(): string | null {
   return hasAnthropicKey() ? null : 'Add your Anthropic API key in Ask AI → AI model, or pick a local model.';
 }
 
-const SYSTEM = `You run Twitch Predictions (channel-point bets) for a livestreamer, to get chat involved. Every 20 seconds you get the last few minutes of what the streamer said (a speech-to-text transcript, which can mishear words), recent chat, the prediction that is running (if any) and viewers' suggestions. Reply with one decision as JSON.
+const SYSTEM = `You run Twitch Predictions (channel-point bets) for a livestreamer, to get chat involved. Every 20 seconds you get the last few minutes of what the streamer said (a speech-to-text transcript, which can mishear words), the prediction that is running (if any) and, while none is running, recent chat and viewers' suggestions. Reply with one decision as JSON.
 
 Actions:
 - "open": start a prediction about something that is about to happen on stream and will be settled within minutes: a boss fight, a match, a run, a challenge, a guess. Only when the streamer is clearly about to do it. Question at most ${LIMITS.titleMax} characters, ${LIMITS.minOutcomes} to ${LIMITS.maxOutcomes} short answers (at most ${LIMITS.outcomeMax} characters each), voting time ${LIMITS.minWindow} to ${LIMITS.maxWindow} seconds; pick a voting time that closes before the result could be known. Prefer a good viewer suggestion and give its id in suggestion_id. Never open one if the input says it can't open now.
@@ -244,6 +273,19 @@ Rules:
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 const safe = (s: string) => s.replace(/[<>]/g, '');
 
+/** The newest chat that fits. */
+function chatForPrompt(): string {
+  const lines: string[] = [];
+  let left = CHAT_PROMPT_CHARS;
+  for (const l of [...chat].reverse()) {
+    const line = `[${clock(l.t)}] ${safe(l.user)}: ${safe(l.text).slice(0, CHAT_LINE_CHARS)}`;
+    left -= line.length;
+    if (left < 0) break;
+    lines.unshift(line);
+  }
+  return lines.join('\n');
+}
+
 function buildPrompt(p: Prediction | null, canOpen: string | null): string {
   const parts: string[] = [`Current time: ${clock(now())}.`];
   if (p && isRunning(p)) {
@@ -258,8 +300,10 @@ function buildPrompt(p: Prediction | null, canOpen: string | null): string {
   }
   parts.push(
     `<transcript>\n${transcript.map((l) => `[${clock(l.t)}] ${safe(l.text)}`).join('\n') || '(nothing heard yet)'}\n</transcript>`,
-    `<chat>\n${chat.map((l) => `[${clock(l.t)}] ${safe(l.user)}: ${safe(l.text)}`).join('\n') || '(no chat)'}\n</chat>`,
   );
+  // Points are at stake now, and viewers who bet can type anything: the AI doesn't see chat until it's settled.
+  if (isRunning(p)) return parts.join('\n\n');
+  parts.push(`<chat>\n${chatForPrompt() || '(no chat)'}\n</chat>`);
   const ideas = queue.list();
   if (ideas.length) parts.push(`<suggestions>\n${ideas.map((s) => `${s.id} from ${safe(s.user)}: ${safe(s.text)}`).join('\n')}\n</suggestions>`);
   return parts.join('\n\n');
@@ -315,6 +359,8 @@ const realDeps = {
   sendChat: sendTwitchChat,
   addActivity,
   save,
+  saveOpened,
+  spokeSince,
 };
 let deps = { ...realDeps };
 /** Tests: replace some of the above (null puts the real ones back). */
@@ -344,11 +390,16 @@ async function apply(d: Decision, p: Prediction | null, gen: number): Promise<vo
   if (d.action === 'open') {
     const problem = openProblem(now(), openedAt, running, settings);
     if (problem) return note('skipped', `Wanted to open "${d.title}" but ${problem}.`);
+    const words = [d.title, ...d.outcomes];
+    if (words.some((w) => LINK.test(w))) return note('skipped', 'Wanted to open a prediction with a web address in it, so it was left out.');
+    if (words.some((w) => findBanned(w))) return note('skipped', 'Wanted to open a prediction with one of your banned words in it, so it was left out.');
     const idea = d.suggestionId ? queue.get(d.suggestionId) : undefined;
     if (!live()) return;
     const created = await deps.startPrediction({ title: d.title, outcomes: d.outcomes, windowSeconds: d.windowSeconds });
     openedAt.push(now());
-    aiOpened.add(created.id);
+    aiOpened.set(created.id, now());
+    for (const [id, t] of aiOpened) if (now() - t > OPENED_KEEP_MS) aiOpened.delete(id);
+    await deps.saveOpened([...aiOpened].map(([id, t]) => ({ id, t }))).catch((err) => console.error('AI predictions:', (err as Error).message));
     if (idea) queue.remove(idea.id);
     const answers = d.outcomes.join(' / ');
     note('opened', `Opened "${d.title}" (${answers}, ${Math.round(d.windowSeconds / 60) || 1} min to vote)${idea ? `, from @${idea.user}'s idea` : ''}. ${d.reason}`, true);
@@ -379,7 +430,7 @@ async function apply(d: Decision, p: Prediction | null, gen: number): Promise<vo
     await deps.endPrediction('resolve', gate.outcomeId);
     pending = null;
     const outcome = running.outcomes.find((o) => o.id === gate.outcomeId)!;
-    note('settled', `Paid out "${outcome.title}" on "${running.title}" (${gate.why}). ${d.reason} Proof: "${gate.proof[0]}"`, true);
+    note('settled', `Paid out "${outcome.title}" on "${running.title}" (${gate.why}). ${d.reason}`, true, ` Proof: "${gate.proof[0]}"`);
     return;
   }
   const already = pending?.predictionId === running.id && pending.outcomeId === gate.outcomeId;
@@ -405,7 +456,9 @@ export async function tick(force = false): Promise<void> {
   trim();
   const p = deps.currentPrediction();
   if (pending && (!p || p.id !== pending.predictionId || !isRunning(p))) pending = null;
-  const seen = [transcript.at(-1)?.t, chat.at(-1)?.t, queue.list().map((s) => s.id).join(','), p?.id, p?.status].join('|');
+  // Chat and ideas aren't sent while a prediction runs, so they don't start a round then either.
+  const fromChat = isRunning(p) ? [] : [chat.at(-1)?.t, queue.list().map((s) => s.id).join(',')];
+  const seen = [transcript.at(-1)?.t, ...fromChat, p?.id, p?.status].join('|');
   if (!force && seen === lastSeen) return;
   if (!transcript.length && !chat.length && !isRunning(p)) {
     status = 'Waiting for something to be said or typed.';
@@ -431,7 +484,7 @@ export async function tick(force = false): Promise<void> {
   } finally {
     // One round at a time, even across the off switch: the next starts after this one ends.
     busy = false;
-    if (gen === generation) publish();
+    publish();
   }
 }
 
@@ -459,7 +512,8 @@ function stopAll() {
 
 /** Every chat message: remembered for the AI while on, and !predict ideas collected. */
 export function onChatForAuto(msg: ChatMessage): void {
-  if (!settings.enabled || msg.kind !== 'message' || !featureOn()) return;
+  // Shared Chat also brings in the other channel's viewers; they can't bet here.
+  if (!settings.enabled || msg.kind !== 'message' || msg.otherChannel || !featureOn()) return;
   const text = msg.parts.map((p) => (p.type === 'text' ? p.text : p.alt)).join('').trim();
   if (!text || text.length > 500) return;
   if (settings.suggestOn) {
@@ -486,7 +540,7 @@ export function addTranscript(clientId: string, text: string, spokenAt?: number)
   // Whisper writes these for silence and noise.
   if (!clean || /^[\[(].*[\])]$/.test(clean) || /^(you|thank you\.?|\.+)$/i.test(clean)) return { accepted: true };
   const said = Number.isFinite(spokenAt) ? Math.min(t, Math.max(t - 30_000, Number(spokenAt))) : t;
-  transcript.push({ t: said, text: clean });
+  transcript.push({ t: said, text: clean, ...(deps.spokeSince(said) ? { readOut: true } : {}) });
   transcript.sort((a, b) => a.t - b.t);
   trim();
   emit({ type: 'autopredict-line', t: said, text: clean } as any);
@@ -511,10 +565,14 @@ export async function saveAutoSettings(raw: unknown): Promise<ReturnType<typeof 
   return autoState();
 }
 
-/** One tap from the streamer: this answer won, or cancel and refund. */
-export async function settleByHand(outcomeId: string | null): Promise<void> {
+/** One tap from the streamer: this answer won, or cancel and refund. `predictionId`: the one the buttons were about. */
+export async function settleByHand(outcomeId: string | null, predictionId: string): Promise<void> {
   const p = deps.currentPrediction();
   if (!p || !isRunning(p)) throw new Error('There is no running prediction.');
+  if (p.id !== predictionId) {
+    publish(); // takes the old buttons away
+    throw new Error('That prediction is already over, and a new one is running. Nothing was changed.');
+  }
   if (outcomeId) {
     const o = p.outcomes.find((x) => x.id === outcomeId);
     if (!o) throw new Error('Pick which answer won.');
@@ -542,6 +600,7 @@ export async function initAutoPredictions(emitter: Emit, isOn: () => boolean): P
   emit = emitter;
   featureOn = isOn;
   await load();
+  await loadOpened();
   if (settings.enabled) status = 'On. Waiting for the transcript and chat.';
   startLoop();
 }

@@ -2,7 +2,7 @@
 // Twitch and YouTube, so nobody has to open another tab to deal with a chatter.
 // Hover a message (or tab to it) to see them. Not shown on the OBS overlay.
 (() => {
-  if (new URLSearchParams(location.search).has('overlay')) return;
+  if (onStream) return; // app.js
   const chat = document.getElementById('chat');
 
   const TIMEOUTS = [

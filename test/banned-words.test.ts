@@ -2,7 +2,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createProfile, setActive } from '../src/profiles.ts';
-import { bannedSettings, cleanTerms, findBanned, handleListCommand, initBanned, maskText, reloadBanned, saveBanned, screen, tryText } from '../src/banned-words.ts';
+import { activityBanned, bannedSettings, cleanTerms, findBanned, handleListCommand, initBanned, maskText, reloadBanned, saveBanned, screen, screenName, tryText } from '../src/banned-words.ts';
 
 let on = true;
 let events: any[] = [];
@@ -113,4 +113,50 @@ test('cleans a pasted list and answers Try it', async () => {
   assert.deepEqual(cleanTerms('Bad, bad\n\n ** \ntwo   words'), ['Bad', 'two words']);
   await save(['bad'], { action: 'mask' });
   assert.deepEqual(tryText('bad day'), { shown: '*** day', hit: 'bad', action: 'mask' });
+});
+
+test('no message can keep the bot busy', async () => {
+  await save(['lily', 'lilian', 'illicit', '*lily*', '*ass', ...Array.from({ length: 50 }, (_, i) => `*word${i}x*`)]);
+  const t = Date.now();
+  for (const line of ['|'.repeat(500), '1'.repeat(500), 'a'.repeat(500), '|1il!'.repeat(100), '\u3300'.repeat(500)]) {
+    findBanned(line);
+    maskText(line);
+  }
+  assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
+  for (const hit of ['lily', 'L1LY', '|i|y', 'lllliiilly']) assert.ok(findBanned(hit), hit);
+  assert.equal(findBanned('fill fall lil ill'), null);
+});
+
+test('invisible and look-alike characters do not hide a word', async () => {
+  await save(['badword']);
+  for (const t of ['bad\u200bword', 'bad\u2060word', 'bad\u00adword', 'b\u200dadword', 'b\u0430dword', 'b\u03b1dw\u03bfrd']) assert.equal(findBanned(t), 'badword', JSON.stringify(t));
+  await save(['\u0441\u043b\u043e\u0432\u043e']); // a Russian word still matches itself
+  assert.ok(findBanned('\u0421\u041b\u041e\u0412\u041e!'));
+});
+
+test('the stars land on the word, whatever is around it', async () => {
+  await save(['badword', '*zzz', 'dumb*'], { action: 'mask' });
+  assert.equal(maskText('\ufb03\ufb03 badword e\u0301\u0301\u0301\u0301'), '\ufb03\ufb03 ******* e\u0301\u0301\u0301\u0301');
+  assert.equal(maskText(`\ufdfa badword${' e\u0301'.repeat(17)}`), `\ufdfa *******${' e\u0301'.repeat(17)}`);
+  assert.equal(maskText('so dumbest buzzz ok'), 'so ******* ***** ok');
+  assert.equal(maskText('😀 badword 😀 badword'), '😀 ******* 😀 *******');
+});
+
+test('names and Activity lines with a banned word stay off the stream', async () => {
+  await save(['slur*']);
+  assert.equal(screenName('slur_guy'), 'a viewer');
+  assert.equal(screenName('NightOwl'), 'NightOwl');
+  assert.equal(activityBanned({ user: 'slur_guy' }), true);
+  assert.equal(activityBanned({ user: 'NightOwl', reason: 'said slurs' }), true);
+  assert.equal(activityBanned({ user: 'NightOwl', reason: 'spam' }), false);
+  assert.equal(screen(msg('!banword x', { user: 'slur_guy' })).message.user, 'a viewer');
+  await save(['slur*'], { checkNames: false });
+  assert.equal(activityBanned({ user: 'slur_guy' }), false);
+});
+
+test('a mod cannot hide nearly all of chat with a short starred word', async () => {
+  await handleListCommand(msg('!banword a*', { badges: ['Mod'] }));
+  assert.deepEqual(bannedSettings().terms, []);
+  await handleListCommand(msg('!banword dumb*', { badges: ['Mod'] }));
+  assert.deepEqual(bannedSettings().terms, ['dumb*']);
 });

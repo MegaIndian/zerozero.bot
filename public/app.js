@@ -4,6 +4,8 @@ const overlay = params.has('overlay');
 if (overlay) document.body.classList.add('overlay');
 // ?popout=chat or ?popout=activity: just that panel, in its own window (popout.js).
 const popout = !overlay && ['chat', 'activity'].includes(params.get('popout')) ? params.get('popout') : null;
+// A page that goes on stream: the overlay, or the see-through chat link (?popout=chat&seethrough=40).
+const onStream = overlay || (popout === 'chat' && params.has('seethrough'));
 if (popout) {
   document.body.classList.add('popout', `popout-${popout}`);
   document.title = `zerozero.bot · ${popout === 'chat' ? 'Chat' : 'Activity'}`;
@@ -331,7 +333,7 @@ function renderHidden(msg, from) {
 
 /** `from`: whose chat it is, when it isn't yours (chats.js). */
 function addMessage(msg, from = null) {
-  if (msg.hidden && overlay) return;
+  if (msg.hidden && onStream) return;
   const row = msg.hidden ? renderHidden(msg, from) : renderMessage(msg);
   if (!from) chat.querySelector('.empty')?.remove();
   else if (msg.hidden) row.dataset.chat = from.id;
@@ -363,7 +365,7 @@ function applyModeration(ev, chatId = '') {
   // YouTube's own feed says only "removed by author" for both timeouts and bans.
   const label = ev.action === 'ban' && (ev.platform === 'twitch' || ev.by === 'app') ? 'banned' : MOD_LABEL[ev.action];
   for (const row of rows) {
-    if (overlay) { row.remove(); continue; }
+    if (onStream) { row.remove(); continue; }
     if (row.classList.contains('removed')) continue;
     row.classList.add('removed');
     const tag = document.createElement('span');

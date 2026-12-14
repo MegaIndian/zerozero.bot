@@ -8,8 +8,8 @@
 //   - commands, counters, !ask and text to speech (never run on a message with a banned word)
 //   - what the bot posts in Twitch chat (never posted with a banned word in it)
 //
-// Matching ignores capitals, accents, repeated letters ("baaad") and common look-alikes
-// ("b4d", "$", "0"). Whole words only, so "ass" never catches "class"; put * at either end
+// Matching ignores capitals, accents, invisible characters, repeated letters ("baaad") and
+// common look-alikes ("b4d", "$", "0", Cyrillic "а"). Whole words only, so "ass" never catches "class"; put * at either end
 // to catch longer words too ("dumb*" catches "dumbest"). Each profile has its own list
 // (banned-words.json in its folder); Profile > Features switches the whole thing on or off.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -37,7 +37,7 @@ export const CHAT_REMOVE = '!unbanword';
 const DEFAULTS: BannedSettings = { enabled: true, action: 'hide', checkNames: true, modsCanEdit: true, terms: [] };
 
 let settings: BannedSettings = { ...DEFAULTS };
-let matchers: { term: string; re: RegExp }[] = [];
+let matchers: Matcher[] = [];
 let emit: (event: BotEvent) => void = () => {};
 
 let on: () => boolean = () => false;
@@ -50,37 +50,112 @@ const LOOKALIKES: Record<string, string> = {
   a: 'a4@', b: 'b8', e: 'e3', g: 'g9', i: 'i1!|', l: 'l1|', o: 'o0', s: 's5$', t: 't7+', z: 'z2',
 };
 
-/** Lower case, accents dropped ("café" -> "cafe"). */
-function fold(text: string): string {
-  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+// Cyrillic and Greek letters that look the same as a Latin one.
+const SAME_SHAPE = new Map(Object.entries({
+  а: 'a', в: 'b', с: 'c', ԁ: 'd', е: 'e', н: 'h', һ: 'h', і: 'i', ј: 'j', к: 'k', ӏ: 'l', м: 'm', о: 'o', р: 'p', ѕ: 's', т: 't', у: 'y', х: 'x',
+  α: 'a', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', υ: 'u', χ: 'x',
+}));
+
+/** One plain letter, and which part of the original text it came from. */
+interface Folded {
+  ch: string;
+  from: number;
+  to: number;
+  /** A letter or digit (what a whole word is made of). */
+  word: boolean;
 }
 
-const escape = (c: string) => c.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
-const escapeInClass = (c: string) => c.replace(/[\\\]^-]/g, '\\$&');
-
-/** "bad" -> a pattern that also catches "BAAAD", "b4d" and "bád", as a whole word. */
-function termPattern(term: string): RegExp | null {
-  const t = fold(term).trim();
-  const starStart = t.startsWith('*');
-  const starEnd = t.endsWith('*');
-  const core = t.replace(/^\*+|\*+$/g, '').trim();
-  if (!core) return null;
-  let body = '';
-  // A doubled letter is one "at least two" step, not two "one or more" steps: the same match,
-  // without the slow back-and-forth a long run of one letter would cause.
-  for (const [run, ch] of core.matchAll(/(.)\1*/gsu)) {
-    if (/\s/.test(ch)) {
-      body += '[\\s._-]+';
+/**
+ * Lower case, accents dropped ("café" -> "cafe"), invisible characters dropped (a zero-width space
+ * inside a word changes nothing on screen) and look-alike letters made Latin.
+ */
+function fold(text: string): Folded[] {
+  const out: Folded[] = [];
+  let at = 0;
+  for (const c of text) {
+    const from = at;
+    at += c.length;
+    if (c < '\x7f') {
+      const ch = c.toLowerCase();
+      out.push({ ch, from, to: at, word: (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') });
       continue;
     }
-    const set = LOOKALIKES[ch];
-    body += `${set ? `[${[...set].map(escapeInClass).join('')}]` : escape(ch)}{${[...run].length},}`;
+    for (const part of c.normalize('NFKD').toLowerCase()) {
+      if (/[\p{M}\p{Cf}\p{DI}]/u.test(part)) continue;
+      const ch = SAME_SHAPE.get(part) ?? part;
+      out.push({ ch, from, to: at, word: /[\p{L}\p{N}]/u.test(ch) });
+    }
   }
-  const edge = '[\\p{L}\\p{N}]';
-  const before = starStart ? '' : `(?<!${edge})`;
-  const after = starEnd ? `${edge}*` : `(?!${edge})`;
-  const lead = starStart ? `${edge}*` : '';
-  return new RegExp(`${before}${lead}${body}${after}`, 'giu');
+  return out;
+}
+
+const foldText = (text: string) => fold(text).map((f) => f.ch).join('');
+
+/** One letter of a term: what may stand for it, and whether it may be repeated. */
+interface Step {
+  set: string | null; // null = a gap between two words
+  repeat: boolean;
+}
+
+interface Matcher {
+  term: string;
+  steps: Step[];
+  starStart: boolean;
+  starEnd: boolean;
+}
+
+/** "bad" -> steps that also catch "BAAAD", "b4d" and "bád", as a whole word. */
+function matcherFor(term: string): Matcher | null {
+  const t = foldText(term).trim();
+  const core = t.replace(/^\*+|\*+$/g, '').trim();
+  if (!core) return null;
+  const steps: Step[] = [];
+  // A doubled letter needs at least two, so "ass" never catches "as".
+  for (const [run, ch] of core.matchAll(/(\s)\s*|(.)\2*/gsu)) {
+    if (ch) {
+      steps.push({ set: null, repeat: true });
+      continue;
+    }
+    const letters = [...run];
+    for (let i = 0; i < letters.length; i++) steps.push({ set: LOOKALIKES[letters[0]] ?? letters[0], repeat: i === letters.length - 1 });
+  }
+  return { term, steps, starStart: t.startsWith('*'), starEnd: t.endsWith('*') };
+}
+
+const fits = (step: Step, ch: string) => (step.set === null ? /[\s._-]/.test(ch) : step.set.includes(ch));
+
+/**
+ * Goes through the text once per term, keeping track of every way the term could still match.
+ * Not a regular expression on purpose: "i" and "l" share look-alikes, and one message of "||||||"
+ * could keep a pattern busy for seconds, with the whole bot waiting.
+ * Calls `hit` with the first and last letter of each match; stops when it returns true.
+ */
+function eachMatch(m: Matcher, text: Folded[], hit: (first: number, last: number) => boolean | void): void {
+  const last = m.steps.length - 1;
+  const began: number[] = new Array(last + 1).fill(-1); // where the match now at this step started
+  let top = -1; // the furthest step in use
+  for (let p = 0; p < text.length; p++) {
+    const { ch } = text[p];
+    const canStart = m.starStart || p === 0 || !text[p - 1].word;
+    let newTop = -1;
+    for (let j = Math.min(top + 1, last); j >= 0; j--) {
+      let from = -1;
+      if (fits(m.steps[j], ch)) {
+        if (m.steps[j].repeat) from = began[j];
+        const before = j ? began[j - 1] : canStart ? p : -1;
+        if (before >= 0 && (from < 0 || before < from)) from = before;
+      }
+      began[j] = from;
+      if (from >= 0 && newTop < 0) newTop = j;
+    }
+    top = newTop;
+    if (began[last] < 0 || (!m.starEnd && text[p + 1]?.word)) continue;
+    let first = began[last];
+    let end = p;
+    if (m.starStart) while (first > 0 && text[first - 1].word) first--;
+    if (m.starEnd) while (text[end + 1]?.word) end++;
+    if (hit(first, end)) return;
+  }
 }
 
 /** Cleans a pasted list: one term per line or comma, no blanks, no repeats. */
@@ -90,7 +165,7 @@ export function cleanTerms(raw: unknown): string[] {
   const out: string[] = [];
   for (const item of list) {
     const term = item.trim().replace(/\s+/g, ' ').slice(0, BANNED_LIMITS.termMax);
-    const key = fold(term);
+    const key = foldText(term);
     if (!term.replace(/\*/g, '').trim() || seen.has(key)) continue;
     seen.add(key);
     out.push(term);
@@ -102,40 +177,44 @@ export function cleanTerms(raw: unknown): string[] {
 function rebuild() {
   matchers = [];
   for (const term of settings.terms) {
-    const re = termPattern(term);
-    if (re) matchers.push({ term, re });
+    const m = matcherFor(term);
+    if (m) matchers.push(m);
   }
 }
 
-/** The first banned term in this text, or null. Accents are folded first (same length kept for masking below). */
+/** The first banned term in this text, or null. */
 export function findBanned(text: string): string | null {
   if (!active() || !text) return null;
   const folded = fold(text);
   for (const m of matchers) {
-    m.re.lastIndex = 0;
-    if (m.re.test(folded)) return m.term;
+    let found = false;
+    eachMatch(m, folded, () => (found = true));
+    if (found) return m.term;
   }
   return null;
 }
 
-/** Stars out every banned term. Works on the folded text, so it falls back to whole-text starring if folding changed the length. */
+/** Stars out every banned term, and nothing else. */
 export function maskText(text: string): string {
   if (!active() || !text) return text;
   const folded = fold(text);
-  if (folded.length !== text.length) {
-    return findBanned(text) ? text.replace(/[^\s]/g, '*') : text;
-  }
-  const out = text.split(''); // UTF-16 units, same indexes as the regex matches
+  const out = text.split(''); // UTF-16 units, the same positions as `from` and `to`
   let hit = false;
   for (const m of matchers) {
-    m.re.lastIndex = 0;
-    for (const match of folded.matchAll(m.re)) {
+    eachMatch(m, folded, (first, last) => {
       hit = true;
-      for (let i = match.index; i < match.index + match[0].length; i++) if (!/\s/.test(out[i])) out[i] = '*';
-    }
+      for (let i = folded[first].from; i < folded[last].to; i++) if (!/\s/.test(out[i])) out[i] = '*';
+    });
   }
   return hit ? out.join('') : text;
 }
+
+/** A name as it may be shown on stream. */
+export const screenName = (name: string): string => (settings.checkNames && findBanned(name) ? 'a viewer' : name);
+
+/** True when this Activity row (a follow, a ban and why) has a banned word in it, so it stays off the stream. */
+export const activityBanned = (a: { user?: string; recipient?: string; moderator?: string; reason?: string; message?: string }): boolean =>
+  [...(settings.checkNames ? [a.user, a.recipient, a.moderator] : []), a.reason, a.message].some((t) => typeof t === 'string' && findBanned(t) !== null);
 
 const textOf = (parts: MessagePart[]) => parts.map((p) => (p.type === 'text' ? p.text : p.alt)).join('');
 
@@ -154,7 +233,7 @@ export interface Screened {
  */
 export function screen(msg: ChatMessage, mine = true): Screened {
   if (!on()) return { message: msg, quiet: false };
-  if (mine && isListCommand(msg)) return { message: { ...msg, hidden: 'list change' }, quiet: true };
+  if (mine && isListCommand(msg)) return { message: { ...msg, user: active() ? screenName(msg.user) : msg.user, hidden: 'list change' }, quiet: true };
   if (!active()) return { message: msg, quiet: false };
 
   const nameHit = settings.checkNames ? findBanned(msg.user) : null;
@@ -195,13 +274,15 @@ export async function handleListCommand(msg: ChatMessage): Promise<void> {
   if (!clean) return report('error', `type the word after it, like ${word} badword`);
 
   if (word === CHAT_ADD) {
-    if (settings.terms.some((t) => fold(t) === fold(clean))) return report('sent', 'already on the banned list');
+    // "a*" would hide nearly all of chat. In the app's own window you can still add it.
+    if (clean.includes('*') && foldText(clean).replace(/[^\p{L}\p{N}]/gu, '').length < 3) return report('error', 'a word with * needs at least 3 letters');
+    if (settings.terms.some((t) => foldText(t) === foldText(clean))) return report('sent', 'already on the banned list');
     if (settings.terms.length >= BANNED_LIMITS.termsMax) return report('error', 'the banned list is full');
     await saveBanned({ ...settings, terms: [...settings.terms, clean] });
     return report('sent', 'added to banned words');
   }
   const before = settings.terms.length;
-  const terms = settings.terms.filter((t) => fold(t) !== fold(clean));
+  const terms = settings.terms.filter((t) => foldText(t) !== foldText(clean));
   if (terms.length === before) return report('error', 'that word is not on the banned list');
   await saveBanned({ ...settings, terms });
   return report('sent', 'removed from banned words');

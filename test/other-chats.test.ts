@@ -140,6 +140,13 @@ test('several combined chats, each with the ones you picked', async () => {
   assert.deepEqual(chatsState().groups, []);
 });
 
+test('only a link picks the platform, not the letters in a name', async () => {
+  const { cleanChat } = await import('../src/other-chats.ts');
+  assert.deepEqual(cleanChat({ channel: 'youtubegaming', platform: 'twitch' }), { platform: 'twitch', channel: 'youtubegaming', label: 'youtubegaming' });
+  for (const link of ['https://www.youtube.com/@Friend', 'youtube.com/@Friend', 'https://youtu.be/dQw4w9WgXcQ']) assert.equal(cleanChat({ channel: link, platform: 'twitch' }).platform, 'youtube', link);
+  for (const link of ['https://www.twitch.tv/friend', 'twitch.tv/friend']) assert.equal(cleanChat({ channel: link, platform: 'youtube' }).platform, 'twitch', link);
+});
+
 test('many at once connect one after another', async () => {
   for (let i = 0; i < 3; i++) await addChat({ channel: `f${i}`, platform: 'twitch' });
   FakeSocket.all.length = 0;

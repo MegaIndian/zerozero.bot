@@ -3,7 +3,7 @@
 // http://127.0.0.1:4777 keep working) and shows the chat screen in its own
 // window instead of a browser tab. Closing the window keeps the bot running in
 // the tray / menu bar; Quit from there stops it.
-import { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from 'electron';
+import { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell } from 'electron';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
@@ -60,6 +60,11 @@ function waitForServer(ms = 15000) {
 async function start() {
   if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(ICONS + 'icon.png'));
   loadPopoutState();
+  // Every window, also the ones a page opens: links stay out of the app, and only the app's own
+  // pages can use the microphone and the like.
+  app.on('web-contents-created', (_event, contents) => guardLinks(contents));
+  session.defaultSession.setPermissionRequestHandler((contents, _permission, allow, details) => allow(isOurs(details.requestingUrl || contents?.getURL())));
+  session.defaultSession.setPermissionCheckHandler((contents, _permission, origin) => isOurs(origin || contents?.getURL()));
 
   const port = await probePort();
   if (port === 'other') {
@@ -88,7 +93,11 @@ async function start() {
     // OBS hotkeys that work while a game has focus, on Windows, Mac and Linux (src/hotkeys.ts).
     globalThis.zzbGlobalShortcut = globalShortcut;
     // Keys the app keeps for itself, so an OBS hotkey can't take them (and the other way round).
-    globalThis.zzbReservedHotkeys = () => [{ id: 'game-overlay', combo: overlayCombo(), what: 'Game overlay on and off (Chat pop-out)' }];
+    // Only while it holds one, or you picked one: never used, the key is yours for OBS.
+    globalThis.zzbReservedHotkeys = () =>
+      overlayKey.accel || popoutState.overlayHotkey
+        ? [{ id: 'game-overlay', combo: overlayCombo(), what: 'Game overlay on and off (Chat pop-out)' }]
+        : [];
     await import('./build/server/server.mjs');
   }
   // The same thing straight from the window, for when the bot was already
@@ -141,8 +150,6 @@ function showWindow() {
     icon: ICONS + 'icon.png',
     webPreferences: WEB_PREFS,
   });
-
-  guardLinks(win.webContents);
 
   win.on('close', (event) => {
     if (quitting) return;
@@ -359,7 +366,6 @@ function openPopout(panel, opts = {}) {
     });
   }
   popouts.set(panel, w);
-  guardLinks(w.webContents);
   w.once('ready-to-show', () => (overlay || opts.inactive ? w.showInactive() : w.show()));
 
   const remember = () => {

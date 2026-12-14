@@ -99,6 +99,9 @@ let emit: Emit = () => {};
 let twitchChannel = () => '';
 const queue: TtsItem[] = [];
 let speaking: TtsItem | null = null;
+let lastSpoke = 0;
+/** Was chat being read out at any moment since then? A microphone near the speakers hears it. */
+export const spokeSince = (t: number) => speaking !== null || lastSpoke >= t;
 let speaker: ChildProcess | null = null;
 let capturing = false;
 const log: TtsLog[] = [];
@@ -398,6 +401,7 @@ function playNext(): void {
     done = true;
     speaker = null;
     speaking = null;
+    lastSpoke = Date.now();
     pushState();
     setTimeout(playNext, 300);
   };
