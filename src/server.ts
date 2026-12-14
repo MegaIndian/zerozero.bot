@@ -119,7 +119,7 @@ import {
   tick as autoCheckNow,
 } from './auto-predictions.ts';
 import { addChat, chatsState, initChats, inOrder, reloadChats, removeChat, removeGroup, saveGroup, stamp } from './other-chats.ts';
-import { addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
+import { PEOPLE_LIMITS, addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
 import { BANNED_LIMITS, activityBanned, bannedSettings, handleListCommand, initBanned, maskText, reloadBanned, saveBanned, screen, tryText } from './banned-words.ts';
 import { historyCsv, historyInfo, historyMonth, historyRange, type ExportKind } from './history.ts';
 import { startTitleRecorder } from './stream-info-log.ts';
@@ -699,7 +699,9 @@ const server = createServer(async (req, res) => {
         }
       }
       if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
-      const body = JSON.parse((await readBody(req, url.pathname === '/api/people/button' ? 24000 : 10000)) || '{}');
+      // Allow JSON escapes (six characters per code unit) plus fields and IDs.
+      const buttonMax = PEOPLE_LIMITS.steps * (6 * PEOPLE_LIMITS.textMax + 1024);
+      const body = JSON.parse((await readBody(req, url.pathname === '/api/people/button' ? buttonMax : undefined)) || '{}');
       let done = {};
       try {
         switch (url.pathname) {

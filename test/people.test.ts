@@ -214,3 +214,19 @@ test('YouTube actions follow only the selected YouTube channel', async () => {
   await assert.rejects(second, /channel changed/);
   assert.deepEqual(notes(), ['First video', 'Second video', 'First video']);
 });
+
+test('rapid presses count different viewers in order and ignore a duplicate press', async () => {
+  const b = await upsertButton({ label: 'Hi', action: 'note', text: 'Hello {user} {count}' });
+  const first = pressButton({ ...OWL, id: b.id });
+  const second = pressButton({ ...OWL, id: b.id, userId: '456', user: 'Lark' });
+  await assert.rejects(pressButton({ ...OWL, id: b.id }), /still running/);
+  await Promise.all([first, second]);
+  assert.deepEqual(notes(), ['Hello NightOwl 1']);
+  assert.deepEqual(notes('456'), ['Hello Lark 2']);
+  assert.equal(peopleState().buttons[0].uses, 2);
+});
+
+test('invalid actions identify their position in the editor', () => {
+  assert.throws(() => cleanButton({ label: 'Warn', action: 'note', text: 'Warning',
+    more: [{ action: 'command' }] }), /Action 2: Pick a command/);
+});

@@ -194,7 +194,14 @@ export function cleanButton(raw: any, existing?: ChatButton): ChatButton {
   if (!Array.isArray(more) || more.length >= PEOPLE_LIMITS.steps) {
     throw new Error(`Use up to ${PEOPLE_LIMITS.steps} actions per button.`);
   }
-  const steps = [raw, ...more].map(cleanStep);
+  const steps = [raw, ...more].map((step, i) => {
+    try {
+      return cleanStep(step);
+    } catch (err) {
+      if (!more.length) throw err;
+      throw new Error(`Action ${i + 1}: ${(err as Error).message}`);
+    }
+  });
   if (steps.slice(0, -1).some((s) => s.action === 'timeout')) throw new Error('Put the timeout last.');
   return { id: existing?.id ?? randomUUID(), label, uses: existing?.uses ?? 0, ...steps[0], more: steps.slice(1) };
 }
@@ -259,6 +266,7 @@ function replyFor(step: Step) {
 }
 
 const running = new Set<string>();
+const tails = new WeakMap<ChatButton, Promise<void>>();
 const services = { sendTwitchChat, moderate };
 
 /** Runs a button on the person it was pressed on. Only the app window can call this, never chat. */
@@ -266,17 +274,24 @@ export async function pressButton(raw: any, api = services): Promise<{ result: s
   const button = buttons.find((b) => b.id === raw?.id);
   if (!button) throw new Error('That button was deleted.');
   const target = cleanTarget(raw);
-  if (running.has(button.id)) throw new Error('That button is still running.');
-  running.add(button.id);
+  const key = `${button.id}:${keyOf(target)}`;
+  if (running.has(key)) throw new Error('That button is still running for this viewer.');
+  running.add(key);
+  // Serialize different viewers so each press gets its own count, even after a failure.
+  const previous = tails.get(button);
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  tails.set(button, current);
   try {
-    return await runButton(button, target, api);
+    return await runButton(button, target, api, previous);
   } finally {
-    running.delete(button.id);
+    running.delete(key);
+    if (tails.get(button) === current) tails.delete(button);
+    release();
   }
 }
 
-async function runButton(button: ChatButton, target: Target, api: typeof services) {
-  const uses = button.uses + 1;
+async function runButton(button: ChatButton, target: Target, api: typeof services, previous?: Promise<void>) {
   const steps = [button, ...button.more];
   const profile = profileDataDir();
   const getChannel = target.platform === 'youtube' ? youtubeChannel : twitchChannel;
@@ -291,6 +306,8 @@ async function runButton(button: ChatButton, target: Target, api: typeof service
     }
     replyFor(step);
   }
+  if (previous) await previous;
+  const uses = button.uses + 1;
   const results: string[] = [];
   for (const step of steps) {
     try {
@@ -306,15 +323,15 @@ async function runButton(button: ChatButton, target: Target, api: typeof service
     }
   }
   if (profile === profileDataDir() && buttons.includes(button)) {
-    buttons = buttons.map((b) => b === button ? { ...b, uses } : b);
+    button.uses = uses;
     await write('buttons', buttons).catch(() => {}); // Actions already succeeded.
   }
   return { result: results.join(' · '), undo: steps.at(-1)?.action === 'timeout' };
 }
 
-async function runStep(button: Step, target: Target, text: string, api: typeof services): Promise<string> {
+async function runStep(step: Step, target: Target, text: string, api: typeof services): Promise<string> {
   let result = '';
-  switch (button.action) {
+  switch (step.action) {
     case 'command':
     case 'say':
       if (!text) throw new Error('The message came out empty.');
@@ -322,16 +339,16 @@ async function runStep(button: Step, target: Target, text: string, api: typeof s
       result = `Posted: ${text}`;
       break;
     case 'timeout':
-      ({ result } = await api.moderate({ ...target, action: 'timeout', seconds: button.seconds, reason: text }));
+      ({ result } = await api.moderate({ ...target, action: 'timeout', seconds: step.seconds, reason: text }));
       break;
     case 'note':
       await addNote({ ...target, text });
       result = `Note added to ${target.user}: ${text}`;
       break;
     case 'counter': {
-      const counter = () => countersState().counters.find((c) => c.id === button.counterId);
+      const counter = () => countersState().counters.find((c) => c.id === step.counterId);
       if (!counter()) throw new Error('That counter was deleted or counters are switched off. Edit the button to pick another.');
-      await bumpCounter(button.counterId, button.by);
+      await bumpCounter(step.counterId, step.by);
       result = `${counter()!.name}: ${counter()!.stream} this stream, ${counter()!.total} total`;
       break;
     }
