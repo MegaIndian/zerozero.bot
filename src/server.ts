@@ -257,7 +257,7 @@ await initCounters(emit, countersOn);
 // Banned words (banned-words.ts): loaded before chat connects, so the first message is screened.
 await initBanned(emit, () => featureOn('bannedWords'));
 // Notes on people and the streamer's own buttons on chat messages (people.ts).
-await initPeople(emit, () => normalizeTwitchChannel(settings.twitchChannel));
+await initPeople(emit, () => normalizeTwitchChannel(settings.twitchChannel), () => settings.youtubeChannel);
 // Other people's chats, next to yours (other-chats.ts).
 await initChats(sendToPages, () => settings);
 

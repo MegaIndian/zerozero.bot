@@ -14,7 +14,8 @@ const emit = (e: any) => void events.push(e);
 await initCommands(emit, () => 'test_channel');
 await initCounters(emit, () => true);
 let channel = 'test_channel';
-await initPeople(emit, () => channel);
+let youtube = 'video';
+await initPeople(emit, () => channel, () => youtube);
 
 const OWL = { platform: 'twitch', userId: '123', user: 'NightOwl' } as const;
 const notes = (userId = '123') => peopleState().people.find((p) => p.userId === userId)?.notes.map((n) => n.text) ?? [];
@@ -158,6 +159,7 @@ test('a failed step reports earlier actions and skips the rest', async () => {
 
 test('validates every step and only permits a final timeout', () => {
   const note = { label: 'Warn', action: 'note', text: 'Reminder' };
+  assert.throws(() => cleanButton({ ...note, action: 'command' }), /Pick a command/);
   assert.throws(() => cleanButton({ ...note, more: [{ action: 'unknown' }] }), /what the button does/);
   assert.throws(() => cleanButton({ ...note, more: Array(PEOPLE_LIMITS.steps).fill(note) }), /up to/);
   assert.throws(() => cleanButton({ ...note, action: 'timeout', seconds: 60, more: [note] }), /timeout last/);
@@ -198,4 +200,17 @@ test('a channel change or disabling People stops the remaining actions', async (
   });
   await assert.rejects(press(async () => { channel = 'another'; }), /channel changed/);
   await assert.rejects(press(() => setFeature('people', false)), /People was switched off/);
+});
+
+test('YouTube actions follow only the selected YouTube channel', async () => {
+  const b = await upsertButton({ label: 'Pair', action: 'note', text: 'First {channel}',
+    more: [{ action: 'note', text: 'Second {channel}' }] });
+  const target = { ...OWL, platform: 'youtube', id: b.id };
+  const first = pressButton(target);
+  channel = 'other_twitch';
+  await first;
+  const second = pressButton(target);
+  youtube = 'other_video';
+  await assert.rejects(second, /channel changed/);
+  assert.deepEqual(notes(), ['First video', 'Second video', 'First video']);
 });

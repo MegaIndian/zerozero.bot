@@ -69,6 +69,7 @@ let buttons: ChatButton[] = [];
 let people = new Map<string, Person>();
 let emit: Emit = () => {};
 let twitchChannel = () => '';
+let youtubeChannel = () => '';
 
 const keyOf = (t: Target) => `${t.platform}:${t.userId}`;
 
@@ -278,7 +279,8 @@ async function runButton(button: ChatButton, target: Target, api: typeof service
   const uses = button.uses + 1;
   const steps = [button, ...button.more];
   const profile = profileDataDir();
-  const channel = twitchChannel();
+  const getChannel = target.platform === 'youtube' ? youtubeChannel : twitchChannel;
+  const channel = getChannel();
   // Reject an incompatible button before any earlier action can take effect.
   for (const step of steps) {
     if (target.platform === 'youtube' && ['say', 'command'].includes(step.action)) {
@@ -294,7 +296,7 @@ async function runButton(button: ChatButton, target: Target, api: typeof service
     try {
       if (profile !== profileDataDir() || !buttons.includes(button)) throw new Error('The profile or button changed.');
       if (!featureOn('people')) throw new Error('People was switched off.');
-      if (channel !== twitchChannel()) throw new Error('The channel changed.');
+      if (channel !== getChannel()) throw new Error('The channel changed.');
       const text = fill(replyFor(step), { user: target.user, args: [], uses, platform: target.platform, channel });
       const result = await runStep(step, target, text, api);
       results.push(steps.length > 1 && result.length > 60 ? result.slice(0, 57) + '…' : result);
@@ -379,8 +381,9 @@ export async function loadPeople(): Promise<void> {
   people = map;
 }
 
-export async function initPeople(emitter: Emit, getTwitchChannel: () => string): Promise<void> {
+export async function initPeople(emitter: Emit, getTwitchChannel: () => string, getYoutubeChannel = () => ''): Promise<void> {
   emit = emitter;
   twitchChannel = getTwitchChannel;
+  youtubeChannel = getYoutubeChannel;
   await Promise.all([reloadButtons(), loadPeople()]);
 }
