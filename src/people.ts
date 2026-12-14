@@ -258,25 +258,27 @@ function replyFor(step: Step) {
 }
 
 const running = new Set<string>();
+const services = { sendTwitchChat, moderate };
 
 /** Runs a button on the person it was pressed on. Only the app window can call this, never chat. */
-export async function pressButton(raw: any): Promise<{ result: string; undo: boolean }> {
+export async function pressButton(raw: any, api = services): Promise<{ result: string; undo: boolean }> {
   const button = buttons.find((b) => b.id === raw?.id);
   if (!button) throw new Error('That button was deleted.');
   const target = cleanTarget(raw);
   if (running.has(button.id)) throw new Error('That button is still running.');
   running.add(button.id);
   try {
-    return await runButton(button, target);
+    return await runButton(button, target, api);
   } finally {
     running.delete(button.id);
   }
 }
 
-async function runButton(button: ChatButton, target: Target) {
+async function runButton(button: ChatButton, target: Target, api: typeof services) {
   const uses = button.uses + 1;
   const steps = [button, ...button.more];
   const profile = profileDataDir();
+  const channel = twitchChannel();
   // Reject an incompatible button before any earlier action can take effect.
   for (const step of steps) {
     if (target.platform === 'youtube' && ['say', 'command'].includes(step.action)) {
@@ -291,8 +293,11 @@ async function runButton(button: ChatButton, target: Target) {
   for (const step of steps) {
     try {
       if (profile !== profileDataDir() || !buttons.includes(button)) throw new Error('The profile or button changed.');
-      const text = fill(replyFor(step), { user: target.user, args: [], uses, platform: target.platform, channel: twitchChannel() });
-      results.push(await runStep(step, target, text));
+      if (!featureOn('people')) throw new Error('People was switched off.');
+      if (channel !== twitchChannel()) throw new Error('The channel changed.');
+      const text = fill(replyFor(step), { user: target.user, args: [], uses, platform: target.platform, channel });
+      const result = await runStep(step, target, text, api);
+      results.push(steps.length > 1 && result.length > 60 ? result.slice(0, 57) + '…' : result);
     } catch (err) {
       if (!results.length) throw err;
       throw new Error(`Stopped at action ${results.length + 1}. Already done: ${results.join(' · ')}. ${(err as Error).message}`);
@@ -305,17 +310,17 @@ async function runButton(button: ChatButton, target: Target) {
   return { result: results.join(' · '), undo: steps.at(-1)?.action === 'timeout' };
 }
 
-async function runStep(button: Step, target: Target, text: string): Promise<string> {
+async function runStep(button: Step, target: Target, text: string, api: typeof services): Promise<string> {
   let result = '';
   switch (button.action) {
     case 'command':
     case 'say':
       if (!text) throw new Error('The message came out empty.');
-      await sendTwitchChat(text);
+      await api.sendTwitchChat(text);
       result = `Posted: ${text}`;
       break;
     case 'timeout':
-      ({ result } = await moderate({ ...target, action: 'timeout', seconds: button.seconds, reason: text }));
+      ({ result } = await api.moderate({ ...target, action: 'timeout', seconds: button.seconds, reason: text }));
       break;
     case 'note':
       await addNote({ ...target, text });

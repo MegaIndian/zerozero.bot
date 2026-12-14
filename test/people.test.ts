@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { baseDir, createProfile, profileDir, setActive } from '../src/profiles.ts';
+import { setFeature } from '../src/settings.ts';
 import { initCommands, upsertCommand } from '../src/commands.ts';
 import { countersState, initCounters, upsertCounter } from '../src/counters.ts';
 import { addNote, cleanButton, deleteButton, initPeople, loadPeople, PEOPLE_LIMITS, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from '../src/people.ts';
@@ -12,7 +13,8 @@ let events: any[] = [];
 const emit = (e: any) => void events.push(e);
 await initCommands(emit, () => 'test_channel');
 await initCounters(emit, () => true);
-await initPeople(emit, () => 'test_channel');
+let channel = 'test_channel';
+await initPeople(emit, () => channel);
 
 const OWL = { platform: 'twitch', userId: '123', user: 'NightOwl' } as const;
 const notes = (userId = '123') => peopleState().people.find((p) => p.userId === userId)?.notes.map((n) => n.text) ?? [];
@@ -20,6 +22,8 @@ const notesFile = () => join(baseDir(), 'people-notes.json');
 
 beforeEach(async () => {
   setActive('stream');
+  channel = 'test_channel';
+  await setFeature('people', true);
   await reloadButtons();
   for (const b of peopleState().buttons) await deleteButton(b.id);
   for (const p of peopleState().people) for (const n of p.notes) await removeNote({ ...p, id: n.id });
@@ -170,4 +174,28 @@ test('only enabled Twitch replies can run and disabling one stops the entire but
   await upsertCommand({ ...cmd, enabled: false });
   await assert.rejects(pressButton({ ...OWL, id: b.id }), /enabled Twitch command/);
   assert.deepEqual(notes(), []);
+});
+
+test('a command uses the edited reply and a final timeout targets the same viewer with undo', async () => {
+  const cmd = await upsertCommand({ trigger: '!rules', response: 'Old' });
+  const b = await upsertButton({ label: 'Warn', action: 'command', commandId: cmd.id,
+    more: [{ action: 'timeout', seconds: 60, text: 'Spoilers' }] });
+  await upsertCommand({ ...cmd, response: '{user} {target} {count}' });
+  const calls: unknown[] = [];
+  const done = await pressButton({ ...OWL, id: b.id }, {
+    sendTwitchChat: async (text) => { calls.push(text); },
+    moderate: async (input) => { calls.push(input); return { result: 'Timed out' }; },
+  });
+  assert.deepEqual(calls, ['NightOwl NightOwl 1', { ...OWL, action: 'timeout', seconds: 60, reason: 'Spoilers' }]);
+  assert.equal(done.undo, true);
+});
+
+test('a channel change or disabling People stops the remaining actions', async () => {
+  const b = await upsertButton({ label: 'Warn', action: 'say', text: 'Hi',
+    more: [{ action: 'timeout', seconds: 60 }] });
+  const press = (sendTwitchChat: () => Promise<void>) => pressButton({ ...OWL, id: b.id }, {
+    sendTwitchChat, moderate: async () => assert.fail('Unexpected timeout'),
+  });
+  await assert.rejects(press(async () => { channel = 'another'; }), /channel changed/);
+  await assert.rejects(press(() => setFeature('people', false)), /People was switched off/);
 });
