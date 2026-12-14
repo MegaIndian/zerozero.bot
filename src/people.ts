@@ -12,6 +12,7 @@ import { dataDir, featureOn, profileDataDir } from './settings.ts';
 import { listCommands, fill, sendState, sendTwitchChat } from './commands.ts';
 import { bumpCounter, countersState, whenFree } from './counters.ts';
 import { MOD_LIMITS, moderate } from './moderation.ts';
+import { signedInUser } from './twitch-auth.ts';
 import { loadRemovals } from './activity.ts';
 import type { Emit, Platform } from './types.ts';
 
@@ -267,7 +268,7 @@ function replyFor(step: Step) {
 
 const running = new Set<string>();
 const tails = new WeakMap<ChatButton, Promise<void>>();
-const services = { sendTwitchChat, moderate };
+const services = { sendTwitchChat, moderate, broadcaster: () => signedInUser()?.login };
 
 /** Runs a button on the person it was pressed on. Only the app window can call this, never chat. */
 export async function pressButton(raw: any, api = services): Promise<{ result: string; undo: boolean }> {
@@ -308,12 +309,19 @@ async function runButton(button: ChatButton, target: Target, api: typeof service
     replyFor(step);
   }
   const uses = button.uses + 1;
+  const twitchTimeout = target.platform === 'twitch' && steps.at(-1)?.action === 'timeout';
   const results: string[] = [];
   for (const step of steps) {
     try {
       if (profile !== profileDataDir() || !buttons.includes(button)) throw new Error('The profile or button changed.');
       if (!featureOn('people')) throw new Error('People was switched off.');
       if (channel !== getChannel()) throw new Error('The channel changed.');
+      // Twitch moderation always targets the signed-in broadcaster, even when reading another chat.
+      if (twitchTimeout) {
+        const login = api.broadcaster();
+        if (!login) throw new Error('Connect Twitch first (Predictions → Connect Twitch).');
+        if (login.toLowerCase() !== channel) throw new Error('Choose the signed-in Twitch channel before using a timeout button.');
+      }
       const text = fill(replyFor(step), { user: target.user, args: [], uses, platform: target.platform, channel });
       const result = await runStep(step, target, text, api);
       results.push(steps.length > 1 && result.length > 60 ? result.slice(0, 57) + '…' : result);

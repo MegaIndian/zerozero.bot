@@ -185,6 +185,7 @@ test('a command uses the edited reply and a final timeout targets the same viewe
   await upsertCommand({ ...cmd, response: '{user} {target} {count}' });
   const calls: unknown[] = [];
   const done = await pressButton({ ...OWL, id: b.id }, {
+    broadcaster: () => 'test_channel',
     sendTwitchChat: async (text) => { calls.push(text); },
     moderate: async (input) => { calls.push(input); return { result: 'Timed out' }; },
   });
@@ -196,7 +197,7 @@ test('a channel change or disabling People stops the remaining actions', async (
   const b = await upsertButton({ label: 'Warn', action: 'say', text: 'Hi',
     more: [{ action: 'timeout', seconds: 60 }] });
   const press = (sendTwitchChat: () => Promise<void>) => pressButton({ ...OWL, id: b.id }, {
-    sendTwitchChat, moderate: async () => assert.fail('Unexpected timeout'),
+    broadcaster: () => channel, sendTwitchChat, moderate: async () => assert.fail('Unexpected timeout'),
   });
   await assert.rejects(press(async () => { channel = 'another'; }), /channel changed/);
   await assert.rejects(press(() => setFeature('people', false)), /People was switched off/);
@@ -229,4 +230,21 @@ test('rapid presses count different viewers in order and ignore a duplicate pres
 test('invalid actions identify their position in the editor', () => {
   assert.throws(() => cleanButton({ label: 'Warn', action: 'note', text: 'Warning',
     more: [{ action: 'command' }] }), /Action 2: Pick a command/);
+});
+
+test('a timeout sequence requires the same broadcaster before posting and before moderating', async () => {
+  const b = await upsertButton({ label: 'Warn', action: 'say', text: 'Please stop',
+    more: [{ action: 'timeout', seconds: 60 }] });
+  let login = 'other';
+  let posts = 0;
+  const press = () => pressButton({ ...OWL, id: b.id }, {
+    broadcaster: () => login,
+    sendTwitchChat: async () => { posts++; login = 'other'; },
+    moderate: async () => assert.fail('Wrong broadcaster'),
+  });
+  await assert.rejects(press(), /signed-in Twitch channel/);
+  assert.equal(posts, 0);
+  login = 'Test_Channel';
+  await assert.rejects(press(), /Stopped at action 2.*signed-in Twitch channel/);
+  assert.equal(posts, 1);
 });
