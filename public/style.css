@@ -459,7 +459,7 @@ body[data-profile="other"] #sidebar { box-shadow: inset 3px 0 0 var(--warning); 
 .update-channel #channel-beta[aria-pressed="true"] { background: var(--warning-surface); color: var(--warning); }
 
 /* ---------- pop-outs (popout.js) ---------- */
-.popout-btn { margin-left: auto; font-size: 12px; padding: 3px 10px; color: var(--muted-foreground); }
+.popout-btn { margin-left: auto; flex: none; white-space: nowrap; font-size: 12px; padding: 3px 10px; color: var(--muted-foreground); }
 .popout-btn:hover { color: var(--foreground); }
 .dlg-head .popout-btn { margin: 0 8px 0 auto; }
 .popped-note {
@@ -540,3 +540,7 @@ body.game-overlay #mod-tools, body.game-overlay #mod-result { display: none !imp
 .go-setting .hk-record.recording { outline: 2px solid #f5b041; }
 .go-setting .hk-warn { margin-top: 8px; font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); }
 .go-setting .hk-warn.bad { border-color: #e11d2e; color: #ff8a93; }
+
+/* With a panel open the header is narrow: the line under the title gives way, not the buttons. */
+#bar .crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#add-chat { flex: none; white-space: nowrap; }
