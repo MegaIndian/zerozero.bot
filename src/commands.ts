@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { profileDataDir } from './settings.ts';
 import { bot, hasScope, helix, onAuthChange, signedInUser } from './twitch-auth.ts';
 import { normalizeTwitchChannel } from './twitch.ts';
+import { findBanned } from './banned-words.ts';
 import type { ChatMessage, Emit, Platform } from './types.ts';
 
 export type Permission = 'everyone' | 'subs' | 'mods' | 'streamer';
@@ -38,10 +39,28 @@ export interface CommandEvent {
   platform: Platform;
   user: string;
   trigger: string;
-  result: 'sent' | 'cooldown' | 'not-allowed' | 'not-connected' | 'app-only' | 'error';
+  /** 'counted': a counter changed and has nothing to say. */
+  result: 'sent' | 'cooldown' | 'not-allowed' | 'not-connected' | 'app-only' | 'error' | 'counted';
   reply: string;
   detail: string;
   time: number;
+}
+
+/** What a counter (counters.ts) did with a chat message: skipped it, or has a reply for commands.ts to post. */
+export interface CounterAnswer {
+  trigger: string;
+  /** 'reply' posts `template`; 'ignore' does nothing at all; the rest are shown in the app. */
+  result: 'reply' | 'ignore' | 'cooldown' | 'not-allowed' | 'error';
+  detail: string;
+  template: string;
+}
+
+/** Counters plug in here: their fill-ins, their chat words, and what runs when one is typed. */
+export interface CounterHook {
+  values: () => Record<string, string>;
+  run: (msg: ChatMessage, words: string[]) => CounterAnswer | null;
+  /** The name of the counter that uses one of these words, if any. */
+  using: (words: string[]) => string | undefined;
 }
 
 export const LIMITS = { triggerMax: 30, responseMax: 500, aliasesMax: 10, cooldownMax: 3600 };
@@ -53,6 +72,8 @@ const RANK: Record<Permission, number> = { everyone: 0, subs: 1, mods: 2, stream
 let commands: Command[] = [];
 let emit: Emit = () => {};
 let twitchChannel = () => '';
+let counters: CounterHook = { values: () => ({}), run: () => null, using: () => undefined };
+export const setCounterHook = (hook: CounterHook) => { counters = hook; };
 const lastRun = new Map<string, number>();
 /** Replies the bot sent recently, so its own message coming back through chat never triggers anything. */
 const recentReplies = new Map<string, number>();
@@ -134,6 +155,9 @@ function saveSoon() {
 
 export const listCommands = () => commands;
 
+/** The command that uses one of these words, if any. */
+export const commandUsing = (words: string[]) => commands.find((c) => [c.trigger, ...c.aliases].some((w) => words.includes(w)));
+
 /** Who posts the replies: the bot account when it's connected, otherwise the main account. */
 function sender() {
   const b = bot.signedInUser();
@@ -162,6 +186,10 @@ export async function upsertCommand(raw: any): Promise<Command> {
   const existing = raw?.id ? commands.find((c) => c.id === raw.id) : undefined;
   if (raw?.id && !existing) throw new Error('That command was deleted.');
   const cmd = cleanCommand(raw, existing);
+  // Words it already had are not checked again, so a clash never stops you from switching it off.
+  const words = [cmd.trigger, ...cmd.aliases].filter((w) => w !== existing?.trigger && !existing?.aliases.includes(w));
+  const counter = counters.using(words);
+  if (counter) throw new Error(`${words.find((w) => counters.using([w]))} is already used by the counter ${counter}.`);
   commands = existing ? commands.map((c) => (c.id === cmd.id ? cmd : c)) : [...commands, cmd];
   await save();
   return cmd;
@@ -184,9 +212,10 @@ function messageText(msg: ChatMessage): string {
   return msg.parts.map((p) => (p.type === 'text' ? p.text : p.alt)).join('').trim();
 }
 
-/** Fills in {user}, {target}, {args}, {1}…{9}, {count}, {platform}, {channel} and {random:a|b|c}. Timed messages use it too. */
+/** Fills in {user}, {target}, {args}, {1}…{9}, {count}, {platform}, {channel}, {random:a|b|c} and counters like {deaths}. Timed messages use it too. */
 export function fill(template: string, ctx: { user: string; args: string[]; uses: number; platform: Platform; channel: string }): string {
   const target = (ctx.args[0] ?? ctx.user).replace(/^@/, '');
+  const numbers = counters.values();
   return template
     .replace(/\{random:([^}]*)\}/gi, (_, list: string) => {
       const options = list.split('|');
@@ -200,7 +229,9 @@ export function fill(template: string, ctx: { user: string; args: string[]; uses
         case 'count': return String(ctx.uses);
         case 'platform': return ctx.platform === 'twitch' ? 'Twitch' : 'YouTube';
         case 'channel': return ctx.channel;
-        default: return /^[1-9]$/.test(key) ? (ctx.args[Number(key) - 1] ?? '') : whole;
+        default:
+          if (/^[1-9]$/.test(key)) return ctx.args[Number(key) - 1] ?? '';
+          return Object.hasOwn(numbers, key.toLowerCase()) ? numbers[key.toLowerCase()] : whole;
       }
     })
     .replace(/\s{2,}/g, ' ')
@@ -227,6 +258,8 @@ async function broadcasterId(login: string, call: typeof helix): Promise<string>
 
 /** Posts a message in the Twitch channel being read, as the bot account or your main account. */
 export async function sendTwitchChat(message: string): Promise<void> {
+  // The word itself stays out of the error: it can show in the chat window while that is on stream.
+  if (findBanned(message)) throw new Error('Not posted: it has a word on your banned list.');
   const s = sender();
   if (!s) throw new Error('Connect a Twitch account in Commands so the bot can post replies.');
   const channel = normalizeTwitchChannel(twitchChannel());
@@ -243,7 +276,7 @@ export async function sendTwitchChat(message: string): Promise<void> {
   }
 }
 
-/** Called for every chat message. Runs a command if the message starts with one. */
+/** Called for every chat message. Runs a command or counter if the message starts with one. */
 export function handleChat(msg: ChatMessage): void {
   if (msg.kind !== 'message') return;
   const text = messageText(msg);
@@ -256,7 +289,8 @@ export function handleChat(msg: ChatMessage): void {
   const [first, ...args] = text.split(/\s+/);
   const word = first.toLowerCase();
   const cmd = commands.find((c) => c.enabled && (c.trigger === word || c.aliases.includes(word)));
-  if (!cmd || !cmd.platforms.includes(msg.platform)) return;
+  if (!cmd) return handleCounter(msg, [first, ...args]);
+  if (!cmd.platforms.includes(msg.platform)) return;
 
   const report = (result: CommandEvent['result'], detail: string, reply = '') =>
     emit({ type: 'command', platform: msg.platform, user: msg.user, trigger: cmd.trigger, result, reply, detail, time: now } as CommandEvent);
@@ -278,8 +312,12 @@ export function handleChat(msg: ChatMessage): void {
     channel: normalizeTwitchChannel(twitchChannel()),
   });
   if (!reply) return report('error', 'the reply came out empty');
+  answer(msg.platform, reply, report);
+}
 
-  if (msg.platform === 'youtube') {
+/** Posts a reply in the chat it was asked in, and reports how that went. */
+function answer(platform: Platform, reply: string, report: (result: CommandEvent['result'], detail: string, reply?: string) => void): void {
+  if (platform === 'youtube') {
     return report('app-only', 'posting in YouTube chat needs a YouTube sign-in (not built yet)', reply);
   }
   if (!sendState().canSend) {
@@ -288,6 +326,19 @@ export function handleChat(msg: ChatMessage): void {
   sendTwitchChat(reply)
     .then(() => report('sent', `answered in Twitch chat as ${sender()?.user.login ?? 'you'}`, reply))
     .catch((err) => report('error', (err as Error).message, reply));
+}
+
+function handleCounter(msg: ChatMessage, words: string[]): void {
+  const done = counters.run(msg, words);
+  if (!done || done.result === 'ignore') return;
+  // "now 13 this stream, 341 total" goes in front, so a reply that couldn't be posted never looks like a lost count.
+  const report = (result: CommandEvent['result'], detail: string, reply = '') =>
+    emit({ type: 'command', source: 'counter', platform: msg.platform, user: msg.user, trigger: done.trigger, result, reply, detail: [done.detail, detail].filter(Boolean).join('; '), time: Date.now() });
+  if (done.result !== 'reply') return report(done.result, '');
+  const counted = Boolean(done.detail);
+  const reply = fill(done.template, { user: msg.user, args: words.slice(1), uses: 0, platform: msg.platform, channel: normalizeTwitchChannel(twitchChannel()) });
+  if (reply) answer(msg.platform, reply, report);
+  else if (counted) report('counted', '');
 }
 
 /** Loads the commands of the profile in use (after a profile switch). */

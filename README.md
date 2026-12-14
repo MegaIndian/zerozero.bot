@@ -11,12 +11,16 @@
 **What it does today**
 
 - Twitch and YouTube chat together, with live viewer counts and a viewer graph
-- Moderate both from one screen: delete, time out, ban, undo
+- Read a friend's chat next to yours, in its own tab or combined
+- Moderate both from one screen: delete, time out, ban, undo, plus your own buttons and private notes on people
 - Chat commands and timed messages, with an optional bot account
+- Counters chat can change (deaths, wins, fails), shown in chat, on stream or in an OBS text source
 - Alerts and on-stream text for OBS from one Browser Source
 - Text to speech from a chat command or a channel point reward
 - OBS scenes, sources, mute, hotkeys and Stream Deck links
 - Twitch Predictions, and polls and titles on both platforms at once
+- Voice: live text of what you say, made on your own computer for free, saved as a transcript if you want. Say a word and something happens: “TNT” spawns TNT in Minecraft, “Minecraft” opens the game
+- AI auto-Predictions: the AI follows what you say and chat, then opens, locks and settles Predictions, and takes `!predict` ideas from viewers
 - Ask AI about your streams with Claude or your own local model, which can also build commands and alerts for you
 - Profiles, like OBS, to switch between setups
 
@@ -32,7 +36,14 @@ Get the installer for your computer from the [Releases page](https://github.com/
 
 The app opens in its own window. Closing the window keeps the bot running in the tray (Windows) or menu bar (Mac), so your OBS docks and overlays keep working; **Quit** from that icon stops it. The tray menu also copies your OBS links and can start the bot when your computer starts.
 
-**Updates:** the app checks for a new stable release when it starts and every few hours. On Windows and Linux it downloads in the background, then the **Update to x.y.z** button at the bottom of the sidebar restarts into it (or it installs the next time you quit, so nothing restarts mid-stream; if you're live, the button asks twice). On a Mac the button downloads the new `.dmg` to drag into Applications. **Check for updates** in the same spot checks right away. The check only asks GitHub for the latest release; nothing about you or your channels is sent.
+**Updates:** the app checks for a new stable release when it starts and every few hours. On Windows and Linux it downloads in the background, then the **Update to x.y.z** button at the bottom of the sidebar restarts into it (or it installs the next time you quit, so nothing restarts mid-stream; if you're live, the button asks twice). On a Mac the button downloads the new `.dmg` to drag into Applications. **Check for updates** in the same spot checks right away. If you start the bot outside the app (`npm start`), the button in the app's window updates only the app, and the bot keeps running. Update the bot with `git pull` and start it again. The check only asks GitHub for its releases; nothing about you or your channels is sent.
+
+**Stable or Beta:** under the update button, pick which versions you get.
+
+- **Stable** (the default): finished versions. Best for streaming.
+- **Beta:** new features first, at your own risk. Things can break, even mid-stream. The app asks before switching, and nothing restarts until you say so. From the next restart, features marked NEW are on in every profile, including ones viewers can use such as `!tts`; switch off any you don't want in **Profile → Features…**. When the finished version comes out, you get that too.
+- **Going back:** click **Stable**. The app offers the newest finished version, even if it's older than your beta. Your settings stay as they are. A copy from before your first start on Beta is in `backups` in the app-data folder (sign-ins aren't in it); to use it, quit the app and copy what's inside the newest `before-beta-…` folder back into the app-data folder. Features marked NEW go back to each profile's own choice at the next restart.
+- Found a bug? [Report it](https://github.com/MegaIndian/zerozero.bot/issues/new/choose) and say you're on the beta.
 
 ### Why Windows and Mac warn you
 
@@ -56,7 +67,7 @@ Your browser opens the chat screen. Click **Channels**, type your Twitch channel
 - **Twitch** connects straight away (read-only, anonymous).
 - **YouTube** finds your stream on its own whenever you go live, and checks again every minute when you're offline.
 - Purple bar = Twitch, red bar = YouTube. Super Chats, memberships, subs and bits are highlighted.
-- **Side panels, not popups:** Activity, Stream, Predictions, Commands, TTS, Viewer graph, Ask AI, On stream, OBS, Overlays and Channels open in a panel beside chat, so chat stays in view. Click another item to switch, click the open one again (or **Chat**, or Esc) to close it. The app reopens the last panel you had open. In a narrow window the panel takes chat's place until you close it.
+- **Side panels, not popups:** Activity, Stream, Predictions, Voice, AI Predictions, Commands, TTS, Viewer graph, Ask AI, On stream, OBS, Overlays and Channels open in a panel beside chat, so chat stays in view. Click another item to switch, click the open one again (or **Chat**, or Esc) to close it. The app reopens the last panel you had open. In a narrow window the panel takes chat's place until you close it.
 - **Live viewer counts** for each platform (and a total when both are live) sit in the top bar, refreshed every 30 seconds.
 - **Viewer graph:** click **Viewer graph** to see your viewers over the last N minutes, hours, days, weeks or months (presets 1h, 24h, 7d, 30d, 90d, 1y), with a **rolling average** over any window you pick (say, the last 7 days). Tiles show the rolling average right now, the average while live, the peak and total time live; filter by Twitch, YouTube or both; hover for exact values, or open the table. Counts are saved every 30 seconds while you're live and the app is open, in the app-data folder (`viewer-history/`, one small file per month). Offline time is left out of every average.
 - Scroll up to read back; a **New messages** button takes you back down.
@@ -68,11 +79,50 @@ Hover any message (or Tab to it) and buttons appear on the right, so you never o
 - **Delete** removes that one message (Twitch).
 - **Time out 10m** in one click; **▾** for 1 min, 1 hour, 24 hours or 7 days.
 - **Ban** needs a second click within 3 seconds, so a slip of the mouse never bans anyone.
-- A line at the bottom says what happened, with **Undo** for timeouts and bans.
+- A line at the top of chat says what happened, with **Undo** for timeouts and bans.
 - Removed messages turn grey and crossed out in the app, and **disappear from the OBS overlay**, so nothing removed stays on stream. This also happens when another mod, or Twitch or YouTube itself, removes someone.
 - No buttons on your own messages, and none on the overlay.
 
 **Twitch** uses your main Twitch sign-in. If you connected before moderation existed, the first click asks you to **Reconnect Twitch** once (two new permissions). **YouTube** uses the Stream window's YouTube sign-in: time out and ban work; single messages can't be deleted from here (YouTube's website feed and its API use different message IDs), so use Time out. Unban on YouTube works for bans made in this app since it was started.
+
+### Notes on people and your own buttons
+
+Hover a message and two more things sit next to Time out and Ban. (A new feature: on in the Test profile, or switch it on under **Profile → Features…**.)
+
+- **Note** opens a small card where you write something to remember about that person. Next time they talk, a note icon shows by their name; hover it to read, click it to add or remove. Notes are saved by account, so they stay with someone who changes their name, and you can still add one after a ban.
+- **Past timeouts and bans:** the same card says "Timed out twice, banned once in the past year". Click that line for the dates, lengths, reasons and which mod did it. It reads the [Activity](#activity-subs-gifts-follows-bans) list, so it knows only what happened while the app was open. On YouTube it says **Removed by a mod**, because YouTube doesn't tell the app whether it was a ban or a timeout.
+- **Your own buttons:** open **People** in the sidebar, then **+ New button**. Make up to 8. A button can:
+  - **say something in Twitch chat**, like `Welcome in, {user}!`
+  - **time them out** for the length you pick, with a reason
+  - **add a note** you write often, like `Warned about spoilers`
+  - **change a [counter](#counters)** by 1
+- **Fill-ins:** `{user}` (the person you pressed it on), `{platform}`, `{channel}`, `{count}` (times pressed), `{random:a|b|c}`, and any counter, like `{deaths}`.
+- Your buttons work in one click. When chat is too narrow for them all (an OBS dock, or with a panel open), they and Note sit under **⋯**. Chat holds still while your mouse is on the buttons, so a new message can't move someone else under it.
+- **People → Notes** lists everyone you have a note on, with a search box.
+- The bot can't post in YouTube chat yet, so "say" buttons are greyed out on YouTube messages. The rest work there.
+- **Only you see notes.** They never show on the overlay or in chat, and Ask AI can't read them.
+
+### Other people's chats next to yours
+
+Streaming with a friend? Read their chat in the same window. (A new feature: on in the Test profile, or switch it on under **Profile → Features…**.)
+
+- Click **+ Add a chat** at the top right of chat (widen the window if you don't see it) and type a Twitch channel name, a YouTube @handle, or paste a link. No sign-in, for you or them. Up to 20, because Twitch only lets one computer join about 20 chats at a time.
+- Each one gets a **tab** above chat, next to **My chat**. A number on a tab counts new messages you haven't looked at.
+- **+ Combine** reads the chats you tick as one list, in a tab of its own. Make as many as you like: one for you and your friend, another for your opponent and theirs. Messages that aren't from your chat get a colored tag. **✎** renames a combined tab, changes who's in it, or deletes it.
+- **↗** opens the tab you're on in its own small window, so you can watch two at once. Its address also works as an OBS dock.
+- **Twitch Shared Chat:** a message that shows in both channels appears once when combined.
+- **Reading only.** Commands, text to speech, alerts, Activity, stats and Ask AI ignore their chat, it isn't saved, and it stays off your stream unless you pick it for the overlay. There's no Time out or Ban on their messages, because those work on your own channel; your private [notes](#notes-on-people-and-your-own-buttons) do work.
+
+**On your stream:** the overlay shows only your chat. To show a friend's chat or a combined one, open **Overlays**, pick it under **Whose chat**, and put the new link in OBS. When that chat is closed, the overlay goes back to yours. What a friend's mods remove leaves your stream too, but you can't remove their messages yourself, so pick people whose chat you trust.
+
+### Pop-outs and Game overlay
+
+Click **↗ Pop out** at the top of Chat or Activity to open it in a window of its own, to put on any monitor while the main window is minimized. **Bring back** puts it back. (A new feature: on in the Test profile, or switch it on under Profile → Features.)
+
+- In the desktop app each window remembers its place, size and monitor, has **Always on top**, and opens again with the app.
+- **Game overlay** (desktop app, Chat only) puts chat over your game: see-through, and clicks go to the game. `Ctrl+Shift+O` turns it on and off from inside the game once you have used it the first time; change the key in **Channels**. The tray menu has it too. Point at the small **Overlay** label in its corner to change how see-through it is, or turn it off.
+- Run the game in **borderless** or **windowed** mode. A game in exclusive full screen hides every other window.
+- For see-through chat in OBS, use `http://127.0.0.1:4777/?popout=chat&seethrough=40` as a Browser Source (0 to 100 sets the background).
 
 ### Activity: subs, gifts, follows, bans
 
@@ -85,6 +135,21 @@ Click **Activity** in the sidebar for one list of everything that happened, newe
 - Follows, bans, timeouts and unbans also get a short line in the chat list.
 - Saved in the app-data folder (`activity/`, one small file per day), never in the project folder; the same list is at `GET /api/activity?days=7` (`&kind=gift,gift-bomb`, `&platform=twitch`, `&q=name`).
 
+### History: look back at any stream
+
+Click **History** to go back to any past stream or day, months or years later. (A new feature: on in the Test profile, or switch it on under Profile → Features.) Every profile shows the same history.
+
+- **Keep history for:** 1 day, 1 week, 1 month, 1 year or **Forever** (the default). Picking a shorter time first shows exactly what would be deleted (chat messages, viewer counts, sub/follow/ban events, title changes, and the size) and deletes only after you confirm. After that, anything older is deleted every hour and whenever the app starts. Saved as `history-settings.json` in the app-data folder; also `GET /api/history/keep?keep=1w` (what it would delete) and `POST /api/history/keep` with `{"keep":"1w"}`.
+
+- **Calendar:** each month shows which days you were live, with the peak and how long; days with chat but no stream are marked too. **Go to day** jumps to any date.
+- **Streams list:** every stream that month with its title and category, average and peak viewers, chat messages, subs and follows.
+- **One stream or day:** the viewer graph (Twitch, YouTube and total), every chat message (search by words or name; click the graph to jump to what chat was saying at that moment), who subbed, resubbed, gifted subs and to whom, tier, follows, raids, bits, Super Chats, bans and timeouts, and the top chatters.
+- **Delete this stream / Delete this day:** removes everything saved for that one stream or day (chat, viewer counts, subs and events, title changes, and the transcript if you save one). It first shows exactly what goes, with spreadsheet links to keep a copy, and deletes only after you confirm. Also `GET /api/history/clear?from=<ms>&to=<ms>` (what it would delete) and `POST /api/history/clear` with `{"from":…,"to":…}`.
+- **Download as a spreadsheet:** chat, subs and events, or viewer counts for that stream or day, as a CSV file that opens in Excel or Google Sheets.
+- The title and category are checked every 5 minutes while you are live on Twitch and signed in (Predictions → Connect Twitch), saved only when they change (`stream-info/`). YouTube titles are not checked, to save the shared YouTube quota.
+- Everything is read from the app-data folder (`viewer-history/`, `chat-history/`, `activity/`, `stream-info/`); the top of the window shows how far back it goes, how much space it uses, and copies the folder path. Data is only saved while the app is running, so leave it open while you stream. Chat is kept unless you turn off **Save chat on this computer** in Ask AI → Settings.
+- The same data as JSON: `GET /api/history/month?y=2026&m=6`, `GET /api/history/range?from=<ms>&to=<ms>`, `GET /api/history/export?kind=chat|activity|viewers&from=<ms>&to=<ms>`.
+
 ### Twitch Predictions
 
 Click **Predictions**, then **Connect Twitch** once: the app shows a code, you approve it on twitch.tv/activate, and it stays signed in. Your channel must be Affiliate or Partner.
@@ -95,17 +160,76 @@ Click **Predictions**, then **Connect Twitch** once: the app shows a code, you a
 
 The sign-in is stored in your computer's password store (Keychain on Mac, Windows' own encryption on Windows), never in a file in this project, and the chat screen never sees it. The app is registered on Twitch as a public client, so there is no client secret anywhere.
 
+### Voice: live text, transcript and voice actions
+
+Click **Voice** and switch on **Listen to my microphone**. What you say turns into text while you're still talking, on your own computer: free, no key, no AI model. (A new feature: on in the **Test** profile and in the Beta version; otherwise switch it on in **Profile → Features…**.)
+
+**When I say…** runs something the moment it hears your words. There's no start word: just say it. Click **+ New voice action**, type the words, and pick what happens:
+
+- **Run a Minecraft command** (Java Edition): spawn TNT, a creeper, lightning, or your own command. Either typed into the game for you (single player with cheats on, only while Minecraft is in front), or sent to your own Java server over RCON, which works whatever window is in front. RCON isn't encrypted, so keep it to a server on this computer or your own network; its password goes in your computer's password store and is only ever sent to the address you typed it for.
+- **Open a program or game** from your Start menu, Applications folder or Steam. It waits 5 minutes before opening it again, so talking about the game doesn't keep opening it; change that in the form.
+- **Press a key**, with Ctrl, Alt or Shift, for as long as you like, and only while the window you name is in front. Some online games' anti-cheat treats keys pressed for you as cheating: check the rules of games you play online. On a Mac, allow the app under Privacy & Security → Accessibility. On Linux it needs `xdotool`.
+- **Start a prediction you wrote** (the quickest way: no AI involved), switch OBS scene, mute, change a counter, or post in chat.
+
+Good to know:
+
+- If it keeps mishearing a word, press **Hear me say it** in the form and say it: the way it heard you is added as another spelling. A short word said alone is also compared by sound, so "TNT" works even when it's written down wrong.
+- Two-word phrases ("press X") are safer than single letters. At most 15 actions run in 10 seconds, and this app's own text to speech never sets one off. **What fired** shows what it did and why something didn't work.
+- **Wear headphones if anything else talks out loud.** Game sound, friends on Discord, or a donation read out by another app (StreamElements, Streamlabs) is heard as you: it could set off a voice action, or count as your word in AI Predictions.
+
+**Transcript.** Off by default: what you say stays in memory for 5 minutes and is never written down. Switch on **Save what I say** to keep it, for as many minutes, hours or days as you like, or forever. Older lines are deleted for good while the app is open. Download or delete any day. Deleting a stream or day in **History** deletes its transcript too.
+
+Speech to text uses [Moonshine](https://huggingface.co/onnx-community/moonshine-base-ONNX) for English and Whisper for other languages. The library and engine (from jsDelivr, checked against fixed fingerprints before they run) and the model (about 30 to 250 MB, from Hugging Face) download once. It works in the desktop app and in Chrome or Edge with `npm start` (not Firefox); on a Mac, allow the microphone when asked. Only one window listens at a time.
+
+### AI auto-Predictions
+
+Let the AI run Predictions for you, so chat has something to bet on without you stopping to type. Click **AI Predictions** (under Predictions) and switch on **Let the AI run predictions**. It needs Twitch connected in **Predictions**, and an AI model: Claude with your key from Ask AI, or a local model. It's off until you switch it on.
+
+- **It hears you through [Voice](#voice-live-text-transcript-and-voice-actions).** Switch that on first; without it, the AI only reads chat.
+- **It starts as you talk.** After a couple of words it asks the AI, about once a second while you go on, and the AI can open a prediction before you finish the sentence. It can guess too early; **Cancel & refund** gives everyone their points back. Prefer it to wait? Pick **When I finish the sentence** under **How fast**. The AI sees the last 30 seconds (10 to 300) of what you said, plus the running prediction or, when there is none, recent Twitch and YouTube chat, and decides: open one, lock voting, settle it, or do nothing. It opens one when you're clearly about to do something (a boss fight, a match, a run), picks the question and answers within Twitch's limits (question 45 characters, answers 25, 2 to 10 answers, 30 s to 30 min to vote), and posts a short line in Twitch chat (you can turn that off).
+- **It only pays out when it's sure.** It has to say how sure it is and quote whole lines of what **you** said after voting opened that prove who won (at least 3 words; viewers' chat never counts as proof, since they bet: the AI doesn't even see chat while a prediction is running, and what you said while chat was being read out loud doesn't count either). At or above your bar (90% unless you change it) it locks voting and pays out by itself, and the reason shows in the window and in **Activity** (your own words only in the window). Below that, or with no real proof, it pays out nothing and shows a **"<answer> won"** button for each answer plus **Cancel & refund**. Twitch can't undo a payout, so it asks you whenever it's unsure.
+- **Calm by default:** at least 5 minutes between the predictions it opens (1 to 30), at most 4 an hour (1 to 12), never while another prediction is running, and it only locks and settles the ones it opened, never yours.
+- **Chat ideas:** viewers type `!predict will he beat this level?`. Each viewer waits 2 minutes between ideas (you and your mods don't). The AI sees the list and, when it uses one, says so in chat: "Prediction from @name: …". Rename the command, change the wait, or switch ideas off in the window. Remove ideas you don't want with **Remove**. It never opens one with a web address or one of your banned words in it.
+- **The off switch stops everything at once:** the checks, and any answer still on its way. Voice keeps its own switch.
+- **Privacy:** audio never leaves your computer. While this is on, the last moments of what you said go to the AI model you picked, and nowhere else. Settings are saved per profile (`auto-predictions.json` in that profile's app-data folder).
+- **Speed and cost:** it uses Claude Haiku 5.5, the fastest and cheapest Claude, with your key from Ask AI, or the local model you set there. Each question costs a little. Bigger models (under **AI model**) are slower and cost more, so they are asked at most every 10 seconds. The window shows how long the last answer took. It asks nothing while it's cooling down or when nothing new was said or typed, at most 600 times an hour (120 for bigger models), and chat alone starts a question only every 2 minutes (30 seconds while you're talking). After an error it waits 30 seconds, then longer. It sends at most about 6,000 characters of chat each time.
+- A new feature: on in the **Test** profile; switch it on for **Stream** in **Profile → Features…**.
+
 ### Chat commands
 
 Click **Commands**, then **+ New command**. Type the command (`!link`) and what the bot should say (`Here's the link: https://example.com`). When anyone types `!link` in chat, the bot posts that reply, and Twitch turns the link into a clickable link.
 
-- **Fill-ins** you can put in a reply: `{user}` (who typed it), `{target}` (the @name they typed, or them), `{args}` (everything after the command), `{1}` to `{9}` (single words after it), `{count}` (times used), `{platform}`, `{channel}`, `{random:a|b|c}` (one at random). The **Try it** box shows the reply before you save.
+- **Fill-ins** you can put in a reply: `{user}` (who typed it), `{target}` (the @name they typed, or them), `{args}` (everything after the command), `{1}` to `{9}` (single words after it), `{count}` (times used), `{platform}`, `{channel}`, `{random:a|b|c}` (one at random), and any [counter](#counters), like `{deaths}`. The **Try it** box shows the reply before you save.
 - **More options:** other words that run the same command (`!discord !socials`), who can use it (everyone, subs/VIPs/members, mods, only you), how many seconds to wait between uses (mods and you skip the wait), and which platforms it answers on.
 - Each time a command runs, a small line in the app's chat says whether it was answered, skipped or failed (never shown on the OBS overlay).
 - **Bot account (optional):** in Commands, press **Connect a bot account** and approve the code while signed in to Twitch as your bot (a private window is easiest). Replies then come from the bot's name instead of yours; your main account still runs Predictions and viewer counts. Make the bot a mod (`/mod <botname>` in your chat) so slow mode and follower-only chat never block it. **Disconnect** goes back to your main account.
 - With no bot account, replies come from your main Twitch account (the same sign-in as Predictions). If you connected before commands existed, the Commands window asks you to reconnect once so it may post.
 - **YouTube:** commands typed in YouTube chat are recognised and the reply is shown in the app, but posting into YouTube chat needs a Google sign-in that isn't built yet.
 - Commands are saved in your computer's app-data folder (`commands.json`), never in this project folder.
+
+### Counters
+
+A number your chat can change: deaths, wins, how many you caught. In **Commands**, open the **Counters** tab and press **+ New counter**. Make as many as you like; every setting below belongs to one counter. (A new feature: on in the Test profile, or switch it on under **Profile → Features…**.)
+
+| Someone types | What happens |
+|---|---|
+| `!deaths` | The bot answers, for example `12 this stream, 340 total` |
+| `!deaths add` or `!deaths add 3` | Adds 1, or 3, to both numbers |
+| `!deaths remove 2` | Takes 2 off both, never below 0 |
+| `!deaths set 340` | Corrects the total (only mods and you) |
+| `!deaths new` | Starts this stream at 0 and keeps the total (only mods and you) |
+
+- **Who can change it** and **who can check it:** tick any mix of Anyone, Subs, VIPs, Members (YouTube) and Mods. You always can. Tick nothing and it's only you.
+- **Seconds between changes** (0 to 3600, starts at 10) stops two people counting the same death. Mods wait too; you don't. 0 means no wait. Checking has its own wait, so people asking never block a change.
+- **Most per change** (starts at 10): `!deaths add 500` does nothing. Anything that isn't a whole number does nothing either.
+- **In the app:** **+1**, **−1**, **New stream**, and **Recent changes**: who changed it, by how much and when, each with **Undo**.
+- **In your own texts:** `{deaths}` is the total and `{deaths_stream}` is this stream. They work in command replies, timed messages and on-stream text boxes, so "Deaths: {deaths}" on stream is always current.
+- **In OBS:** if you already have a text source for it, connect [OBS](#obs-scenes-sources-mute-and-hotkeys) and pick that source in the counter. The app changes only the words in it (you write them, like `Deaths: {deaths}`); the font, colour and place stay yours. If OBS is closed, counting goes on and the text catches up when OBS opens.
+- **YouTube:** changes typed in YouTube chat count, but the bot's reply shows only in the app for now.
+- In a Twitch Shared Chat, only what people type in your own channel counts.
+- Saved the moment it changes, per profile, in `counters.json` in the app-data folder.
+
+**Moving over from Streamer.bot (or another bot):** make the counter, type your current number in **Total**, and pick the text source your old bot was writing to. Then turn off the death commands in the old bot. If both stay on, both will answer in chat and they'll write over each other in OBS.
 
 ### Timed messages
 
@@ -116,7 +240,7 @@ In **Commands**, open the **Timed messages** tab and press **+ New timed message
 - **Only while I'm live on Twitch** (on by default). Going live starts every clock fresh, so nothing posts the moment you start.
 - Two timed messages never post within a minute of each other.
 - **Post now** sends one straight away; the switch on each row turns it off without deleting it. Each row shows when it posts next and how many times it has posted.
-- Fill-ins: `{channel}`, `{count}` (times posted), `{random:a|b|c}`.
+- Fill-ins: `{channel}`, `{count}` (times posted), `{random:a|b|c}`, and any [counter](#counters), like `{deaths}`.
 - Posted as the bot account if one is connected, otherwise your main account; Twitch only for now. Saved in `timers.json` in the app-data folder.
 ### Text to speech (TTS)
 
@@ -197,6 +321,20 @@ Click **Stream** in the sidebar.
 - Twitch needs extra permissions for this: if you connected Twitch before, the window shows **Reconnect Twitch**.
 - YouTube needs **Connect YouTube** (Google sign-in). Reading chat and viewer counts still needs no sign-in. See [docs/google-project.md](docs/google-project.md) for why the project's Google keys are not in this repo.
 
+### Banned words (a backup to Twitch's own filters)
+
+**Set up Twitch's filters first.** In your Twitch dashboard, Settings → Moderation: turn on **AutoMod** (it holds risky messages for you or your mods) and add your words to **Blocked Terms** (a message with one never shows in your chat). On YouTube: YouTube Studio → Settings → Community → **Blocked words**. Those stop a message for everyone in chat; nothing in this app can do that.
+
+Then click **Banned words** for the backup list. (A new feature: on in the Test profile, or switch it on under Profile → Features.) It catches what gets past those filters, on what this app puts on stream:
+
+- **Chat overlay:** a message with a banned word is kept off the overlay (or, if you pick it, shown with the word starred out). In the app it shows folded as "Hidden from stream", with a **Show** button.
+- **Alerts:** a cheer, sub or Super Chat with a banned word still plays its alert, with the word starred out; a viewer name with one shows as "a viewer", also in text boxes like `{last_sub}`. Follow and ban lines with one stay off the overlay.
+- **Bot replies:** a message with a banned word never runs a command, a counter or `!ask` and is never read out by text to speech, and the bot never posts a reply, answer or timed message that contains one.
+- One word or phrase per line. Capitals, accents, repeated letters (`baaad`), invisible characters and look-alikes (`b4d`, `$`, `0`, Cyrillic `а`) are caught. Whole words only (`ass` leaves `class` alone); a `*` at either end catches longer words too (`dumb*` catches `dumbest`). **Try it** shows what a sample message would do.
+- **From chat:** you and your mods can type `!banword word` and `!unbanword word` (mods can be turned off; from chat, a word with `*` needs at least 3 letters). Those lines never show on stream, and the bot never repeats the word; the result shows in the app only.
+- It works on other people's chats too, in the app and on your overlay. `!banword` works in your own chat only.
+- Each profile has its own list (`banned-words.json` in the profile's folder). Saved chat keeps the original message.
+
 ### Overlays page (preview, colours, copy link)
 
 Click **Overlays** in the sidebar. Change how the chat overlay looks: the background (transparent, black or any colour), colours and size, and watch the live preview change. Press **Copy link** and paste it into an OBS Browser Source, at the width and height shown under the link.
@@ -205,7 +343,7 @@ Click **Overlays** in the sidebar. Change how the chat overlay looks: the backgr
 
 Add one Browser Source in OBS: `http://127.0.0.1:4777/stage.html`, 1920 × 1080. Everything below shows there (transparent everywhere else), and updates without refreshing. `?only=alerts` or `?only=text` shows just one kind.
 
-- **Text boxes** go in one of nine spots on screen and fill in live values: `{viewers}`, `{twitch_viewers}`, `{youtube_viewers}`, `{peak_today}`, `{messages_today}`, `{chatters_today}`, `{last_chatter}`, `{last_sub}`, `{last_gift}`, `{last_bits}`, `{last_raid}`, `{last_superchat}`, `{last_member}`, `{time}`.
+- **Text boxes** go in one of nine spots on screen and fill in live values: `{viewers}`, `{twitch_viewers}`, `{youtube_viewers}`, `{peak_today}`, `{messages_today}`, `{chatters_today}`, `{last_chatter}`, `{last_sub}`, `{last_gift}`, `{last_bits}`, `{last_raid}`, `{last_superchat}`, `{last_member}`, `{time}`, and any [counter](#counters), like `{deaths}`.
 - **Alerts** pop up with a sound (chime, bell, pop or fanfare, made in the page, no files) for Twitch subs, resubs, gifted subs (a gift bomb counts once), bits and raids, and YouTube Super Chats, Super Stickers and new members. Give an alert a minimum to make tiers: when several match, the highest minimum wins. Alerts play one at a time.
 - The **On stream** window shows a live preview, the OBS address, and every text box and alert with Test, Show/Hide and Delete. Type what you want there and Ask AI builds it.
 
@@ -213,7 +351,7 @@ Twitch follows aren't available yet (they need a different Twitch connection).
 
 ### OBS: scenes, sources, mute and hotkeys
 
-Click **OBS** in the sidebar. It works with the scenes and sources you made in OBS: switch scenes, show or hide sources, mute or unmute audio. It never adds, renames or deletes anything in OBS. (A new feature: on in the Test profile, or switch it on under Profile → Features.)
+Click **OBS** in the sidebar. It works with the scenes and sources you made in OBS: switch scenes, show or hide sources, mute or unmute audio. It never adds, renames or deletes anything in OBS. A [counter](#counters) can also write its number into a text source you pick. (A new feature: on in the Test profile, or switch it on under Profile → Features.)
 
 - **Connect:** in OBS, open **Tools → WebSocket Server Settings**, tick **Enable WebSocket server**, and press **Show Connect Info**. Copy the Server Port (usually 4455) and Server Password into the app; the address is `127.0.0.1` when OBS runs on the same computer. The password goes in your computer's password store and is never shown again. The app reconnects by itself every 5 seconds while OBS is closed.
 - **Scenes:** one button per scene, the live one in red. Click one to go live with it.
@@ -234,8 +372,8 @@ Click **OBS** in the sidebar. It works with the scenes and sources you made in O
 
 Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to switch between setups. Make as many as you like.
 
-- **What a profile holds:** your channels, chat commands, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, OBS hotkeys and the MIC MUTED box, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
-- **What every profile shares:** your sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat and the activity log.
+- **What a profile holds:** your channels, chat commands, counters, your own chat buttons, other people's chats you added, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, OBS hotkeys and the MIC MUTED box, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
+- **What every profile shares:** your sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat, notes on people and the activity log.
 - **The menu:** pick a profile (✓ marks the one in use), **New…** (starts empty), **Duplicate…** (a copy of the one in use), **Rename…**, **Remove** (asks twice) and **Features…** (switch parts of the app on or off for this profile).
 - Two come ready-made: **Stream** (only features marked ready; can't be removed) and **Test** (new features switched on as they arrive). Any profile but Stream shows its name in orange so you always know where you are.
 - **Remove** never erases anything: the profile's folder moves to `profiles/_deleted` in the app-data folder.
@@ -251,7 +389,7 @@ Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to 
 
 ## Privacy
 
-- Your channel names, viewer history and chat history are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`), never in this project folder, and never uploaded. When you use Ask AI with Claude, only your question and the numbers or messages it looks up are sent to Anthropic. With a local model they go only to the server address you chose.
+- Your channel names, viewer history, chat history and notes on people are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`, `activity/`, `stream-info/`, `people-notes.json`), and the transcript if you switch that on (`transcript/`), never in this project folder, and never uploaded. When you use Ask AI with Claude, only your question and the numbers or messages it looks up are sent to Anthropic. With a local model they go only to the server address you chose.
 - The app only listens on `127.0.0.1`, so nothing outside your computer can reach it.
 - No tracking or analytics of any kind.
 
@@ -266,7 +404,9 @@ npm start          # try it
 npm run dist       # build the installer for this computer into desktop/dist/
 ```
 
-Pushing a tag like `v0.1.0` builds the Windows, Mac and Linux installers on GitHub and attaches them to a draft release.
+Pushing a tag like `v0.1.0` builds the Windows, Mac and Linux installers on GitHub and attaches them to a draft release. The tag must match the version in `desktop/package.json`.
+
+**Betas** come from `main`, like everything else; there's no beta branch. Set the version to the coming release plus a beta number (`0.2.0-beta.1`) and push the tag `v0.2.0-beta.1`. Its draft has **Set as a pre-release** ticked; leave it ticked when you publish, and only people on Beta get it. When the features have proven themselves, change them from `new` to `ready` in `src/profiles.ts`, set the version to `0.2.0` and tag `v0.2.0`: everyone gets it, beta testers included.
 
 ## Contributing
 

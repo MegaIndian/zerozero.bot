@@ -1,5 +1,7 @@
 # Builds the zerozero.bot desktop installers on Windows, macOS and Linux.
 # Push a tag like v0.1.0 to build and attach them to a draft GitHub release;
+# a tag like v0.2.0-beta.1 makes that draft a pre-release, so only people who picked
+# Beta in the app get it;
 # run it by hand (Actions -> Desktop app -> Run workflow) to just build them.
 name: Desktop app
 
@@ -12,7 +14,39 @@ permissions:
   contents: write
 
 jobs:
+  # Makes the draft before the three builds add their files to it, with Pre-release
+  # already ticked for a beta. Published without that tick, a beta would be "latest".
+  draft:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(jq -r .version desktop/package.json)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag is $TAG but desktop/package.json says $version. Change the version, then tag that commit."
+            exit 1
+          fi
+          pre=false
+          case "$TAG" in *-*) pre=true ;; esac
+          if found=$(gh release view "$TAG" --json isDraft,isPrerelease 2>/dev/null); then
+            if [ "$(jq .isDraft <<<"$found")" = true ]; then
+              gh release edit "$TAG" --prerelease="$pre" # a draft made by hand may lack the tick
+            elif [ "$(jq .isPrerelease <<<"$found")" != "$pre" ]; then
+              echo "::error::$TAG is already published with the wrong pre-release setting. Fix that on the release first."
+              exit 1
+            fi
+          else
+            gh release create "$TAG" --verify-tag --draft --prerelease="$pre" --title "$version" --notes ""
+          fi
+
   build:
+    needs: draft
+    # Also when run by hand, where there is no draft to make.
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -29,6 +63,8 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # npm packages run code in this job; don't leave the token on disk
       - uses: actions/setup-node@v4
         with:
           node-version: 22

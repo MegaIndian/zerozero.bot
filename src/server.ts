@@ -13,12 +13,14 @@ import {
   moveOldDataDir,
   loadFeatureChoices,
   featureOn,
+  onBeta,
   setFeature,
   type Settings,
 } from './settings.ts';
 import {
   DEFAULT_PROFILE,
   FEATURES,
+  backupBeforeBeta,
   activeProfile,
   createProfile,
   deleteProfile,
@@ -30,7 +32,7 @@ import {
   type FeatureId,
 } from './profiles.ts';
 import { resetChangeLog } from './ai-build.ts';
-import { startTwitch } from './twitch.ts';
+import { normalizeTwitchChannel, startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
 import { authState, bot, cancelLogin, hasScope, initAuth, onAuthChange, signedInUser, signOut, startLogin } from './twitch-auth.ts';
@@ -73,6 +75,7 @@ import {
   listRewards,
   listVoices,
   removeFromQueue,
+  spokeSince,
   setCapture,
   skip as ttsSkip,
   stopAll as ttsStopAll,
@@ -82,15 +85,52 @@ import {
   updateSettings as updateTts,
 } from './tts.ts';
 import { initObs, obsProfileChanged, obsState } from './obs.ts';
-import { applyHotkeys, hotkeyStatus, initHotkeys, listHotkeys, reloadHotkeys } from './hotkeys.ts';
+import { applyHotkeys, checkCombo, hotkeyStatus, initHotkeys, listHotkeys, reloadHotkeys } from './hotkeys.ts';
 import { initMicBox, reloadMicBox, updateMicBox } from './obs-stage.ts';
 import { handleObsRoutes } from './obs-routes.ts';
+import {
+  bumpCounter,
+  COUNTER_LIMITS,
+  countersState,
+  countersSwitched,
+  deleteCounter,
+  initCounters,
+  newStream,
+  reloadCounters,
+  undoChange,
+  upsertCounter,
+} from './counters.ts';
+import { initVoice, onVoice, reloadVoice, voiceState, voiceSwitched } from './voice.ts';
+import { actionsState, hearForActions, initVoiceActions, reloadVoiceActions, voiceActionsSwitched } from './voice-actions.ts';
+import { initMinecraft, reloadMinecraft } from './minecraft.ts';
+import { handleVoiceRoutes } from './voice-routes.ts';
+import {
+  autoState,
+  clearSuggestions,
+  featureSwitchedOff as autoSwitchedOff,
+  featureSwitchedOn as autoSwitchedOn,
+  initAutoPredictions,
+  onChatForAuto,
+  onVoiceForAuto,
+  reloadAutoPredictions,
+  removeSuggestion,
+  saveAutoSettings,
+  settleByHand,
+  tick as autoCheckNow,
+} from './auto-predictions.ts';
+import { addChat, chatsState, initChats, inOrder, reloadChats, removeChat, removeGroup, saveGroup, stamp } from './other-chats.ts';
+import { addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
+import { BANNED_LIMITS, activityBanned, bannedSettings, handleListCommand, initBanned, maskText, reloadBanned, saveBanned, screen, tryText } from './banned-words.ts';
+import { historyCsv, historyInfo, historyMonth, historyRange, type ExportKind } from './history.ts';
+import { startTitleRecorder } from './stream-info-log.ts';
+import { KEEP_OPTIONS, previewPrune, removeRange, setRetention, startRetention, type Keep } from './retention.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
-  status: () => { current: string; state: string; version?: string; percent?: number; detail?: string };
+  status: () => { current: string; channel: string; state: string; version?: string; older?: boolean; percent?: number; detail?: string };
   check: () => Promise<void>;
   install: () => void;
+  setChannel: (channel: string) => Promise<void>;
 };
 
 const HOST = '127.0.0.1';
@@ -104,16 +144,40 @@ const lastStatus: Partial<Record<Platform, StatusEvent>> = {};
 const lastViewers: Partial<Record<Platform, ViewersEvent>> = {};
 let sources: ChatSource[] = [];
 await moveOldDataDir();
+// Before anything below reads or changes the settings.
+if (process.versions.electron) backupBeforeBeta(onBeta());
 startProfileFromArgs();
 let settings: Settings = await loadSettings();
 await loadFeatureChoices();
 let lastPredictionEvent: BotEvent | null = null;
 
+/** To every open page, and nothing else: other people's chat goes only here (other-chats.ts). */
+function sendToPages(event: BotEvent) {
+  const data = `data: ${JSON.stringify(event)}\n\n`;
+  for (const res of clients) res.write(data);
+}
+
 function emit(event: BotEvent) {
+  // Banned words (banned-words.ts): saved chat keeps the original; everything shown, read out
+  // or acted on gets the screened copy. `quiet` = it must not set off anything in the app.
+  let quiet = false;
   if (event.type === 'chat') {
     if (aiSettings().saveChat) logChat(event);
-    if (featureOn('ai')) onChat(event);
-    onChatForStage(event);
+    handleListCommand(event).catch((err) => console.error('Banned words:', (err as Error).message));
+    const screened = screen(event);
+    event = screened.message;
+    quiet = screened.quiet;
+    if (!quiet && featureOn('ai')) onChat(event);
+    if (!event.hidden) onChatForStage(event);
+    if (!quiet && autoOn()) onChatForAuto(event);
+  } else if (event.type === 'ask') {
+    const asked = { ...event };
+    for (const key of ['question', 'answer'] as const) {
+      if (typeof asked[key] === 'string') asked[key] = maskText(asked[key]);
+    }
+    event = asked;
+  } else if (event.type === 'activity' && activityBanned(event as any)) {
+    event = { ...event, offStream: true } as BotEvent; // the app still shows who it was
   }
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
@@ -129,20 +193,27 @@ function emit(event: BotEvent) {
     event.type === 'tts' ||
     event.type === 'tts-log' ||
     event.type === 'obs' ||
-    event.type === 'obs-hotkeys'
+    event.type === 'obs-hotkeys' ||
+    event.type === 'counters' ||
+    event.type === 'autopredict' ||
+    event.type === 'voice' ||
+    event.type === 'voice-line' ||
+    event.type === 'voice-actions' ||
+    event.type === 'people' ||
+    event.type === 'banned-words'
   ) {
-    /* replayed from authState() / feedState() / ttsState() / obsState(); activity and the TTS log are loaded by their windows */
+    /* replayed from authState() / feedState() / ttsState() / obsState(); activity, the TTS log, counters, people and banned words are loaded by their windows */
   } else {
+    stamp(event);
     history.push(event);
     if (history.length > HISTORY_SIZE) history.shift();
   }
-  const data = `data: ${JSON.stringify(event)}\n\n`;
-  for (const res of clients) res.write(data);
-  if (event.type === 'chat' && featureOn('commands')) {
+  sendToPages(event);
+  if (event.type === 'chat' && !quiet && featureOn('commands')) {
     handleChat(event);
     noteChat(event);
   }
-  if (event.type === 'chat' && featureOn('tts')) handleChatForTts(event);
+  if (event.type === 'chat' && !quiet && featureOn('tts')) handleChatForTts(event);
 }
 
 function restartSources() {
@@ -164,6 +235,15 @@ onAuthChange(() => {
 
 // Ask AI, the stats API and MCP (ai-routes.ts) read live counts and the channel from here.
 await initAi(emit);
+// AI auto-Predictions (auto-predictions.ts) needs Predictions on too.
+const autoOn = () => featureOn('autoPredictions') && featureOn('predictions');
+await initAutoPredictions(emit, autoOn);
+// Voice (voice.ts): live text of what you say. Voice actions and, when on, the AI listen to it.
+await initVoice(emit, () => featureOn('voice'), spokeSince);
+await initMinecraft();
+await initVoiceActions(emit, featureOn);
+onVoice(hearForActions);
+onVoice(onVoiceForAuto);
 setLiveSource(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
 // On-stream text and alerts (onstream.ts), shown at /stage.html.
 await initOnStream(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
@@ -171,6 +251,15 @@ await initOnStream(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: 
 await initObs(emit, () => featureOn('obs'));
 await initMicBox(() => featureOn('obs'));
 await initHotkeys(emit, () => featureOn('obs'));
+// Counters (counters.ts) are typed like commands and live in the Commands window, so they need both.
+const countersOn = () => featureOn('counters') && featureOn('commands');
+await initCounters(emit, countersOn);
+// Banned words (banned-words.ts): loaded before chat connects, so the first message is screened.
+await initBanned(emit, () => featureOn('bannedWords'));
+// Notes on people and the streamer's own buttons on chat messages (people.ts).
+await initPeople(emit, () => normalizeTwitchChannel(settings.twitchChannel));
+// Other people's chats, next to yours (other-chats.ts).
+await initChats(sendToPages, () => settings);
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -179,11 +268,11 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
 };
 
-async function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage, max = 10_000): Promise<string> {
   let body = '';
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 10_000) throw new Error('too large');
+    if (body.length > max) throw new Error('too large');
   }
   return body;
 }
@@ -217,6 +306,7 @@ function profileState() {
     active: me.id,
     label: me.label,
     newFeaturesOn: me.newFeaturesOn,
+    beta: onBeta(),
     isDefault: me.id === DEFAULT_PROFILE,
     profiles: listProfiles().map((p) => ({ ...p, isDefault: p.id === DEFAULT_PROFILE })),
     features: (Object.keys(FEATURES) as FeatureId[]).map((id) => ({
@@ -237,7 +327,7 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions(), reloadVoice(), reloadVoiceActions(), reloadMinecraft(), reloadButtons(), reloadChats(), reloadBanned()]);
     obsProfileChanged();
     resetChangeLog();
     history.length = 0;
@@ -271,6 +361,10 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
           label: body.label === undefined ? undefined : String(body.label),
           newFeaturesOn: typeof body.newFeaturesOn === 'boolean' ? body.newFeaturesOn : undefined,
         });
+        if (typeof body.newFeaturesOn === 'boolean') {
+          countersSwitched(); // it can switch counters and other chats on or off too
+          await reloadChats();
+        }
         break;
       case '/api/profiles/delete':
         return sendJson(res, 200, { keptAt: deleteProfile(String(body.id ?? '')), ...profileState() });
@@ -279,6 +373,16 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         if (!isFeatureId(f) || typeof body.on !== 'boolean') throw new Error('Unknown feature.');
         await setFeature(f, body.on);
         if (f === 'tts' && !body.on) ttsStopAll();
+        if (f === 'counters' || f === 'commands') countersSwitched();
+        if (f === 'autoPredictions' || f === 'predictions') {
+          if (!body.on) autoSwitchedOff();
+          else if (autoOn()) autoSwitchedOn();
+        }
+        if (f === 'chats') await reloadChats();
+        if (f === 'voice') {
+          voiceSwitched();
+          voiceActionsSwitched();
+        }
         if (f === 'obs') {
           obsProfileChanged();
           applyHotkeys();
@@ -301,12 +405,19 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
 const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/controls', 'controls'],
   ['/api/predictions', 'predictions'],
+  ['/api/autopredict', 'autoPredictions'],
+  ['/api/voice', 'voice'],
   ['/api/commands', 'commands'],
   ['/api/timers', 'commands'],
+  ['/api/counters', 'counters'],
+  ['/api/people', 'people'],
+  ['/api/chats', 'chats'],
+  ['/api/banned-words', 'bannedWords'],
   ['/api/viewers/history', 'viewerGraph'],
   ['/api/ai/', 'ai'],
   ['/api/onstream/', 'onstream'],
   ['/api/activity', 'activity'],
+  ['/api/history', 'history'],
   ['/api/tts', 'tts'],
   ['/api/obs', 'obs'],
   ['/deck/', 'obs'],
@@ -318,12 +429,24 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
 }
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? '/', `http://${HOST}`);
   if (!localHost(req)) {
     res.writeHead(403).end();
     return;
   }
+  // No other website may show the app inside its own page and trick you into clicking it.
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  let url: URL;
   try {
+    url = new URL(req.url ?? '/', `http://${HOST}`);
+  } catch {
+    res.writeHead(400).end(); // "//" and the like: any website could ask for it
+    return;
+  }
+  try {
+    // Another website can't read an answer from here, but it could keep the app busy asking.
+    if (url.pathname.startsWith('/api/') && req.headers['sec-fetch-site'] === 'cross-site') {
+      return sendJson(res, 403, { error: 'Not allowed.' });
+    }
     if (url.pathname === '/events') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -340,8 +463,11 @@ const server = createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify(ttsState())}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'obs', ...obsState() })}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'obs-hotkeys', hotkeys: listHotkeys(), status: hotkeyStatus() })}\n\n`);
+      if (featureOn('voice')) for (const st of [voiceState(), actionsState()]) res.write(`data: ${JSON.stringify(st)}\n\n`);
+      if (autoOn()) res.write(`data: ${JSON.stringify(autoState())}\n\n`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
-      for (const e of history) res.write(`data: ${JSON.stringify(e)}\n\n`);
+      res.write(`data: ${JSON.stringify(chatsState())}\n\n`);
+      for (const e of inOrder(history)) res.write(`data: ${JSON.stringify(e)}\n\n`);
       clients.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
       req.on('close', () => {
@@ -352,7 +478,19 @@ const server = createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/profiles' || url.pathname.startsWith('/api/profiles/')) {
-      return profilesApi(req, res, url.pathname);
+      return await profilesApi(req, res, url.pathname);
+    }
+
+    // What else uses a key combo, for keys that work whether OBS is on in the profile or not
+    // (the desktop app's Game overlay key): {combo, id?} like /api/obs/hotkeys/check.
+    if (url.pathname === '/api/hotkeys/check') {
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      try {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        return sendJson(res, 200, await checkCombo(body.combo, body.id ? String(body.id) : undefined));
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
     }
 
     const gate = FEATURE_ROUTES.find(([prefix]) => url.pathname.startsWith(prefix));
@@ -366,6 +504,7 @@ const server = createServer(async (req, res) => {
       const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 1, 1 / 24), 366);
       const to = Number(url.searchParams.get('to')) || now;
       const from = Number(url.searchParams.get('from')) || to - days * 86_400_000;
+      if (to - from > 367 * 86_400_000) return sendJson(res, 400, { error: 'Pick a range of a year or less.' });
       const kinds = (url.searchParams.get('kind') ?? '').split(',').filter((k) => (ACTIVITY_KINDS as string[]).includes(k));
       const platform = url.searchParams.get('platform');
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
@@ -375,6 +514,68 @@ const server = createServer(async (req, res) => {
       const summary = summarize(items);
       if (kinds.length) items = items.filter((a) => kinds.includes(a.kind));
       return sendJson(res, 200, { items: items.slice(0, 5000), total: items.length, summary, feed: feedState() });
+    }
+
+    if (url.pathname === '/api/history/keep') {
+      // GET ?keep=1w: what that setting would delete now. POST {keep}: save it and delete.
+      try {
+        if (req.method === 'GET') {
+          const k = url.searchParams.get('keep') as Keep;
+          if (!KEEP_OPTIONS.includes(k)) return sendJson(res, 400, { error: 'Unknown choice.' });
+          return sendJson(res, 200, await previewPrune(k));
+        }
+        if (req.method === 'POST') {
+          if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+          const body = JSON.parse((await readBody(req)) || '{}');
+          return sendJson(res, 200, await setRetention(body.keep));
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 405, { error: 'Use GET or POST.' });
+    }
+
+    if (url.pathname === '/api/history/clear') {
+      // GET ?from=<ms>&to=<ms>: what clearing that stream or day would delete. POST {from, to}: delete it.
+      try {
+        if (req.method === 'GET') {
+          return sendJson(res, 200, await removeRange(Number(url.searchParams.get('from')), Number(url.searchParams.get('to')), true));
+        }
+        if (req.method === 'POST') {
+          if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+          const body = JSON.parse((await readBody(req)) || '{}');
+          return sendJson(res, 200, await removeRange(Number(body.from), Number(body.to)));
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 405, { error: 'Use GET or POST.' });
+    }
+
+    if (url.pathname.startsWith('/api/history') && req.method === 'GET') {
+      // Look back at past streams: /api/history/info, /month?y=2026&m=6, /range?from=<ms>&to=<ms>,
+      // /export?kind=chat|activity|viewers&from=<ms>&to=<ms> (a CSV download).
+      const num = (k: string) => Number(url.searchParams.get(k));
+      try {
+        if (url.pathname === '/api/history/info') return sendJson(res, 200, { ...(await historyInfo()), saveChat: aiSettings().saveChat });
+        if (url.pathname === '/api/history/month') return sendJson(res, 200, await historyMonth(num('y'), num('m')));
+        if (url.pathname === '/api/history/range') return sendJson(res, 200, await historyRange(num('from'), num('to')));
+        if (url.pathname === '/api/history/export') {
+          const kind = url.searchParams.get('kind') as ExportKind;
+          if (!['chat', 'activity', 'viewers'].includes(kind)) return sendJson(res, 400, { error: 'Unknown export.' });
+          const body = await historyCsv(kind, num('from'), num('to'));
+          const day = new Date(num('from')).toLocaleDateString('sv-SE');
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="zerozero-${kind}-${day}.csv"`,
+          });
+          res.end('\ufeff' + body); // BOM so Excel reads names in any language
+          return;
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
     if (url.pathname.startsWith('/api/twitch/') || url.pathname.startsWith('/api/predictions')) {
@@ -426,6 +627,37 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
+    if (await handleVoiceRoutes(req, res, url, { allowedChange: allowedChange(req), readBody: () => readBody(req), sendJson })) return;
+
+    // AI auto-Predictions: the window's settings and buttons.
+    if (url.pathname.startsWith('/api/autopredict')) {
+      if (!featureOn('predictions')) return sendJson(res, 404, { error: 'Turn on Twitch Predictions in this profile first.' });
+      if (req.method === 'GET' && url.pathname === '/api/autopredict') return sendJson(res, 200, autoState());
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        switch (url.pathname) {
+          case '/api/autopredict/settings':
+            return sendJson(res, 200, await saveAutoSettings(body));
+          case '/api/autopredict/settle':
+            await settleByHand(body.outcomeId ? String(body.outcomeId) : null, String(body.predictionId ?? ''));
+            return sendJson(res, 200, autoState());
+          case '/api/autopredict/check':
+            await autoCheckNow(true);
+            return sendJson(res, 200, autoState());
+          case '/api/autopredict/suggestions/remove':
+            removeSuggestion(String(body.id ?? ''));
+            return sendJson(res, 200, autoState());
+          case '/api/autopredict/suggestions/clear':
+            clearSuggestions();
+            return sendJson(res, 200, autoState());
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
+    }
+
     if (url.pathname === '/api/moderation') {
       if (req.method === 'GET') return sendJson(res, 200, moderationState());
       if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
@@ -434,6 +666,65 @@ const server = createServer(async (req, res) => {
       } catch (err) {
         return sendJson(res, 400, { error: (err as Error).message });
       }
+    }
+
+    if (url.pathname.startsWith('/api/chats')) {
+      if (req.method === 'GET' && url.pathname === '/api/chats') return sendJson(res, 200, chatsState());
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      try {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        if (url.pathname === '/api/chats/add') return sendJson(res, 200, { added: (await addChat(body)).id, ...chatsState() });
+        if (url.pathname === '/api/chats/group') return sendJson(res, 200, { saved: (await saveGroup(body)).id, ...chatsState() });
+        if (url.pathname === '/api/chats/group/remove') {
+          await removeGroup(String(body.id ?? ''));
+          return sendJson(res, 200, chatsState());
+        }
+        if (url.pathname === '/api/chats/remove') {
+          await removeChat(String(body.id ?? ''));
+          return sendJson(res, 200, chatsState());
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 404, { error: 'Unknown request.' });
+    }
+
+    if (url.pathname.startsWith('/api/people')) {
+      if (req.method === 'GET' && url.pathname === '/api/people') return sendJson(res, 200, peopleState());
+      if (req.method === 'GET' && url.pathname === '/api/people/past') {
+        try {
+          return sendJson(res, 200, await pastRemovals(Object.fromEntries(url.searchParams)));
+        } catch (err) {
+          return sendJson(res, 400, { error: (err as Error).message });
+        }
+      }
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      let done = {};
+      try {
+        switch (url.pathname) {
+          case '/api/people/note':
+            await addNote(body);
+            break;
+          case '/api/people/note/remove':
+            await removeNote(body);
+            break;
+          case '/api/people/press':
+            done = await pressButton(body);
+            break;
+          case '/api/people/button':
+            await upsertButton(body);
+            break;
+          case '/api/people/button/delete':
+            await deleteButton(String(body.id ?? ''));
+            break;
+          default:
+            return sendJson(res, 404, { error: 'Unknown request.' });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 200, { ...done, ...peopleState() });
     }
 
     if (await handleControls(req, res, url, { allowedChange, readBody, sendJson })) return;
@@ -453,6 +744,17 @@ const server = createServer(async (req, res) => {
           series: (['twitch', 'youtube'].includes(series ?? '') ? series : 'total') as Series,
         }),
       );
+    }
+
+    if (url.pathname.startsWith('/api/banned-words')) {
+      if (req.method === 'GET' && url.pathname === '/api/banned-words') {
+        return sendJson(res, 200, { settings: bannedSettings(), limits: BANNED_LIMITS, twitchChannel: settings.twitchChannel });
+      }
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req, 500_000)) || '{}');
+      if (url.pathname === '/api/banned-words/save') return sendJson(res, 200, { settings: await saveBanned(body) });
+      if (url.pathname === '/api/banned-words/try') return sendJson(res, 200, tryText(String(body.text ?? '').slice(0, 600)));
+      return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
     if (url.pathname.startsWith('/api/tts')) {
@@ -540,16 +842,58 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
+    if (url.pathname.startsWith('/api/counters')) {
+      if (!countersOn()) return sendJson(res, 404, { error: 'Turn on chat commands in this profile first.' });
+      if (req.method === 'GET' && url.pathname === '/api/counters') {
+        const { status, textSources } = obsState();
+        return sendJson(res, 200, { ...countersState(), limits: COUNTER_LIMITS, obs: { status, textSources } });
+      }
+      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const id = String(body.id ?? '');
+      try {
+        switch (url.pathname) {
+          case '/api/counters/save':
+            await upsertCounter(body);
+            break;
+          case '/api/counters/delete':
+            await deleteCounter(id);
+            break;
+          case '/api/counters/bump':
+            await bumpCounter(id, body.by);
+            break;
+          case '/api/counters/new-stream':
+            await newStream(id);
+            break;
+          case '/api/counters/undo':
+            await undoChange(id, String(body.change ?? ''));
+            break;
+          default:
+            return sendJson(res, 404, { error: 'Unknown request.' });
+        }
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as Error).message });
+      }
+      return sendJson(res, 200, countersState());
+    }
+
     // Updates: only the desktop app can update itself; it plugs in this hook
     // before starting the server. Run from source (`npm start`), there is none.
-    if (url.pathname === '/api/update' || url.pathname === '/api/update/check' || url.pathname === '/api/update/install') {
+    if (['/api/update', '/api/update/check', '/api/update/install', '/api/update/channel'].includes(url.pathname)) {
       const hook = (globalThis as { __zzbUpdate?: UpdateHook }).__zzbUpdate;
       if (!hook) return sendJson(res, 200, { desktop: false });
       const status = async () => ({ desktop: true, ...hook.status(), live: (await liveNow()).live });
       if (url.pathname === '/api/update' && req.method === 'GET') return sendJson(res, 200, await status());
       if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
-      if (url.pathname === '/api/update/check') await hook.check();
-      else hook.install();
+      if (url.pathname === '/api/update/channel') {
+        try {
+          const { channel } = JSON.parse((await readBody(req)) || '{}');
+          await hook.setChannel(channel);
+        } catch (err) {
+          return sendJson(res, 400, { error: (err as Error).message });
+        }
+      } else if (url.pathname === '/api/update/check') await hook.check();
+      else if (url.pathname === '/api/update/install') hook.install();
       return sendJson(res, 200, await status());
     }
 
@@ -631,9 +975,14 @@ server.listen(PORT, HOST, () => {
   initStreamControls(emit);
   initModeration(emit);
   initYouTubeAuth(emit).catch((err) => console.error('YouTube sign-in check failed:', (err as Error).message));
+  // History shows viewer counts too, so either window being on keeps them coming.
   startRecorder(() =>
-    featureOn('viewerGraph') ? { twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count } : null,
+    featureOn('viewerGraph') || featureOn('history')
+      ? { twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count }
+      : null,
   );
+  startTitleRecorder(() => featureOn('history') && lastViewers.twitch?.count != null);
+  startRetention().catch((err) => console.error('Could not load the history setting:', (err as Error).message));
   initCommands(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load commands:', (err as Error).message));
   initTts(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load TTS settings:', (err as Error).message));
   initTimers(emit, () => lastViewers.twitch?.count != null, () => featureOn('commands')).catch((err) =>

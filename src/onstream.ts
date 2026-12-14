@@ -10,6 +10,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { profileDataDir } from './settings.ts';
 import { loadSamples } from './viewer-history.ts';
 import { loadChat } from './chat-log.ts';
+import { screenName } from './banned-words.ts';
 import type { ChatMessage, Platform, StreamEventType } from './types.ts';
 
 export const POSITIONS = [
@@ -197,6 +198,19 @@ export async function deleteAlert(id: string): Promise<void> {
 // ---------- live values for {placeholders} ----------
 
 const values: Record<string, string> = {};
+/** More values from other parts of the app (counters.ts). Asked for each time and never kept in `values`,
+ *  which outlives a profile switch: the old profile's numbers would stay on stream. */
+let extraValues: () => Record<string, string> = () => ({});
+export const setExtraValues = (current: typeof extraValues) => { extraValues = current; };
+/** Who is in {last_sub} and friends. Kept as they are and checked against the banned words each time they are
+ *  sent: they also come back from saved chat, which keeps the original names. */
+const people: Record<string, { user: string; show: (name: string) => string }> = {};
+const valuesEvent = () => ({
+  type: 'values',
+  values: { ...values, ...Object.fromEntries(Object.entries(people).map(([k, p]) => [k, p.show(screenName(p.user))])), ...extraValues() },
+});
+/** Sends the values to the stage pages now, e.g. when a counter changed. */
+export const pushValues = () => broadcast(valuesEvent());
 let todayStart = 0;
 const chattersToday = new Set<string>();
 let liveCounts: () => { twitch: number | null; youtube: number | null } = () => ({ twitch: null, youtube: null });
@@ -228,7 +242,7 @@ async function resetDay() {
     for (const m of chat) chattersToday.add(`${m.p}:${m.u.toLowerCase()}`);
     values.messages_today = String(chat.length);
     values.chatters_today = String(chattersToday.size);
-    if (chat.length) values.last_chatter = chat.at(-1)!.u;
+    if (chat.length) people.last_chatter = { user: chat.at(-1)!.u, show: (name) => name };
     let peak = 0;
     for (const s of await loadSamples(todayStart, Date.now())) peak = Math.max(peak, (s[1] ?? 0) + (s[2] ?? 0));
     values.peak_today = String(peak);
@@ -242,7 +256,7 @@ function pushValuesSoon() {
   if (pushTimer) return;
   pushTimer = setTimeout(() => {
     pushTimer = undefined;
-    broadcast({ type: 'values', values });
+    pushValues();
   }, 500);
 }
 
@@ -253,11 +267,14 @@ const LAST_KEY: Record<StreamEventType, string> = {
 const lastText = (user: string, type: StreamEventType, amountText?: string, n?: number) =>
   amountText ? `${user} (${amountText})` : type === 'gift' && n ? `${user} (${n} gifted)` : user;
 
+const setLast = (user: string, type: StreamEventType, amountText?: string, n?: number) =>
+  void (people[LAST_KEY[type]] = { user, show: (name) => lastText(name, type, amountText, n) });
+
 /** "Last sub", "last raid" and friends from the past week of saved chat, so a restart doesn't blank them. */
 async function loadLastEvents() {
   try {
     for (const m of await loadChat(Date.now() - 7 * 86_400_000, Date.now())) {
-      if (m.e) values[LAST_KEY[m.e]] = lastText(m.u, m.e, m.a, m.n);
+      if (m.e) setLast(m.u, m.e, m.a, m.n);
     }
   } catch {
     /* nothing saved yet */
@@ -304,7 +321,7 @@ export function onChatForStage(msg: ChatMessage) {
   if (msg.time >= todayStart + 86_400_000) void resetDay();
   const text = msg.parts.map((p) => (p.type === 'text' ? p.text : p.alt)).join('');
   if (!msg.event) {
-    values.last_chatter = msg.user;
+    people.last_chatter = { user: msg.user, show: (name) => name };
     chattersToday.add(`${msg.platform}:${msg.user.toLowerCase()}`);
     values.messages_today = String(Number(values.messages_today ?? 0) + 1);
     values.chatters_today = String(chattersToday.size);
@@ -312,7 +329,7 @@ export function onChatForStage(msg: ChatMessage) {
     return;
   }
   const { type, amount } = msg.event;
-  values[LAST_KEY[type]] = lastText(msg.user, type, msg.amount, amount);
+  setLast(msg.user, type, msg.amount, amount);
   pushValuesSoon();
   const a = matchAlert(type, amount, msg.platform);
   if (!a) return;
@@ -363,7 +380,7 @@ export async function initOnStream(counts: typeof liveCounts) {
   setInterval(() => {
     if (Date.now() >= todayStart + 86_400_000) void resetDay();
     setViewerValues();
-    broadcast({ type: 'values', values });
+    pushValues();
   }, 10_000).unref();
 }
 
@@ -379,7 +396,7 @@ export async function handleOnStreamRoutes(
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     setViewerValues();
     res.write(`data: ${JSON.stringify({ type: 'setup', textBoxes, alerts })}\n\n`);
-    res.write(`data: ${JSON.stringify({ type: 'values', values })}\n\n`);
+    res.write(`data: ${JSON.stringify(valuesEvent())}\n\n`);
     for (const current of stageStates) res.write(`data: ${JSON.stringify(current())}\n\n`);
     clients.add(res);
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000);

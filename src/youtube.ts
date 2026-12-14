@@ -3,7 +3,7 @@
 // (like other open-source chat readers do). This avoids the official API's
 // Google Cloud project setup and its 10,000-unit daily quota. If YouTube
 // changes its website, this file is the one place to fix.
-import { VIEWER_POLL_MS, type ChatSource, type BadgeIcon, type Emit, type MessagePart } from './types.ts';
+import { VIEWER_POLL_MS, type ChatSource, type BadgeIcon, type Emit, type MessagePart, type SourceOptions } from './types.ts';
 import { addActivity } from './activity.ts';
 
 const HEADERS = {
@@ -106,12 +106,16 @@ function runsToParts(runs: Run[] | undefined): MessagePart[] {
   return parts;
 }
 
-/** "$5.00" -> 5, "CA$10.00" -> 10, "€1,50" -> 1.5, "₹1,000.00" -> 1000. */
+/**
+ * "$5.00" -> 5, "¥1,000" -> 1000, "€1.000,50" -> 1000.5, "Rp 50.000" -> 50000.
+ * The last separator is a decimal point only when 1 or 2 digits follow it; all others group thousands.
+ */
 export function moneyValue(text: string): number | undefined {
-  let s = text.replace(/[^\d.,]/g, '');
-  s = s.includes('.') ? s.replace(/,/g, '') : s.replace(',', '.');
-  const n = Number.parseFloat(s);
-  return Number.isFinite(n) ? n : undefined;
+  // Dots at either end belong to the currency ("Rs.50", "50 Kč."), not the number.
+  const s = text.replace(/[^\d.,]/g, '').replace(/^[.,]+|[.,]+$/g, '');
+  if (!s) return undefined;
+  const [, whole, cents = '0'] = s.match(/^(.*?)(?:[.,](\d{1,2}))?$/)!;
+  return Number(`${whole.replace(/[.,]/g, '')}.${cents}`);
 }
 
 function simple(t: any): string {
@@ -133,7 +137,7 @@ function badges(item: any): string[] {
   return out;
 }
 
-/** Channel membership badge pictures (owner, mod and verified are plain icons, shown as labels). */
+/** Channel membership badge pictures (owner, mod and verified come without one; public/app.js draws them as role icons). */
 function badgeIcons(item: any): BadgeIcon[] {
   const out: BadgeIcon[] = [];
   for (const b of item.authorBadges ?? []) {
@@ -212,7 +216,7 @@ export function recordYouTubeItem(item: any): void {
   }
 }
 
-export function startYouTube(input: string, emit: Emit): ChatSource {
+export function startYouTube(input: string, emit: Emit, { chatOnly = false }: SourceOptions = {}): ChatSource {
   const liveUrl = youtubeLiveUrl(input);
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
@@ -220,6 +224,7 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
   const seen = new Set<string>();
 
   const startViewers = (videoId: string, clientVersion: string) => {
+    if (chatOnly) return;
     clearInterval(viewerTimer);
     const poll = async () => {
       try {
@@ -254,7 +259,7 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
       names.set(r0.authorExternalChannelId, simple(r0.authorName).replace(/^@/, ''));
       if (names.size > 20000) names.delete(names.keys().next().value!);
     }
-    recordYouTubeItem(item);
+    if (!chatOnly) recordYouTubeItem(item);
     const text = item.liveChatTextMessageRenderer;
     const paid = item.liveChatPaidMessageRenderer;
     const sticker = item.liveChatPaidStickerRenderer;
@@ -320,12 +325,13 @@ export function startYouTube(input: string, emit: Emit): ChatSource {
         if (byAuthor) emit({ type: 'moderation', platform: 'youtube', action: 'ban', userId: byAuthor, by: 'platform' });
         // A mod banned or timed out someone: YouTube removes their messages (it doesn't say which of the two).
         const removed = action.markChatItemsByAuthorAsDeletedAction ?? action.removeChatItemByAuthorAction;
-        if (removed?.externalChannelId) {
+        if (removed?.externalChannelId && !chatOnly) {
           addActivity({
             platform: 'youtube',
             kind: 'ban',
             id: `youtube-removed-${removed.externalChannelId}-${Math.floor(Date.now() / 60_000)}`,
             user: names.get(removed.externalChannelId) ?? `channel ${removed.externalChannelId}`,
+            userId: removed.externalChannelId,
             reason: 'Messages removed by a mod (ban or timeout; YouTube doesn\'t say which)',
           });
         }

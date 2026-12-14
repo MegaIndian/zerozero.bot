@@ -2,13 +2,25 @@
 const params = new URLSearchParams(location.search);
 const overlay = params.has('overlay');
 if (overlay) document.body.classList.add('overlay');
+// ?popout=chat or ?popout=activity: just that panel, in its own window (popout.js).
+const popout = !overlay && ['chat', 'activity'].includes(params.get('popout')) ? params.get('popout') : null;
+// A page that goes on stream: the overlay, or the see-through chat link (?popout=chat&seethrough=40).
+const onStream = overlay || (popout === 'chat' && params.has('seethrough'));
+if (popout) {
+  document.body.classList.add('popout', `popout-${popout}`);
+  document.title = `zerozero.bot · ${popout === 'chat' ? 'Chat' : 'Activity'}`;
+}
 // ?overlay=1&viewers=1 also shows the viewer counts above the chat on stream.
 if (params.has('viewers')) document.body.classList.add('show-viewers');
 // Look settings from the Overlays page: bg=transparent|RRGGBB, text=RRGGBB, size=10-48 (px), shadow=0.
 if (overlay) {
   const hex = (v) => (/^[0-9a-f]{6}$/i.test(v || '') ? `#${v}` : null);
   if (hex(params.get('bg'))) document.body.style.background = hex(params.get('bg'));
-  if (hex(params.get('text'))) document.body.style.color = hex(params.get('text'));
+  const textColor = hex(params.get('text'));
+  if (textColor) {
+    document.body.style.color = textColor;
+    document.body.classList.toggle('dark-text', contrast(textColor, '#312108') < 4.5); // --highlight
+  }
   const size = Number(params.get('size'));
   if (size >= 10 && size <= 48) document.documentElement.style.setProperty('--font-size', `${size}px`);
   if (params.get('shadow') === '0') document.body.classList.add('no-shadow');
@@ -32,11 +44,12 @@ document.body.classList.toggle('show-time', timeBox.checked);
 timeBox.addEventListener('change', () => {
   prefs.showTime = timeBox.checked;
   document.body.classList.toggle('show-time', timeBox.checked);
+  fitNames();
   savePrefs();
 });
 
 function showEmpty() {
-  if (chat.children.length === 0) {
+  if (!chat.querySelector(':scope > :not([data-chat])')) {
     const p = document.createElement('p');
     p.className = 'empty';
     p.textContent = 'Waiting for chat… Set your channels with the Channels button.';
@@ -55,13 +68,36 @@ function readableColor(hex) {
   return `rgb(${lift(r)}, ${lift(g)}, ${lift(b)})`;
 }
 
+function rgb(hex) {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+// WCAG contrast between two #rrggbb colors: 1 (same) to 21 (black on white).
+function contrast(a, b) {
+  const [x, y] = [a, b].map((hex) => {
+    const [r, g, bl] = rgb(hex).map((c) => (c <= 10 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  });
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+// The same hue, darkened until it reads on light mode's rows. Checked against the darkest
+// of them (a hovered row, --hover), so the plain and highlighted ones pass too.
+function darkName(hex) {
+  let out = hex;
+  for (let k = 0.98; contrast(out, '#f0f0f2') < 4.5; k -= 0.02) {
+    out = `#${rgb(hex).map((c) => Math.round(c * k).toString(16).padStart(2, '0')).join('')}`;
+  }
+  return out;
+}
+
 const YT_NAME_COLORS = ['#ff8a80', '#ffd180', '#a7ffeb', '#80d8ff', '#b388ff', '#ccff90', '#ff80ab', '#ffe57f'];
 function nameColor(msg) {
-  const c = readableColor(msg.color);
-  if (c) return c;
   let h = 0;
   for (const ch of msg.user) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return YT_NAME_COLORS[h % YT_NAME_COLORS.length];
+  const own = readableColor(msg.color);
+  const dark = own || YT_NAME_COLORS[h % YT_NAME_COLORS.length];
+  if (overlay) return dark;
+  // light-dark() follows the system theme, so rows already on screen change with it.
+  return `light-dark(${darkName(own ? msg.color : dark)}, ${dark})`;
 }
 
 // Which badge picture stands for each role label.
@@ -96,6 +132,30 @@ function platformBadge(platform) {
   return span;
 }
 
+// Small icons for roles the platform sends without a picture. Coloured in style.css
+// (.role-icon.Mod etc.); the role name is the tooltip and what screen readers say.
+const STAR = '<path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/>';
+const ROLE_ICON = {
+  Streamer: '<path d="M2.5 7A2 2 0 0 1 4.5 5h9.5a2 2 0 0 1 2 2v2.2l5.5-3.4v12.4L16 14.8V17a2 2 0 0 1-2 2H4.5a2 2 0 0 1-2-2z"/>',
+  Mod: '<path d="M21.7 17.6l-8.4-8.4c.8-2.1.4-4.6-1.4-6.3C10 1.1 7.3.7 5.1 1.7l4 4-2.8 2.8-4-4C1.2 6.7 1.7 9.4 3.5 11.3c1.8 1.8 4.2 2.2 6.3 1.4l8.4 8.4c.4.4 1 .4 1.3 0l2.1-2.1c.5-.4.5-1 .1-1.4z"/>',
+  Verified: '<circle cx="12" cy="12" r="10"/><path d="M7 12.3l3.4 3.4L17.2 9" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  VIP: '<path d="M7 3h10l5 6-10 12L2 9z"/>',
+  Member: STAR,
+  Sub: STAR,
+  Founder: STAR,
+};
+function roleIcon(role) {
+  const svg = ROLE_ICON[role];
+  if (!svg) return null;
+  const span = document.createElement('span');
+  span.className = `role-icon ${role}`;
+  span.setAttribute('role', 'img');
+  span.setAttribute('aria-label', role);
+  span.title = role;
+  span.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">${svg}</svg>`;
+  return span;
+}
+
 function renderMessage(msg) {
   const row = document.createElement('div');
   row.className = `msg ${msg.platform}${msg.kind === 'highlight' ? ' highlight' : ''}`;
@@ -106,14 +166,21 @@ function renderMessage(msg) {
   row.dataset.user = msg.user;
   if ((msg.badges || []).includes('Streamer')) row.dataset.streamer = '1';
 
+  // Everything before the message sits in one centred strip (.head), so the logo,
+  // badges and name line up with each other and with the first line of text.
+  const head = document.createElement('span');
+  head.className = 'head';
+  row.appendChild(head);
+
   const time = document.createElement('span');
   time.className = 'time';
   time.textContent = new Date(msg.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  row.appendChild(time);
+  head.appendChild(time);
 
-  row.appendChild(platformBadge(msg.platform));
+  head.appendChild(platformBadge(msg.platform));
 
-  // Badge pictures from the platform; a text label only for roles without one.
+  // Badge pictures from the platform, then a small icon for any role without one
+  // (YouTube owner, mod and verified only come as names). No text labels.
   const icons = msg.badgeIcons || [];
   for (const b of icons) {
     const img = document.createElement('img');
@@ -122,30 +189,46 @@ function renderMessage(msg) {
     img.alt = b.title;
     img.title = b.title;
     img.referrerPolicy = 'no-referrer';
-    row.appendChild(img);
+    head.appendChild(img);
   }
   const shown = new Set(icons.map((b) => b.id));
   for (const b of msg.badges || []) {
-    if (shown.has(BADGE_SET[b])) continue;
-    const badge = document.createElement('span');
-    badge.className = `badge ${b}`;
-    badge.textContent = b;
-    row.appendChild(badge);
-  }
-
-  if (msg.amount) {
-    const amt = document.createElement('span');
-    amt.className = 'amount';
-    amt.textContent = msg.amount;
-    row.appendChild(amt);
+    if (shown.has(BADGE_SET[b]) || (b === 'Mod' && shown.has('lead_moderator'))) continue;
+    const icon = roleIcon(b);
+    if (icon) head.appendChild(icon);
   }
 
   const user = document.createElement('span');
   user.className = 'user';
   user.textContent = msg.user;
+  user.title = msg.user; // a long name is cut short with ...; the full name on hover
   user.style.color = nameColor(msg);
-  row.appendChild(user);
-  row.appendChild(document.createTextNode(': '));
+  // The name and its colon move as one when the header has no room left for them.
+  const who = document.createElement('span');
+  who.className = 'who';
+  who.appendChild(user);
+  head.appendChild(who);
+
+  // "Name: message". The colon sits in the header right after the name, so a name cut
+  // short reads "Name…:" rather than leaving a gap before the colon. A paid message
+  // reads "Name [$5.00] message" (no colon): the pill sits in its own centred box after
+  // the header, so in a narrow window it moves to the next line instead of squeezing
+  // the name down to "...".
+  if (msg.amount) {
+    const paid = document.createElement('span');
+    paid.className = 'paid';
+    const amt = document.createElement('span');
+    amt.className = 'amount';
+    amt.textContent = msg.amount;
+    paid.appendChild(amt);
+    row.append(' ', paid, ' ');
+  } else {
+    const sep = document.createElement('span');
+    sep.className = 'sep';
+    sep.textContent = ':';
+    who.appendChild(sep);
+    row.appendChild(document.createTextNode(' '));
+  }
 
   for (const part of msg.parts || []) {
     if (part.type === 'emote') {
@@ -163,12 +246,107 @@ function renderMessage(msg) {
   return row;
 }
 
-function addMessage(msg) {
-  const empty = chat.querySelector('.empty');
-  if (empty) empty.remove();
-  chat.appendChild(renderMessage(msg));
-  while (chat.children.length > MAX_MESSAGES) chat.firstChild.remove();
-  if (stickToBottom || overlay) chat.scrollTop = chat.scrollHeight;
+// A name cut short with "..." ends at a whole letter, which can leave up to a letter's
+// width of empty space at the end of its box. Pull the colon back over that space so it
+// sits right after the "...". Rechecked whenever the chat changes width.
+// Chrome cuts between whole characters as people see them (an emoji family is one), so
+// step through those, not single code units. Right-to-left names are cut from the other
+// side, so they keep the colon where it is.
+let measureCtx;
+const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+function namePull(user) {
+  const sep = user.nextElementSibling;
+  if (!sep?.classList.contains('sep')) return null;
+  // The exact width: clientWidth is rounded, which can count a letter that isn't drawn.
+  const box = user.getBoundingClientRect().width;
+  const text = user.firstChild;
+  if (!text || user.scrollWidth <= user.clientWidth || RTL.test(text.data)) return { sep, pull: 0 };
+  measureCtx ||= document.createElement('canvas').getContext('2d');
+  measureCtx.font = getComputedStyle(user).font;
+  const dots = measureCtx.measureText('…').width;
+  const range = document.createRange();
+  range.setStart(text, 0);
+  let shown = 0;
+  let end = 0;
+  const parts = graphemes ? Array.from(graphemes.segment(text.data), (g) => g.segment) : Array.from(text.data);
+  for (const part of parts) {
+    end += part.length;
+    range.setEnd(text, end);
+    const w = range.getBoundingClientRect().width;
+    if (w + dots > box + 0.02) break; // layout rounds to 1/64 px
+    shown = w;
+  }
+  return { sep, pull: Math.max(0, box - shown - dots) };
+}
+const setPull = (fit) => {
+  if (fit) fit.sep.style.left = fit.pull >= 0.5 ? `${-fit.pull.toFixed(1)}px` : '';
+};
+const fitName = (user) => setPull(namePull(user));
+// Measure every row first, then move the colons, so the page is laid out once, not once per row.
+const fitNames = () => {
+  const fits = Array.from(chat.querySelectorAll('.msg .head .user'), namePull);
+  fits.forEach(setPull);
+};
+let lastChatWidth = 0;
+new ResizeObserver(() => {
+  if (chat.clientWidth === lastChatWidth) return;
+  lastChatWidth = chat.clientWidth;
+  fitNames();
+}).observe(chat);
+document.fonts?.ready.then(fitNames);
+
+// A message the banned list kept off the stream: never on the overlay; folded in the app.
+// It keeps the message's account and ID, so Delete, Time out and Ban still work on it.
+function renderHidden(msg, from) {
+  const row = document.createElement('div');
+  row.className = `msg ${msg.platform} banned-row`;
+  row.dataset.platform = msg.platform;
+  row.dataset.id = msg.id;
+  if (msg.userId) row.dataset.userId = msg.userId;
+  row.dataset.user = msg.user;
+  if ((msg.badges || []).includes('Streamer')) row.dataset.streamer = '1';
+  const note = document.createElement('span');
+  note.className = 'banned-note';
+  note.textContent = msg.hidden === 'list change'
+    ? `${msg.user} changed the banned list (hidden from stream)`
+    : 'Hidden from stream (banned word)';
+  const show = document.createElement('button');
+  show.type = 'button';
+  show.className = 'banned-show';
+  show.textContent = 'Show';
+  show.addEventListener('click', () => {
+    const full = renderMessage({ ...msg, hidden: undefined });
+    if (row.classList.contains('removed')) {
+      full.classList.add('removed');
+      full.append(...row.querySelectorAll('.removed-tag'));
+    }
+    if (from) from.mark(full);
+    Object.assign(full.dataset, row.dataset); // which chat it is in, and whether it is a Shared Chat copy
+    row.replaceWith(full);
+    const user = full.querySelector('.head .user');
+    if (user) fitName(user);
+  });
+  row.append(note, show);
+  return row;
+}
+
+/** `from`: whose chat it is, when it isn't yours (chats.js). */
+function addMessage(msg, from = null) {
+  if (msg.hidden && onStream) return;
+  const row = msg.hidden ? renderHidden(msg, from) : renderMessage(msg);
+  if (!from) chat.querySelector('.empty')?.remove();
+  else if (msg.hidden) row.dataset.chat = from.id;
+  else from.mark(row);
+  chat.appendChild(row);
+  const user = row.querySelector('.head .user');
+  if (user) fitName(user);
+  // Counted per chat, so a busy friend's chat never pushes yours out.
+  const same = chat.querySelectorAll(from ? `:scope > [data-chat="${from.id}"]` : ':scope > :not([data-chat])');
+  for (let i = 0; i < same.length - MAX_MESSAGES; i++) same[i].remove();
+  if (getComputedStyle(row).display === 'none') return; // in a tab that isn't shown
+  // While the pointer is on the buttons, chat holds still, so a click never lands on the next person.
+  if (overlay || (stickToBottom && !chat.querySelector('#mod-tools:hover'))) chat.scrollTop = chat.scrollHeight;
   else resume.hidden = false;
 }
 
@@ -176,9 +354,10 @@ function addMessage(msg) {
 // The app greys the messages out so you can see what was removed; the OBS overlay
 // drops them, so nothing removed stays on stream.
 const MOD_LABEL = { timeout: 'timed out', ban: 'removed', delete: 'deleted', clear: 'chat cleared' };
-function applyModeration(ev) {
+function applyModeration(ev, chatId = '') {
   if (ev.action === 'unban') return;
   const rows = [...chat.querySelectorAll(`.msg[data-platform="${ev.platform}"]`)].filter((row) => {
+    if ((row.dataset.chat ?? '') !== chatId) return false;
     if (ev.action === 'clear') return true;
     if (ev.messageId && row.dataset.id === ev.messageId) return true;
     return ev.action !== 'delete' && ev.userId && row.dataset.userId === ev.userId;
@@ -186,7 +365,7 @@ function applyModeration(ev) {
   // YouTube's own feed says only "removed by author" for both timeouts and bans.
   const label = ev.action === 'ban' && (ev.platform === 'twitch' || ev.by === 'app') ? 'banned' : MOD_LABEL[ev.action];
   for (const row of rows) {
-    if (overlay) { row.remove(); continue; }
+    if (onStream) { row.remove(); continue; }
     if (row.classList.contains('removed')) continue;
     row.classList.add('removed');
     const tag = document.createElement('span');
@@ -279,7 +458,7 @@ form.addEventListener('submit', async (e) => {
       youtubeChannel: form.youtubeChannel.value,
     }),
   });
-  chat.replaceChildren();
+  for (const row of chat.querySelectorAll(':scope > :not([data-chat])')) row.remove();
   showEmpty();
   dialog.close();
 });
@@ -297,7 +476,7 @@ if (params.has('demo')) {
   ].forEach((m, i) => addMessage({ type: 'chat', id: `demo${i}`, kind: 'message', time: now, ...m }));
 }
 connect();
-if (!overlay) {
+if (!overlay && !popout && !params.has('chat')) {
   fetch('/api/settings').then((r) => r.json()).then((s) => {
     if (!s.twitchChannel && !s.youtubeChannel) openSettings();
   });
