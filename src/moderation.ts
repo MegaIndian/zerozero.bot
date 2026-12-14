@@ -8,6 +8,7 @@
 // message IDs are not the ones the official API knows.
 import { hasScope, helix, signedInUser } from './twitch-auth.ts';
 import { youtube, youtubeSignedIn, YouTubeApiError } from './google-auth.ts';
+import { addActivity } from './activity.ts';
 import type { Emit, ModerationEvent, Platform } from './types.ts';
 
 export const MOD_SCOPES = ['moderator:manage:banned_users', 'moderator:manage:chat_messages'];
@@ -195,6 +196,10 @@ export async function moderate(input: ModRequest): Promise<{ result: string }> {
     text: result,
   };
   emit(event);
+  // Chat reports bans and timeouts by itself, but not that one was undone.
+  if (r.action === 'unban') {
+    addActivity({ platform: r.platform, kind: 'unban', user: r.user, userId: r.userId, channel: r.platform === 'twitch' ? signedInUser()?.login : undefined });
+  }
   return { result };
 }
 

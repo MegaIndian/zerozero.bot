@@ -150,10 +150,11 @@ export interface Screened {
 /**
  * Runs one chat message through the list.
  * Paid messages (cheers, Super Chats, subs) are never hidden, only starred, so the alert still plays.
+ * `mine` is false for someone else's chat (other-chats.ts): !banword typed there is just a message.
  */
-export function screen(msg: ChatMessage): Screened {
+export function screen(msg: ChatMessage, mine = true): Screened {
   if (!on()) return { message: msg, quiet: false };
-  if (isListCommand(msg)) return { message: { ...msg, hidden: 'list change' }, quiet: true };
+  if (mine && isListCommand(msg)) return { message: { ...msg, hidden: 'list change' }, quiet: true };
   if (!active()) return { message: msg, quiet: false };
 
   const nameHit = settings.checkNames ? findBanned(msg.user) : null;

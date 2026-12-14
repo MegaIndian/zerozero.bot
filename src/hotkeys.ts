@@ -83,10 +83,37 @@ async function save() {
   publish();
 }
 
-/** What else uses this combo: another hotkey here (not allowed) and OBS's own keys (warned). */
+// ---------- keys the desktop app keeps for itself ----------
+// The desktop app (desktop/main.mjs) registers a few keys of its own, like the Game overlay
+// on/off key, and lists them here so a hotkey can't take one of them, and the other way round.
+interface ReservedKey {
+  id: string;
+  combo: string;
+  what: string;
+}
+const reservedKeys = (): ReservedKey[] => {
+  try {
+    return (globalThis as { zzbReservedHotkeys?: () => ReservedKey[] }).zzbReservedHotkeys?.() ?? [];
+  } catch {
+    return [];
+  }
+};
+const sameText = (a: string, combo: Combo) => {
+  try {
+    return sameCombo(parseCombo(a), combo);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * What else uses this combo: another hotkey here or a key the app keeps (not allowed) and
+ * OBS's own keys (warned). `exceptId` is the hotkey being changed, or a reserved key's id.
+ */
 export async function checkCombo(text: unknown, exceptId?: string): Promise<{ combo: string; taken: string | null; obs: string[]; note: string }> {
   const combo = parseCombo(text);
   const mine = hotkeys.find((h) => h.id !== exceptId && sameCombo(parseCombo(h.combo), combo));
+  const kept = reservedKeys().find((r) => r.id !== exceptId && sameText(r.combo, combo));
   const s = obsState();
   let note = '';
   let obs: string[] = [];
@@ -98,7 +125,8 @@ export async function checkCombo(text: unknown, exceptId?: string): Promise<{ co
     obs = conflictsWith(r.bindings, combo);
     note = r.note || (s.status === 'connected' ? '' : "OBS isn't connected: checked against OBS's hotkeys as it last saved them.");
   }
-  return { combo: comboText(combo), taken: mine ? `Already used here for: ${describe(mine)}.` : null, obs, note };
+  const taken = mine ? `Already used here for: ${describe(mine)}.` : kept ? `Already used here for: ${kept.what}.` : null;
+  return { combo: comboText(combo), taken, obs, note };
 }
 
 export function describe(h: Hotkey): string {
@@ -273,6 +301,11 @@ export function applyHotkeys() {
     status.method = 'desktop';
     status.failed = [];
     for (const h of list) {
+      const kept = reservedKeys().find((r) => sameText(r.combo, parseCombo(h.combo)));
+      if (kept) {
+        status.failed.push({ id: h.id, combo: h.combo, reason: `zerozero.bot already uses this key combo for: ${kept.what}.` });
+        continue;
+      }
       const accel = electronKey(parseCombo(h.combo));
       let ok = false;
       try {
@@ -316,6 +349,8 @@ export async function reloadHotkeys() {
 export async function initHotkeys(e: Emit, featureAllowed: () => boolean) {
   emit = e;
   allowed = featureAllowed;
+  // The desktop app calls this after it changes a key of its own (reservedKeys).
+  (globalThis as { zzbApplyHotkeys?: () => void }).zzbApplyHotkeys = applySoon;
   await reloadHotkeys();
   // Let go of the keys when the app stops, so Windows frees them straight away.
   process.on('exit', stopHelper);

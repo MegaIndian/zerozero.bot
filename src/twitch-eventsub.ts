@@ -138,6 +138,8 @@ export function startTwitchEvents(channel: string, emitter: Emit): void {
           kind: e.is_permanent === false ? 'timeout' : 'ban',
           id: `twitch-ban-${msgId}`,
           user: e.user_name || e.user_login,
+          userId: e.user_id || undefined,
+          channel: login,
           moderator: e.moderator_user_name || undefined,
           reason: e.reason || undefined,
           duration: Number.isFinite(end) ? Math.round((end - start) / 1000) : undefined,
@@ -149,6 +151,8 @@ export function startTwitchEvents(channel: string, emitter: Emit): void {
           kind: 'unban',
           id: `twitch-unban-${msgId}`,
           user: e.user_name || e.user_login,
+          userId: e.user_id || undefined,
+          channel: login,
           moderator: e.moderator_user_name || undefined,
         });
       }

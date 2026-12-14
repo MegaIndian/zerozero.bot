@@ -84,6 +84,12 @@ test('only mods and the streamer change the list from chat, and the word is neve
   assert.ok(screen(msg('!banword nope')).message.hidden);
 });
 
+test("a friend's chat is screened too, but !banword there is just a message", async () => {
+  await save(['bad']);
+  assert.ok(screen(msg('bad'), false).message.hidden);
+  assert.equal(screen(msg('!banword nope'), false).message.hidden, undefined);
+});
+
 test('switched off in the profile, it changes nothing', async () => {
   await save(['bad']);
   on = false;

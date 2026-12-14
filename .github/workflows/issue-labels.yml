@@ -54,6 +54,8 @@ jobs:
             const latest = section('Are you on the latest release\\?');
             if (latest) {
               managed.add('old version');
+              managed.add('beta');
+              if (/I'm on the latest beta/.test(latest)) want.add('beta');
               if (/No, I'm on an older version/.test(latest)) want.add('old version');
             }
 
