@@ -69,8 +69,11 @@ export async function loadFeatureChoices(): Promise<void> {
   }
 }
 
+/** Set by the desktop app (desktop/main.mjs) when it starts on the Beta channel. */
+export const onBeta = () => process.env.ZZB_BETA === '1';
+
 export function featureOn(id: FeatureId): boolean {
-  return featureChoices[id] ?? (FEATURES[id].stage === 'ready' || activeProfile().newFeaturesOn);
+  return featureChoices[id] ?? (FEATURES[id].stage === 'ready' || onBeta() || activeProfile().newFeaturesOn);
 }
 
 export async function setFeature(id: FeatureId, on: boolean): Promise<void> {
