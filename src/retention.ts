@@ -65,6 +65,9 @@ const FOLDERS: { name: string; time: (row: any) => unknown }[] = [
   { name: 'stream-info', time: (r) => r?.t },
 ];
 
+// What the streamer said (voice.ts) has its own "keep" time, but clearing a stream or day clears it too.
+const ALL_FOLDERS = [...FOLDERS, { name: 'transcript', time: (r: any) => r?.t }];
+
 /** UTC start and end of a file from its name: "2026-12-05.jsonl" (a day) or "2026-12.jsonl" (a month). */
 function fileSpan(file: string): [number, number] | null {
   const m = file.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?\.jsonl$/);
@@ -114,7 +117,7 @@ async function listFiles(name: string): Promise<string[]> {
 }
 
 /** Replaces a file with fewer lines, or deletes it when none are left. Throws when it is still there. */
-async function replaceLines(path: string, kept: string[]): Promise<void> {
+export async function replaceLines(path: string, kept: string[]): Promise<void> {
   if (!kept.length) {
     await whenFree(() => unlink(path)).catch((err) => {
       if (err.code !== 'ENOENT') throw err;
@@ -133,7 +136,7 @@ async function replaceLines(path: string, kept: string[]): Promise<void> {
 
 /** Copies a crash left behind: they hold lines that may have been deleted since. */
 async function removeLeftovers(): Promise<void> {
-  for (const { name } of FOLDERS) {
+  for (const { name } of ALL_FOLDERS) {
     const files = await readdir(join(dataDir(), name)).catch(() => [] as string[]);
     for (const f of files) if (f.endsWith('.jsonl.tmp')) await unlink(join(dataDir(), name, f)).catch(() => {});
   }
@@ -225,7 +228,7 @@ export async function removeRange(from: number, to: number, dryRun = false) {
       return false; // leave lines it cannot read alone
     }
   };
-  for (const folder of FOLDERS) {
+  for (const folder of ALL_FOLDERS) {
     let n = 0;
     for (const file of await listFiles(folder.name)) {
       const span = fileSpan(file);

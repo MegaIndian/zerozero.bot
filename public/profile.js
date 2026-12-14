@@ -33,6 +33,7 @@
     activity: '#open-activity,#popout-activity',
     tts: '#open-tts',
     obs: '#open-obs',
+    voice: '#open-voice',
     autoPredictions: '#open-auto-predictions',
     popouts: '#popout-chat,#popout-activity,.go-setting',
     bannedWords: '#open-banned',

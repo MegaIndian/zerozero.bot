@@ -54,7 +54,9 @@ There is no build step. `npm test` runs the unit tests in `test/` with Node's bu
 | `src/history.ts`, `src/retention.ts`, `src/stream-info-log.ts`, `public/history.js` | The History window; how long saved history is kept and deleting it. Every write to a saved history file goes through `locked()` |
 | `src/ask.ts`, `src/ai-*.ts`, `src/local-llm.ts`, `src/mcp*.ts`, `src/stats.ts` | Ask AI, its tools, local models, the MCP server, saved stats |
 | `src/predictions.ts`, `src/stream-controls.ts` | Predictions, titles, polls |
-| `src/auto-predictions*.ts`, `public/auto-predictions.js`, `public/stt-worker.js` | AI auto-Predictions: the loop, its rules, the panel, speech to text |
+| `src/voice*.ts`, `public/voice.js`, `public/stt-worker.js` | Voice: the microphone, speech to text in the page, the saved transcript, and voice actions ("when I say X"). Text reaches the bot only through `heard()` |
+| `src/press-keys.ts`, `src/programs.ts`, `src/minecraft.ts` | What voice actions can do on this computer: press keys, open programs, Minecraft commands. Only the streamer's own rules reach these, never chat |
+| `src/auto-predictions*.ts`, `public/auto-predictions.js` | AI auto-Predictions: when it asks, its rules, the panel. It gets what you say from `onVoice()` |
 | `src/profiles.ts`, `src/settings.ts` | Profiles, `FEATURES`, app-data folders |
 | `src/secrets.ts`, `src/keys.ts` | Password store |
 | `public/` | One page per window; `stage.html` and `?overlay=1` are what OBS shows |

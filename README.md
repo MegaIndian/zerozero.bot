@@ -19,7 +19,8 @@
 - Text to speech from a chat command or a channel point reward
 - OBS scenes, sources, mute, hotkeys and Stream Deck links
 - Twitch Predictions, and polls and titles on both platforms at once
-- AI auto-Predictions: the AI listens to you (speech to text on your own computer, free) and reads chat, then opens, locks and settles Predictions, and takes `!predict` ideas from viewers
+- Voice: live text of what you say, made on your own computer for free, saved as a transcript if you want. Say a word and something happens: “TNT” spawns TNT in Minecraft, “Minecraft” opens the game
+- AI auto-Predictions: the AI follows what you say and chat, then opens, locks and settles Predictions, and takes `!predict` ideas from viewers
 - Ask AI about your streams with Claude or your own local model, which can also build commands and alerts for you
 - Profiles, like OBS, to switch between setups
 
@@ -66,7 +67,7 @@ Your browser opens the chat screen. Click **Channels**, type your Twitch channel
 - **Twitch** connects straight away (read-only, anonymous).
 - **YouTube** finds your stream on its own whenever you go live, and checks again every minute when you're offline.
 - Purple bar = Twitch, red bar = YouTube. Super Chats, memberships, subs and bits are highlighted.
-- **Side panels, not popups:** Activity, Stream, Predictions, AI Predictions, Commands, TTS, Viewer graph, Ask AI, On stream, OBS, Overlays and Channels open in a panel beside chat, so chat stays in view. Click another item to switch, click the open one again (or **Chat**, or Esc) to close it. The app reopens the last panel you had open. In a narrow window the panel takes chat's place until you close it.
+- **Side panels, not popups:** Activity, Stream, Predictions, Voice, AI Predictions, Commands, TTS, Viewer graph, Ask AI, On stream, OBS, Overlays and Channels open in a panel beside chat, so chat stays in view. Click another item to switch, click the open one again (or **Chat**, or Esc) to close it. The app reopens the last panel you had open. In a narrow window the panel takes chat's place until you close it.
 - **Live viewer counts** for each platform (and a total when both are live) sit in the top bar, refreshed every 30 seconds.
 - **Viewer graph:** click **Viewer graph** to see your viewers over the last N minutes, hours, days, weeks or months (presets 1h, 24h, 7d, 30d, 90d, 1y), with a **rolling average** over any window you pick (say, the last 7 days). Tiles show the rolling average right now, the average while live, the peak and total time live; filter by Twitch, YouTube or both; hover for exact values, or open the table. Counts are saved every 30 seconds while you're live and the app is open, in the app-data folder (`viewer-history/`, one small file per month). Offline time is left out of every average.
 - Scroll up to read back; a **New messages** button takes you back down.
@@ -143,7 +144,7 @@ Click **History** to go back to any past stream or day, months or years later. (
 - **Calendar:** each month shows which days you were live, with the peak and how long; days with chat but no stream are marked too. **Go to day** jumps to any date.
 - **Streams list:** every stream that month with its title and category, average and peak viewers, chat messages, subs and follows.
 - **One stream or day:** the viewer graph (Twitch, YouTube and total), every chat message (search by words or name; click the graph to jump to what chat was saying at that moment), who subbed, resubbed, gifted subs and to whom, tier, follows, raids, bits, Super Chats, bans and timeouts, and the top chatters.
-- **Delete this stream / Delete this day:** removes everything saved for that one stream or day (chat, viewer counts, subs and events, title changes). It first shows exactly what goes, with spreadsheet links to keep a copy, and deletes only after you confirm. Also `GET /api/history/clear?from=<ms>&to=<ms>` (what it would delete) and `POST /api/history/clear` with `{"from":…,"to":…}`.
+- **Delete this stream / Delete this day:** removes everything saved for that one stream or day (chat, viewer counts, subs and events, title changes, and the transcript if you save one). It first shows exactly what goes, with spreadsheet links to keep a copy, and deletes only after you confirm. Also `GET /api/history/clear?from=<ms>&to=<ms>` (what it would delete) and `POST /api/history/clear` with `{"from":…,"to":…}`.
 - **Download as a spreadsheet:** chat, subs and events, or viewer counts for that stream or day, as a CSV file that opens in Excel or Google Sheets.
 - The title and category are checked every 5 minutes while you are live on Twitch and signed in (Predictions → Connect Twitch), saved only when they change (`stream-info/`). YouTube titles are not checked, to save the shared YouTube quota.
 - Everything is read from the app-data folder (`viewer-history/`, `chat-history/`, `activity/`, `stream-info/`); the top of the window shows how far back it goes, how much space it uses, and copies the folder path. Data is only saved while the app is running, so leave it open while you stream. Chat is kept unless you turn off **Save chat on this computer** in Ask AI → Settings.
@@ -159,18 +160,39 @@ Click **Predictions**, then **Connect Twitch** once: the app shows a code, you a
 
 The sign-in is stored in your computer's password store (Keychain on Mac, Windows' own encryption on Windows), never in a file in this project, and the chat screen never sees it. The app is registered on Twitch as a public client, so there is no client secret anywhere.
 
+### Voice: live text, transcript and voice actions
+
+Click **Voice** and switch on **Listen to my microphone**. What you say turns into text while you're still talking, on your own computer: free, no key, no AI model. (A new feature: on in the **Test** profile and in the Beta version; otherwise switch it on in **Profile → Features…**.)
+
+**When I say…** runs something the moment it hears your words. There's no start word: just say it. Click **+ New voice action**, type the words, and pick what happens:
+
+- **Run a Minecraft command** (Java Edition): spawn TNT, a creeper, lightning, or your own command. Either typed into the game for you (single player with cheats on, only while Minecraft is in front), or sent to your own Java server over RCON, which works whatever window is in front. RCON isn't encrypted, so keep it to a server on this computer or your own network; its password goes in your computer's password store and is only ever sent to the address you typed it for.
+- **Open a program or game** from your Start menu, Applications folder or Steam. It waits 5 minutes before opening it again, so talking about the game doesn't keep opening it; change that in the form.
+- **Press a key**, with Ctrl, Alt or Shift, for as long as you like, and only while the window you name is in front. Some online games' anti-cheat treats keys pressed for you as cheating: check the rules of games you play online. On a Mac, allow the app under Privacy & Security → Accessibility. On Linux it needs `xdotool`.
+- **Start a prediction you wrote** (the quickest way: no AI involved), switch OBS scene, mute, change a counter, or post in chat.
+
+Good to know:
+
+- If it keeps mishearing a word, press **Hear me say it** in the form and say it: the way it heard you is added as another spelling. A short word said alone is also compared by sound, so "TNT" works even when it's written down wrong.
+- Two-word phrases ("press X") are safer than single letters. At most 15 actions run in 10 seconds, and this app's own text to speech never sets one off. **What fired** shows what it did and why something didn't work.
+- **Wear headphones if anything else talks out loud.** Game sound, friends on Discord, or a donation read out by another app (StreamElements, Streamlabs) is heard as you: it could set off a voice action, or count as your word in AI Predictions.
+
+**Transcript.** Off by default: what you say stays in memory for 5 minutes and is never written down. Switch on **Save what I say** to keep it, for as many minutes, hours or days as you like, or forever. Older lines are deleted for good while the app is open. Download or delete any day. Deleting a stream or day in **History** deletes its transcript too.
+
+Speech to text uses [Moonshine](https://huggingface.co/onnx-community/moonshine-base-ONNX) for English and Whisper for other languages. The library and engine (from jsDelivr, checked against fixed fingerprints before they run) and the model (about 30 to 250 MB, from Hugging Face) download once. It works in the desktop app and in Chrome or Edge with `npm start` (not Firefox); on a Mac, allow the microphone when asked. Only one window listens at a time.
+
 ### AI auto-Predictions
 
-Let the AI run Predictions for you, so chat has something to bet on without you stopping to type. Click **AI Predictions** (under Predictions) and switch on **Let the AI run predictions**. It needs Twitch connected in **Predictions**, and an AI model: the same one as Ask AI (Claude with your key, or a local model), or pick one just for this.
+Let the AI run Predictions for you, so chat has something to bet on without you stopping to type. Click **AI Predictions** (under Predictions) and switch on **Let the AI run predictions**. It needs Twitch connected in **Predictions**, and an AI model: Claude with your key from Ask AI, or a local model. It's off until you switch it on.
 
-- **It listens to you.** Turn on **Listen to my microphone** and pick the mic. Your speech becomes text on your own computer with Whisper, free and with no key; the speech library and engine (from jsDelivr, checked against fixed fingerprints before they run) and the speech model (about 40 to 250 MB, from Hugging Face) download once the first time and runs on your graphics card when it can, otherwise on the processor. The live transcript shows in the window. Works in the desktop app and in Chrome or Edge with `npm start` (not Firefox); on a Mac, allow the microphone when asked.
-- **Every 20 seconds**, when something new was said or typed, it sends the last few minutes of what you said, and the running prediction or, when there is none, recent Twitch and YouTube chat, to the AI, which decides: open one, lock voting, settle it, or do nothing. It opens one when you're clearly about to do something (a boss fight, a match, a run), picks the question and answers within Twitch's limits (question 45 characters, answers 25, 2 to 10 answers, 30 s to 30 min to vote), and posts a short line in Twitch chat (you can turn that off).
+- **It hears you through [Voice](#voice-live-text-transcript-and-voice-actions).** Switch that on first; without it, the AI only reads chat.
+- **It starts as you talk.** After a couple of words it asks the AI, about once a second while you go on, and the AI can open a prediction before you finish the sentence. It can guess too early; **Cancel & refund** gives everyone their points back. Prefer it to wait? Pick **When I finish the sentence** under **How fast**. The AI sees the last 30 seconds (10 to 300) of what you said, plus the running prediction or, when there is none, recent Twitch and YouTube chat, and decides: open one, lock voting, settle it, or do nothing. It opens one when you're clearly about to do something (a boss fight, a match, a run), picks the question and answers within Twitch's limits (question 45 characters, answers 25, 2 to 10 answers, 30 s to 30 min to vote), and posts a short line in Twitch chat (you can turn that off).
 - **It only pays out when it's sure.** It has to say how sure it is and quote whole lines of what **you** said after voting opened that prove who won (at least 3 words; viewers' chat never counts as proof, since they bet: the AI doesn't even see chat while a prediction is running, and what you said while chat was being read out loud doesn't count either). At or above your bar (90% unless you change it) it locks voting and pays out by itself, and the reason shows in the window and in **Activity** (your own words only in the window). Below that, or with no real proof, it pays out nothing and shows a **"<answer> won"** button for each answer plus **Cancel & refund**. Twitch can't undo a payout, so it asks you whenever it's unsure.
 - **Calm by default:** at least 5 minutes between the predictions it opens (1 to 30), at most 4 an hour (1 to 12), never while another prediction is running, and it only locks and settles the ones it opened, never yours.
 - **Chat ideas:** viewers type `!predict will he beat this level?`. Each viewer waits 2 minutes between ideas (you and your mods don't). The AI sees the list and, when it uses one, says so in chat: "Prediction from @name: …". Rename the command, change the wait, or switch ideas off in the window. Remove ideas you don't want with **Remove**. It never opens one with a web address or one of your banned words in it.
-- **The off switch stops everything at once:** the microphone, the transcript, the checks, and any answer still on its way.
-- **Privacy:** audio never leaves your computer. The transcript is kept in memory only (the last few minutes) and goes only to the AI model you picked; nothing is saved. Settings are saved per profile (`auto-predictions.json` in that profile's app-data folder).
-- **Cost:** with Claude each check costs a little; a smaller model like `claude-haiku-5-5` (under **AI model**), or a local model, costs less. It skips checks when nothing new was said or typed, and sends at most about 6,000 characters of chat each time.
+- **The off switch stops everything at once:** the checks, and any answer still on its way. Voice keeps its own switch.
+- **Privacy:** audio never leaves your computer. While this is on, the last moments of what you said go to the AI model you picked, and nowhere else. Settings are saved per profile (`auto-predictions.json` in that profile's app-data folder).
+- **Speed and cost:** it uses Claude Haiku 5.5, the fastest and cheapest Claude, with your key from Ask AI, or the local model you set there. Each question costs a little. Bigger models (under **AI model**) are slower and cost more, so they are asked at most every 10 seconds. The window shows how long the last answer took. It asks nothing while it's cooling down or when nothing new was said or typed, at most 600 times an hour (120 for bigger models), and chat alone starts a question only every 2 minutes (30 seconds while you're talking). After an error it waits 30 seconds, then longer. It sends at most about 6,000 characters of chat each time.
 - A new feature: on in the **Test** profile; switch it on for **Stream** in **Profile → Features…**.
 
 ### Chat commands
@@ -367,7 +389,7 @@ Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to 
 
 ## Privacy
 
-- Your channel names, viewer history, chat history and notes on people are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`, `activity/`, `stream-info/`, `people-notes.json`), never in this project folder, and never uploaded. When you use Ask AI with Claude, only your question and the numbers or messages it looks up are sent to Anthropic. With a local model they go only to the server address you chose.
+- Your channel names, viewer history, chat history and notes on people are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`, `activity/`, `stream-info/`, `people-notes.json`), and the transcript if you switch that on (`transcript/`), never in this project folder, and never uploaded. When you use Ask AI with Claude, only your question and the numbers or messages it looks up are sent to Anthropic. With a local model they go only to the server address you chose.
 - The app only listens on `127.0.0.1`, so nothing outside your computer can reach it.
 - No tracking or analytics of any kind.
 

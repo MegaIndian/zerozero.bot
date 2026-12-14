@@ -37,7 +37,10 @@ const fileFor = (account: string, ext: string) => join(dataDir(), `${account}-to
 
 export async function saveSecret(account: string, value: string): Promise<void> {
   if (process.platform === 'darwin') {
-    await run('security', ['add-generic-password', '-U', '-s', SERVICE, '-a', account, '-w', value]);
+    // The failed command's own message would contain the secret.
+    await run('security', ['add-generic-password', '-U', '-s', SERVICE, '-a', account, '-w', value]).catch(() => {
+      throw new Error("Could not save it in this Mac's Keychain. Unlock the Keychain and try again.");
+    });
     return;
   }
   await mkdir(dataDir(), { recursive: true });

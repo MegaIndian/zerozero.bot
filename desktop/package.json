@@ -1,7 +1,7 @@
 {
   "name": "zerozero-bot-desktop",
   "productName": "zerozero.bot",
-  "version": "0.1.4-beta.5",
+  "version": "0.1.4-beta.6",
   "description": "zerozero.bot as a desktop app for Windows, macOS and Linux.",
   "license": "GPL-3.0-or-later",
   "author": "zerozero.bot contributors",
@@ -37,7 +37,8 @@
     "mac": {
       "category": "public.app-category.entertainment",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "zerozero.bot listens to your microphone only when you turn on AI auto-Predictions. Speech is turned into text on this computer."
+        "NSMicrophoneUsageDescription": "zerozero.bot listens to your microphone only when you turn on Voice. Speech is turned into text on this computer.",
+        "NSAppleEventsUsageDescription": "zerozero.bot presses a key for you only when you say a phrase you set up in Voice."
       },
       "target": [
         {

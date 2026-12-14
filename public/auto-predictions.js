@@ -1,10 +1,7 @@
-// AI auto-Predictions window: the on/off switch, the microphone and live transcript, how sure
-// the AI must be, the cooldown, viewers' !predict ideas, and a log of what the AI did and why.
+// AI auto-Predictions window: the on/off switch, how fast it reacts, how sure the AI must be,
+// the cooldown, viewers' !predict ideas, and a log of what the AI did and why. What you say
+// comes from the Voice window (voice.js), which works on its own without this.
 // Self-contained like ask.js: adds its own menu item (under Predictions), side panel and styles.
-//
-// The transcript is made here, in this window, by Whisper running on this computer
-// (stt-worker.js). Audio never leaves the computer; only the text goes to the app, which keeps
-// the last few minutes in memory for the AI model you picked.
 (() => {
   const page = new URLSearchParams(location.search);
   if (page.has('overlay') || page.has('popout')) return; // a pop-out must not take the microphone from the main window
@@ -24,10 +21,6 @@
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Something went wrong.');
     return data;
-  };
-  const store = {
-    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-    set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
   };
   const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
@@ -62,22 +55,17 @@
       <div class="row wrap" data-pending-actions></div>
     </section>
 
+    <p class="ap-voice" data-voice hidden><span data-voice-text></span> <button type="button" data-open-voice>Open Voice</button></p>
+
     <details open>
-      <summary>Your voice</summary>
-      <label class="check"><input type="checkbox" name="listen"> Listen to my microphone</label>
-      <div class="grid">
-        <label>Microphone<select name="micId"><option value="">Computer's default</option></select></label>
-        <label>Speech model<select name="speechModel">
-          <option value="auto">Automatic</option>
-          <option value="tiny">Tiny: fastest, ~40 MB</option>
-          <option value="base">Base: better, ~80 MB</option>
-          <option value="small">Small: best, ~250 MB, needs a good GPU</option>
-          <option value="base-multi">Base, any language</option>
-        </select></label>
-      </div>
-      <div class="ap-mic"><button type="button" data-mic-start class="primary" hidden>Start listening</button><span class="ap-meter" aria-hidden="true"><i data-meter></i></span><span class="status" data-mic-status>Microphone off.</span></div>
-      <div class="ap-transcript" data-transcript aria-live="off"></div>
-      <p class="hint">Speech is turned into text on this computer (Whisper). The first time, the speech library (jsDelivr) and model (Hugging Face) download once. Audio is never sent anywhere; the text of the last few minutes goes only to the AI model below, and nothing is saved.</p>
+      <summary>How fast</summary>
+      <label>Start a prediction<select name="openOn">
+        <option value="words">As I'm talking (fastest)</option>
+        <option value="sentence">When I finish the sentence</option>
+      </select></label>
+      <p class="hint">“As I'm talking” asks the AI after a couple of words, again and again as you go on. It can guess early and get one wrong; cancel refunds everyone.</p>
+      <label>Seconds of talk and chat the AI sees<input name="contextSec" type="number" min="10" max="300"></label>
+      <p class="status" data-speed></p>
     </details>
 
     <details>
@@ -101,7 +89,6 @@
       <div class="grid">
         <label>Minutes between AI predictions<input name="cooldownMin" type="number" min="1" max="30"></label>
         <label>Most per hour<input name="maxPerHour" type="number" min="1" max="12"></label>
-        <label>Minutes of talk and chat it sees<input name="memoryMin" type="number" min="1" max="15"></label>
         <label>Voting time if the AI doesn't pick one<select name="windowSeconds">
           <option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option>
           <option value="300">5 minutes</option><option value="600">10 minutes</option>
@@ -114,13 +101,14 @@
     <details>
       <summary>AI model</summary>
       <label>Which AI decides<select name="provider">
+        <option value="fast">Fastest: Claude Haiku 5.5, or your local model</option>
         <option value="same">Same as Ask AI</option>
-        <option value="anthropic">Claude (your key from Ask AI)</option>
+        <option value="anthropic">Another Claude model</option>
         <option value="local">Local model (free, private)</option>
       </select></label>
       <label data-for="anthropic">Claude model<input name="claudeModel" maxlength="80"></label>
       <label data-for="local">Local model<input name="localModel" maxlength="160" placeholder="qwen3:8b"></label>
-      <p class="hint">It checks every 20 seconds when something new was said or typed. With Claude that costs a little each time; a smaller model like claude-haiku-5-5, or a local model, costs less. Local models use the server address set in Ask AI.</p>
+      <p class="hint">Uses your Anthropic key from Ask AI, or the local model set there. Bigger Claude models are slower and cost more per question, so they are asked at most every 10 seconds; the fast ones about once a second while you talk. Nothing is asked while it's cooling down.</p>
       <p class="status" data-ai-status></p>
     </details>
 
@@ -137,24 +125,20 @@
     post('/api/autopredict/settings', changes).then((s) => { state = s; render(); showError(''); }).catch((e) => showError(e.message));
 
   // Inputs save as soon as they change.
-  for (const name of ['listen', 'suggestOn', 'announce']) field(name).onchange = (e) => save({ [name]: e.target.checked });
-  for (const name of ['suggestCooldownSec', 'cooldownMin', 'maxPerHour', 'memoryMin', 'windowSeconds']) field(name).onchange = (e) => save({ [name]: Number(e.target.value) });
-  for (const name of ['suggestCommand', 'claudeModel', 'localModel', 'provider', 'speechModel', 'micId']) field(name).onchange = (e) => save({ [name]: e.target.value });
+  for (const name of ['suggestOn', 'announce']) field(name).onchange = (e) => save({ [name]: e.target.checked });
+  for (const name of ['suggestCooldownSec', 'cooldownMin', 'maxPerHour', 'contextSec', 'windowSeconds']) field(name).onchange = (e) => save({ [name]: Number(e.target.value) });
+  for (const name of ['suggestCommand', 'claudeModel', 'localModel', 'provider', 'openOn']) field(name).onchange = (e) => save({ [name]: e.target.value });
   field('thresholdPct').oninput = (e) => { $('[data-threshold-label]').textContent = `${e.target.value}%`; };
   field('thresholdPct').onchange = (e) => save({ thresholdPct: Number(e.target.value) });
 
-  $('[data-main]').onchange = (e) => {
-    // This window becomes the one that listens (it asked for the microphone).
-    if (e.target.checked) store.set(LISTENER_KEY, '1');
-    save({ enabled: e.target.checked });
-  };
+  $('[data-main]').onchange = (e) => save({ enabled: e.target.checked });
+  $('[data-open-voice]').onclick = () => document.getElementById('open-voice')?.click();
   $('[data-check]').onclick = async (e) => {
     e.target.disabled = true;
     try { state = await post('/api/autopredict/check'); render(); } catch (err) { showError(err.message); }
     e.target.disabled = false;
   };
   $('[data-clear-queue]').onclick = () => post('/api/autopredict/suggestions/clear').then((s) => { state = s; render(); }).catch((e) => showError(e.message));
-  $('[data-mic-start]').onclick = () => { store.set(LISTENER_KEY, '1'); if (state) mic.follow(state.settings, true); };
 
   const setVal = (name, v) => {
     const f = field(name);
@@ -168,13 +152,11 @@
     const s = state.settings;
     $('[data-main]').checked = s.enabled;
     document.getElementById('auto-live').hidden = !(s.enabled && state.active);
-    for (const k of ['listen', 'suggestOn', 'announce', 'suggestCommand', 'suggestCooldownSec', 'cooldownMin', 'maxPerHour', 'memoryMin', 'windowSeconds', 'provider', 'claudeModel', 'localModel', 'speechModel', 'thresholdPct']) setVal(k, s[k]);
+    for (const k of ['openOn', 'suggestOn', 'announce', 'suggestCommand', 'suggestCooldownSec', 'cooldownMin', 'maxPerHour', 'contextSec', 'windowSeconds', 'provider', 'claudeModel', 'localModel', 'thresholdPct']) setVal(k, s[k]);
     $('[data-threshold-label]').textContent = `${s.thresholdPct}%`;
-    if (![...field('micId').options].some((o) => o.value === s.micId)) field('micId').append(el('option', { value: s.micId, textContent: 'Saved microphone' }));
-    setVal('micId', s.micId);
     for (const d of dlg.querySelectorAll('[data-for]')) d.hidden = d.dataset.for !== s.provider;
     $('[data-check]').disabled = !s.enabled || state.busy;
-    $('[data-status]').textContent = state.busy ? 'Thinking…' : s.enabled ? state.status : 'Off. Nothing is listening, and nothing goes to the AI.';
+    $('[data-status]').textContent = state.busy ? 'Thinking…' : s.enabled ? state.status : 'Off. Nothing goes to the AI.';
     $('[data-ai-status]').textContent = state.aiProblem || `Ready (${state.provider === 'local' ? 'local model' : 'Claude'}).`;
     $('[data-ai-status]').className = `status${state.aiProblem ? '' : ' good'}`;
     $('[data-suggest-hint]').textContent = `Viewers type “${s.suggestCommand} will I beat this level?”. The AI picks good ones and thanks the viewer in chat. Mods and you skip the wait.`;
@@ -212,8 +194,19 @@
       ? state.log.map((l) => el('div', { className: `ap-item ${l.kind}` }, el('small', { textContent: clock(l.t) }), el('span', { className: 'tag', textContent: LABEL[l.kind] || l.kind }), el('span', { textContent: l.text })))
       : [el('p', { className: 'hint', textContent: 'Nothing yet.' })]));
 
-    showTranscript(state.transcript);
-    mic.follow(s);
+    $('[data-speed]').textContent = state.lastMs == null ? '' : `The AI's last answer took ${(state.lastMs / 1000).toFixed(1)} s${state.fast ? '' : '. Pick “Fastest” under AI model for quicker ones'}. Asked ${state.asked} times in the last hour (${state.askedMax} at most).`;
+    renderVoice();
+  }
+
+  // It works from chat alone too, but it's meant to hear you.
+  let voice = null;
+  function renderVoice() {
+    const on = voice?.active && voice.settings.on;
+    $('[data-voice]').hidden = !state?.settings.enabled || (on && voice.listening);
+    $('[data-voice-text]').textContent = !voice?.active
+      ? 'Voice is switched off in this profile, so the AI only reads chat. Switch it on in Profile → Features….'
+      : on ? "Voice is on but isn't hearing you yet." : 'Voice is off, so the AI only reads chat. Switch it on and it hears you too.';
+    $('[data-open-voice]').hidden = !voice?.active;
   }
 
   async function settle(outcomeId, btn) {
@@ -221,289 +214,11 @@
     try { state = await post('/api/autopredict/settle', { outcomeId, predictionId: state.pending?.predictionId }); render(); } catch (err) { showError(err.message); btn.disabled = false; }
   }
 
-  function showTranscript(lines) {
-    const box = $('[data-transcript]');
-    const near = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
-    box.replaceChildren(...(lines.length
-      ? lines.map((l) => el('p', {}, el('small', { textContent: clock(l.t) }), ` ${l.text}`))
-      : [el('p', { className: 'hint', textContent: 'What you say shows up here.' })]));
-    if (near) box.scrollTop = box.scrollHeight;
-  }
-
-  // ---------- the microphone and speech to text ----------
-  const LISTENER_KEY = 'zzb.autopredict.listener';
-  const clientId = Math.random().toString(36).slice(2, 12);
-  const MODELS = { tiny: 'onnx-community/whisper-tiny.en', base: 'onnx-community/whisper-base.en', small: 'onnx-community/whisper-small.en', 'base-multi': 'onnx-community/whisper-base' };
-
-  const mic = (() => {
-    // Everything one start() made, so a stop (or a newer start) can clean up exactly that.
-    let cur = null; // { id, ctx, stream, worker, release }
-    let runId = 0;
-    let hold = false; // waiting for a click, or it failed: don't retry on every update
-    let want = null; // { micId, model }
-    let n = 0;
-    let unplugged = false; // it stopped by itself: start again when a microphone shows up
-    const micStatus = (t) => { $('[data-mic-status]').textContent = t; };
-    const isRunning = () => cur !== null;
-
-    async function hasGpu() {
-      try { return Boolean(navigator.gpu && (await navigator.gpu.requestAdapter())); } catch { return false; }
-    }
-
-    function cleanup(r) {
-      r.stream?.getTracks().forEach((t) => t.stop());
-      r.ctx?.close().catch(() => {});
-      r.worker?.terminate();
-      r.release?.();
-    }
-
-    function stop(reason = 'Microphone off.') {
-      runId++; // any start() still on its way sees this and cleans up after itself
-      if (cur) cleanup(cur);
-      cur = null;
-      $('[data-meter]').style.width = '0';
-      $('[data-mic-start]').hidden = true;
-      micStatus(reason);
-    }
-
-    function needClick() {
-      stop('Click Start listening to turn the microphone on.');
-      hold = true;
-      $('[data-mic-start]').hidden = false;
-    }
-
-    // Cuts the sound into phrases: starts on speech, ends after a short pause or 12 seconds.
-    // onPhrase gets the audio and when the phrase started (ms).
-    function chunker(rate, onPhrase) {
-      let parts = [];
-      let speech = 0;
-      let quiet = 0;
-      let startedAt = 0;
-      let floor = 0.004;
-      let hum = 0; // steady sound in the background (a fan, the game), when there is some
-      let unbroken = 0; // frames of "talking" in a row, and the quietest of them
-      let lowest = Infinity;
-      const FRAME = rate / 10; // 100 ms
-      let frame = [];
-      let frameLen = 0;
-      return (samples) => {
-        frame.push(samples);
-        frameLen += samples.length;
-        if (frameLen < FRAME) return;
-        const f = new Float32Array(frameLen);
-        let o = 0;
-        for (const s of frame) { f.set(s, o); o += s.length; }
-        frame = [];
-        frameLen = 0;
-        let sum = 0;
-        for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
-        const rms = Math.sqrt(sum / f.length);
-        $('[data-meter]').style.width = `${Math.min(100, Math.round(rms * 600))}%`;
-        const talking = rms > Math.max(0.012, hum ? hum * 1.6 : floor * 3);
-        if (!talking) {
-          if (hum) {
-            hum = hum * 0.95 + rms * 0.05;
-            if (hum < 0.008) { floor = Math.min(floor, hum); hum = 0; } // it stopped
-          } else floor = floor * 0.95 + rms * 0.05;
-          unbroken = 0;
-          lowest = Infinity;
-        } else {
-          // Nobody talks for 8 seconds without a gap: that is background sound. Talking has to be louder.
-          lowest = Math.min(lowest, rms);
-          if (++unbroken >= 80) {
-            hum = Math.max(hum, lowest);
-            unbroken = 0;
-            lowest = Infinity;
-          }
-        }
-        if (talking && !speech) startedAt = Date.now() - 100;
-        if (talking || speech) parts.push(f);
-        if (talking) { speech++; quiet = 0; } else if (speech) quiet++;
-        if (speech && (quiet >= 7 || parts.length >= 120)) {
-          if (speech >= 4) {
-            const all = new Float32Array(parts.reduce((a, p) => a + p.length, 0));
-            let k = 0;
-            for (const p of parts) { all.set(p, k); k += p.length; }
-            onPhrase(all, startedAt);
-          }
-          parts = [];
-          speech = 0;
-          quiet = 0;
-        }
-      };
-    }
-
-    async function start(fromClick = false) {
-      if (fromClick) hold = false;
-      if (cur || !want) return;
-      if (!navigator.mediaDevices?.getUserMedia) return micStatus('This browser has no microphone access.');
-      const r = { id: ++runId };
-      cur = r;
-      const gone = () => r.id !== runId; // stopped, or a newer start took over
-      const quit = () => { cleanup(r); if (cur === r) cur = null; };
-      try {
-        // Made first, while a click still counts: browsers only start sound right after one.
-        r.ctx = new AudioContext({ sampleRate: 16000 });
-        r.ctx.resume().catch(() => {});
-        // Only one window per browser listens (two windows would hear the same words twice).
-        if (navigator.locks) {
-          const got = await new Promise((resolve) => {
-            navigator.locks.request('zzb-autopredict-mic', { ifAvailable: true }, (lock) => {
-              if (!lock) { resolve(false); return; }
-              resolve(true);
-              return new Promise((done) => { r.release = done; });
-            });
-          });
-          if (gone()) return quit();
-          if (!got) {
-            quit();
-            hold = true; // don't ask again on every update; Start listening tries again
-            $('[data-mic-start]').hidden = false;
-            return micStatus('Another window of the app is listening. Close it, or click Start listening here once it stops.');
-          }
-        }
-        // Without a recent click the browser keeps sound paused; ask for one instead of waiting.
-        await Promise.race([r.ctx.resume(), new Promise((res) => setTimeout(res, 400))]).catch(() => {});
-        if (gone()) return quit();
-        if (r.ctx.state !== 'running') { quit(); return needClick(); }
-        micStatus('Asking for the microphone…');
-        r.stream = await navigator.mediaDevices.getUserMedia({
-          audio: { deviceId: want.micId ? { exact: want.micId } : undefined, channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        });
-        if (gone()) return quit();
-        unplugged = false;
-        r.stream.getAudioTracks()[0]?.addEventListener('ended', () => {
-          if (gone()) return;
-          stop('The microphone stopped (unplugged?). Plug it back in, or pick another one and click Start listening.');
-          hold = true;
-          unplugged = true;
-          $('[data-mic-start]').hidden = false;
-          listMics();
-        });
-        listMics();
-        const gpu = await hasGpu();
-        if (gone()) return quit();
-        const key = want.model === 'auto' ? (gpu ? 'base' : 'tiny') : want.model;
-        r.worker = new Worker('/stt-worker.js', { type: 'module' });
-        const ready = new Promise((resolve, reject) => {
-          r.worker.onmessage = (e) => {
-            const m = e.data;
-            if (m.type === 'progress') micStatus(`Downloading the speech model (once): ${m.percent}%`);
-            else if (m.type === 'note') micStatus(m.message);
-            else if (m.type === 'ready') resolve(m.device);
-            else if (m.type === 'error') reject(new Error(m.message));
-          };
-          r.worker.onerror = (e) => reject(new Error(e.message || 'The speech worker stopped.'));
-        });
-        micStatus('Loading the speech model…');
-        r.worker.postMessage({ type: 'load', model: MODELS[key], device: gpu ? 'webgpu' : 'wasm' });
-        const dev = await ready;
-        if (gone()) return quit();
-
-        let busy = false;
-        const backlog = [];
-        const next = () => {
-          if (busy || !backlog.length || gone()) return;
-          busy = true;
-          const { audio, at } = backlog.shift();
-          r.worker.postMessage({ type: 'audio', id: ++n, at, audio, multilingual: key === 'base-multi' }, [audio.buffer]);
-        };
-        r.worker.onmessage = (e) => {
-          const m = e.data;
-          if (m.type === 'text') {
-            busy = false;
-            if (m.text && !gone()) post('/api/autopredict/transcript', { clientId, text: m.text, spokenAt: m.at }).catch(() => {});
-            next();
-          } else if (m.type === 'error') {
-            busy = false;
-            micStatus(`Speech problem: ${m.message}`);
-            next();
-          }
-        };
-
-        const code = `registerProcessor('zzb-tap', class extends AudioWorkletProcessor {
-          process(inputs) { const c = inputs[0] && inputs[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; }
-        });`;
-        await r.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
-        if (gone()) return quit();
-        let src;
-        try {
-          src = r.ctx.createMediaStreamSource(r.stream);
-        } catch (err) {
-          if (err.name === 'NotSupportedError') throw new Error('this browser can\'t record at the rate speech to text needs. Use the desktop app, Chrome or Edge.');
-          throw err;
-        }
-        const tap = new AudioWorkletNode(r.ctx, 'zzb-tap');
-        const feed = chunker(r.ctx.sampleRate, (audio, at) => {
-          if (backlog.length > 3) backlog.shift(); // falling behind: drop the oldest
-          backlog.push({ audio, at });
-          next();
-        });
-        tap.port.onmessage = (e) => feed(e.data);
-        src.connect(tap);
-        $('[data-mic-start]').hidden = true;
-        const label = r.stream.getAudioTracks()[0]?.label || 'microphone';
-        micStatus(`Listening to ${label} · ${key === 'base-multi' ? 'base, any language' : key} model on the ${dev === 'webgpu' ? 'GPU' : 'CPU'}`);
-        if (fromClick) store.set(LISTENER_KEY, '1');
-      } catch (err) {
-        if (gone()) return quit();
-        const msg = err.name === 'NotAllowedError'
-          ? 'The microphone is blocked. Allow it for this app (in the browser bar, or in your computer\'s privacy settings), then click Start listening.'
-          : err.name === 'NotFoundError' || err.name === 'OverconstrainedError'
-            ? 'That microphone is not plugged in. Pick another one.'
-            : `Could not start listening: ${err.message}`;
-        stop(msg);
-        hold = true;
-        $('[data-mic-start]').hidden = false;
-      }
-    }
-
-    async function listMics() {
-      try {
-        const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
-        const sel = field('micId');
-        const current = state?.settings.micId ?? '';
-        sel.replaceChildren(el('option', { value: '', textContent: "Computer's default" }),
-          ...devices.map((d, i) => el('option', { value: d.deviceId, textContent: d.label || `Microphone ${i + 1}` })));
-        if (current && !devices.some((d) => d.deviceId === current)) sel.append(el('option', { value: current, textContent: 'Saved microphone (not plugged in)' }));
-        sel.value = current;
-      } catch {}
-    }
-
-    /** Starts, stops or restarts to match the settings. Off switches stop it at once. */
-    function follow(s, click = false) {
-      if (click) hold = false;
-      const on = state.active && s.enabled && s.listen && store.get(LISTENER_KEY) === '1';
-      const next = on ? { micId: s.micId, model: s.speechModel } : null;
-      const changed = JSON.stringify(next) !== JSON.stringify(want);
-      want = next;
-      if (!on) {
-        if (isRunning()) stop(s.enabled && s.listen ? 'Listening in another window.' : 'Microphone off.');
-        if (state.active && s.enabled && s.listen && store.get(LISTENER_KEY) !== '1') { $('[data-mic-start]').hidden = false; micStatus('Click Start listening to use the microphone in this window.'); }
-        return;
-      }
-      if (changed) hold = false;
-      if (changed && isRunning()) stop('Switching…');
-      if (!isRunning() && !hold) start(click);
-    }
-
-    navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
-      await listMics();
-      if (!unplugged || isRunning() || !want) return;
-      const there = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === 'audioinput');
-      if (!there.some((d) => !want?.micId || d.deviceId === want.micId)) return;
-      hold = false;
-      start();
-    });
-    return { start, stop, follow, listMics };
-  })();
-
   // ---------- open / close, live updates ----------
   openBtn.onclick = async () => {
     showError('');
     dlg.showModal();
     try { state = await (await fetch('/api/autopredict')).json(); render(); } catch {}
-    mic.listMics();
   };
   dlg.querySelector('[data-close]').onclick = () => dlg.close();
 
@@ -520,13 +235,12 @@
     if (ev?.type === 'autopredict') {
       state = ev;
       render();
-    } else if (ev?.type === 'autopredict-line' && state) {
-      state.transcript = [...state.transcript, { t: ev.t, text: ev.text }].slice(-60);
-      if (dlg.open) showTranscript(state.transcript);
+    } else if (ev?.type === 'voice') {
+      voice = ev;
+      renderVoice();
     } else if (ev?.type === 'profile' && !ev.quiet) {
-      fetch('/api/autopredict').then((r) => (r.ok ? r.json() : null)).then((s) => { if (s) { state = s; render(); } else { state = null; mic.stop(); } }).catch(() => {});
+      fetch('/api/autopredict').then((r) => (r.ok ? r.json() : null)).then((s) => { if (s) { state = s; render(); } else state = null; }).catch(() => {});
     } else if (ev?.type === 'profile' && ev.features?.some((f) => (f.id === 'autoPredictions' || f.id === 'predictions') && !f.on)) {
-      mic.stop();
       document.getElementById('auto-live').hidden = true;
     }
   });

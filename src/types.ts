@@ -69,9 +69,9 @@ export interface ViewersEvent {
   count: number | null;
 }
 
-/** Twitch sign-in, prediction, chat-command, Ask AI, activity, TTS and OBS updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts, obs.ts, hotkeys.ts, counters.ts, auto-predictions.ts, people.ts, other-chats.ts, banned-words.ts). */
+/** Twitch sign-in, prediction, chat-command, Ask AI, activity, TTS and OBS updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts, obs.ts, hotkeys.ts, counters.ts, auto-predictions.ts, people.ts, other-chats.ts, banned-words.ts, voice.ts, voice-actions.ts). */
 export interface OtherEvent {
-  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log' | 'obs' | 'obs-hotkeys' | 'counters' | 'autopredict' | 'autopredict-line' | 'people' | 'other-chat' | 'other-chats' | 'banned-words';
+  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log' | 'obs' | 'obs-hotkeys' | 'counters' | 'autopredict' | 'voice' | 'voice-line' | 'voice-actions' | 'people' | 'other-chat' | 'other-chats' | 'banned-words';
   [key: string]: unknown;
 }
 

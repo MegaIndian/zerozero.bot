@@ -2,11 +2,12 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addTranscript,
   autoState,
+  cleanAutoSettings,
   featureSwitchedOff,
   featureSwitchedOn,
   onChatForAuto,
+  onVoiceForAuto,
   reloadAutoPredictions,
   saveAutoSettings,
   setTestDeps,
@@ -14,9 +15,12 @@ import {
   tick,
 } from '../src/auto-predictions.ts';
 import type { Prediction } from '../src/predictions.ts';
+import type { VoiceLine } from '../src/voice.ts';
 import type { ChatMessage } from '../src/types.ts';
 
 // ---------- fakes ----------
+let said = 0;
+const say = (text: string, more: Partial<VoiceLine> = {}) => onVoiceForAuto({ sentence: `s${++said}`, text, stage: 'final', t: Date.now(), tts: false, ...more });
 let current: Prediction | null;
 let calls: string[];
 let chatPosts: string[];
@@ -24,7 +28,6 @@ let activity: string[];
 let answers: unknown[];
 let prompts: string[];
 let opened: { id: string }[];
-let reading: boolean;
 
 function fakePrediction(title: string, outcomes: string[], status: Prediction['status'] = 'ACTIVE'): Prediction {
   return {
@@ -54,7 +57,6 @@ beforeEach(async () => {
   answers = [];
   prompts = [];
   opened = [];
-  reading = false;
   setTestDeps({
     decide: async (prompt) => {
       prompts.push(prompt);
@@ -79,7 +81,6 @@ beforeEach(async () => {
     addActivity: ((a: { message?: string }) => { activity.push(a.message ?? ''); }) as any,
     save: async () => {},
     saveOpened: async (list) => { opened = list; },
-    spokeSince: () => reading,
   });
   await reloadAutoPredictions(); // fresh state, defaults (off)
 });
@@ -88,7 +89,7 @@ beforeEach(async () => {
 
 test('off by default: nothing is sent to the AI, chat and transcript are ignored', async () => {
   onChatForAuto(chat('ann', 'hello'));
-  assert.deepEqual(addTranscript('c1', 'hello'), { accepted: false });
+  say('hello');
   answer({ action: 'open', title: 'Q?', outcomes: ['A', 'B'], window_seconds: 60 });
   await tick(true);
   assert.equal(prompts.length, 0);
@@ -97,7 +98,7 @@ test('off by default: nothing is sent to the AI, chat and transcript are ignored
 
 test('opens a prediction from the transcript, posts in chat, logs it with the reason', async () => {
   await saveAutoSettings({ enabled: true });
-  addTranscript('c1', "Alright chat, I'm going into the dragon boss now.");
+  say("Alright chat, I'm going into the dragon boss now.");
   onChatForAuto(chat('ann', 'you got this'));
   answer({ action: 'open', reason: 'Boss fight is starting.', title: 'Will he beat the dragon?', outcomes: ['Yes', 'No'], window_seconds: 90 });
   await tick(true);
@@ -113,7 +114,7 @@ test('opens a prediction from the transcript, posts in chat, logs it with the re
 
 test('no chat line when announcing is off', async () => {
   await saveAutoSettings({ enabled: true, announce: false });
-  addTranscript('c1', 'boss time');
+  say('boss time');
   answer({ action: 'open', title: 'Win?', outcomes: ['Yes', 'No'], window_seconds: 60 });
   await tick(true);
   assert.equal(calls.length, 1);
@@ -122,7 +123,7 @@ test('no chat line when announcing is off', async () => {
 
 test('a title longer than Twitch allows is refused and logged, nothing opens', async () => {
   await saveAutoSettings({ enabled: true });
-  addTranscript('c1', 'boss time');
+  say('boss time');
   answer({ action: 'open', title: 'x'.repeat(46), outcomes: ['Yes', 'No'], window_seconds: 60 });
   await tick(true);
   assert.equal(calls.length, 0);
@@ -132,7 +133,7 @@ test('a title longer than Twitch allows is refused and logged, nothing opens', a
 test('never opens while another prediction runs, and waits out the cooldown', async () => {
   await saveAutoSettings({ enabled: true, cooldownMin: 5 });
   current = fakePrediction('Streamer made this', ['A', 'B']);
-  addTranscript('c1', 'boss time');
+  say('boss time');
   answer({ action: 'open', title: 'Win?', outcomes: ['Yes', 'No'], window_seconds: 60 });
   await tick(true);
   assert.equal(calls.length, 0);
@@ -152,7 +153,7 @@ test('never opens while another prediction runs, and waits out the cooldown', as
 test("leaves the streamer's own prediction alone", async () => {
   await saveAutoSettings({ enabled: true });
   current = fakePrediction('Mine', ['A', 'B']);
-  addTranscript('c1', 'A won for sure');
+  say('A won for sure');
   answer({ action: 'settle', winner: 'A', confidence: 1, evidence: ['A won for sure'] });
   await tick(true);
   assert.deepEqual(calls, []);
@@ -161,10 +162,10 @@ test("leaves the streamer's own prediction alone", async () => {
 
 test('settles by itself when sure and the proof was really said, after locking', async () => {
   await saveAutoSettings({ enabled: true, thresholdPct: 90 });
-  addTranscript('c1', 'boss time');
+  say('boss time');
   answer({ action: 'open', title: 'Beat the boss?', outcomes: ['Yes', 'No'], window_seconds: 60 });
   await tick(true);
-  addTranscript('c1', 'LETS GO I beat the boss!');
+  say('LETS GO I beat the boss!');
   answer({ action: 'settle', reason: 'He said he won.', winner: 'yes', confidence: 0.96, evidence: ['LETS GO I beat the boss!'] });
   await tick(true);
   assert.deepEqual(calls.slice(1), ['lock', 'resolve:o1']);
@@ -176,10 +177,10 @@ test('settles by itself when sure and the proof was really said, after locking',
 
 test('below the threshold it pays out nothing and offers one-tap buttons', async () => {
   await saveAutoSettings({ enabled: true, thresholdPct: 90 });
-  addTranscript('c1', 'boss time');
+  say('boss time');
   answer({ action: 'open', title: 'Beat the boss?', outcomes: ['Yes', 'No'], window_seconds: 60 });
   await tick(true);
-  addTranscript('c1', 'I think I beat the boss maybe');
+  say('I think I beat the boss maybe');
   answer({ action: 'settle', winner: 'Yes', confidence: 0.7, evidence: ['I beat the boss'] });
   await tick(true);
   assert.deepEqual(calls.slice(1), []);
@@ -202,10 +203,10 @@ test('Cancel & refund from the panel', async () => {
 
 test('made-up proof is not enough even at 100%', async () => {
   await saveAutoSettings({ enabled: true });
-  addTranscript('c1', 'boss time');
+  say('boss time');
   answer({ action: 'open', title: 'Beat the boss?', outcomes: ['Yes', 'No'], window_seconds: 60 });
   await tick(true);
-  addTranscript('c1', 'ugh this is hard');
+  say('ugh this is hard');
   answer({ action: 'settle', winner: 'Yes', confidence: 1, evidence: ['I beat the boss easily'] });
   await tick(true);
   assert.deepEqual(calls.slice(1), []);
@@ -221,7 +222,7 @@ test('!predict ideas: queued with a per-viewer wait, used and credited in chat',
   const q = autoState().queue;
   assert.deepEqual(q.map((s) => s.text), ['will he die to the first boss?', 'mods skip the wait', 'and again']);
   // Ideas are not counted as ordinary chat.
-  addTranscript('c1', 'first boss now');
+  say('first boss now');
   answer({ action: 'open', title: 'Die to the first boss?', outcomes: ['Yes', 'No'], window_seconds: 60, suggestion_id: q[0].id });
   await tick(true);
   assert.match(prompts[0], /<suggestions>[\s\S]*viewer_01: will he die/);
@@ -243,7 +244,7 @@ test('!predict can be renamed or turned off', async () => {
 
 test('the off switch stops everything at once, even an answer on its way', async () => {
   await saveAutoSettings({ enabled: true });
-  addTranscript('c1', 'boss time');
+  say('boss time');
   let release!: () => void;
   setTestDeps({
     decide: () => new Promise((r) => { release = () => r({ action: 'open', reason: '', title: 'Late?', outcomes: ['Yes', 'No'], window_seconds: 60 }); }),
@@ -253,7 +254,6 @@ test('the off switch stops everything at once, even an answer on its way', async
     startPrediction: async (p) => { calls.push(`start:${p.title}`); return fakePrediction(p.title, p.outcomes); },
     save: async () => {},
     saveOpened: async (list) => { opened = list; },
-    spokeSince: () => reading,
     addActivity: (() => {}) as any,
   });
   const running = tick(true);
@@ -262,20 +262,12 @@ test('the off switch stops everything at once, even an answer on its way', async
   release();
   await running;
   assert.deepEqual(calls, []);
-  assert.equal(autoState().transcript.length, 0);
   assert.equal(autoState().log[0].text.startsWith('Switched off'), true);
-});
-
-test('only one window can send the transcript at a time', async () => {
-  await saveAutoSettings({ enabled: true });
-  assert.deepEqual(addTranscript('window-a', 'one'), { accepted: true });
-  assert.deepEqual(addTranscript('window-b', 'two'), { accepted: false });
-  assert.deepEqual(autoState().transcript.map((l) => l.text), ['one']);
 });
 
 test("viewers' chat is never proof for paying out by itself", async () => {
   await saveAutoSettings({ enabled: true });
-  addTranscript('c1', 'boss time');
+  say('boss time');
   answer({ action: 'open', title: 'Beat the boss?', outcomes: ['Yes', 'No'], window_seconds: 60 });
   await tick(true);
   onChatForAuto(chat('bettor', 'he beat the boss gg easy'));
@@ -288,7 +280,7 @@ test("viewers' chat is never proof for paying out by itself", async () => {
 test('locks voting on its own prediction, never on yours', async () => {
   await saveAutoSettings({ enabled: true });
   current = fakePrediction('Mine', ['A', 'B']);
-  addTranscript('c1', 'fight starts');
+  say('fight starts');
   answer({ action: 'lock' });
   await tick(true);
   assert.deepEqual(calls, []);
@@ -296,16 +288,16 @@ test('locks voting on its own prediction, never on yours', async () => {
   current = null;
   answer({ action: 'open', title: 'Win?', outcomes: ['Yes', 'No'], window_seconds: 60 });
   await tick(true);
-  addTranscript('c1', 'here we go');
+  say('here we go');
   answer({ action: 'lock', reason: 'Fight started.' });
   await tick(true);
   assert.deepEqual(calls.slice(1), ['lock']);
   assert.equal(autoState().log[0].kind, 'locked');
 });
 
-test('a failed AI call is tried again next round even when nothing new was said', async () => {
+test('after a failed AI call it waits a while, or until you change a setting, then tries again', async () => {
   await saveAutoSettings({ enabled: true });
-  addTranscript('c1', 'boss time');
+  say('boss time');
   let n = 0;
   setTestDeps({
     decide: async () => { n++; if (n === 1) throw new Error('rate limited'); return { action: 'none', reason: 'ok' }; },
@@ -313,6 +305,11 @@ test('a failed AI call is tried again next round even when nothing new was said'
   });
   await tick();
   assert.equal(autoState().log[0].kind, 'error');
+  await tick();
+  say('still boss time');
+  await tick(); // too soon: a wrong key or no internet would be asked over and over
+  assert.equal(n, 1);
+  await saveAutoSettings({ enabled: true });
   await tick(); // nothing new, but the last round failed
   assert.equal(n, 2);
   await tick(); // nothing new and the last round worked: skipped
@@ -325,26 +322,87 @@ test('switching the feature off and back on in the profile picks up where it was
   assert.equal(autoState().status, 'Off.');
   featureSwitchedOn();
   assert.match(autoState().status, /^On\./);
-  addTranscript('c1', 'boss time');
+  say('boss time');
   answer({ action: 'open', title: 'Win?', outcomes: ['Yes', 'No'], window_seconds: 60 });
   await tick(true);
   assert.equal(calls.length, 1);
 });
 
-test('transcript lines keep when they were said, at most 30 s back', async () => {
+test('a couple of words are enough: asks while the sentence is still being said', async () => {
   await saveAutoSettings({ enabled: true });
-  const t = Date.now();
-  addTranscript('c1', 'said a moment ago', t - 5000);
-  addTranscript('c1', 'claims to be old', t - 600_000);
-  const lines = autoState().transcript;
-  assert.ok(Math.abs(lines.find((l) => l.text === 'said a moment ago')!.t - (t - 5000)) < 50);
-  assert.ok(lines.find((l) => l.text === 'claims to be old')!.t >= t - 30_000 - 50);
+  answer({ action: 'open', reason: 'Boss fight.', title: 'Beat the boss?', outcomes: ['Yes', 'No'], window_seconds: 60 });
+  say('going', { stage: 'talking' }); // one word: not yet
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(prompts.length, 0);
+  say('going into the boss', { stage: 'talking' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.match(prompts[0], /still talking\] going into the boss/);
+  assert.equal(calls.length, 1);
+  assert.equal(autoState().log[0].kind, 'opened');
+});
+
+test('"when the sentence is finished" waits for the end', async () => {
+  await saveAutoSettings({ enabled: true, openOn: 'sentence' });
+  say('going into the boss', { stage: 'talking' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(prompts.length, 0);
+  say('going into the boss now');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(prompts.length, 1);
+});
+
+test('the AI is not asked while it could do nothing anyway', async () => {
+  await saveAutoSettings({ enabled: true, cooldownMin: 5 });
+  say('boss time');
+  answer({ action: 'open', title: 'Win?', outcomes: ['Yes', 'No'], window_seconds: 60 });
+  await tick();
+  assert.equal(prompts.length, 1);
+  current = { ...current!, status: 'RESOLVED' };
+  say('another boss is right here'); // cooling down
+  await tick();
+  assert.equal(prompts.length, 1);
+  assert.match(autoState().status, /cooling down/);
+  current = fakePrediction('Mine', ['A', 'B']); // the streamer's own
+  say('here we go again');
+  await tick();
+  assert.equal(prompts.length, 1);
+});
+
+test('half a sentence is never proof, and neither is text to speech', async () => {
+  await saveAutoSettings({ enabled: true });
+  say('boss time');
+  answer({ action: 'open', title: 'Beat the boss?', outcomes: ['Yes', 'No'], window_seconds: 60 });
+  await tick(true);
+  say('I beat the boss', { stage: 'talking' });
+  say('viewer says he beat the boss', { tts: true });
+  answer({ action: 'settle', winner: 'Yes', confidence: 1, evidence: ['I beat the boss', 'viewer says he beat the boss'] });
+  await tick(true);
+  assert.deepEqual(calls.slice(1), []);
+  assert.doesNotMatch(prompts[1], /viewer says/);
+  assert.ok(autoState().pending);
+});
+
+test('only the last moments go to the AI', async () => {
+  await saveAutoSettings({ enabled: true, contextSec: 30 });
+  say('said a minute ago', { t: Date.now() - 60_000 });
+  say('said just now');
+  await tick(true);
+  assert.match(prompts[0], /said just now/);
+  assert.doesNotMatch(prompts[0], /a minute ago/);
+});
+
+test('settings from the first beta move to the fast model', () => {
+  const old = cleanAutoSettings({ enabled: true, provider: 'same', claudeModel: 'claude-opus-5-5', memoryMin: 5 });
+  assert.equal(old.provider, 'fast');
+  assert.equal(old.enabled, true);
+  assert.equal(cleanAutoSettings({ provider: 'same', openOn: 'words' }).provider, 'same');
+  assert.equal(cleanAutoSettings({}).enabled, false);
 });
 
 /** Has the AI open one, so it may settle it. */
 async function openOne() {
   await saveAutoSettings({ enabled: true });
-  addTranscript('w', 'next up is the big boss fight');
+  say('next up is the big boss fight');
   answer({ action: 'open', title: 'Will we win?', outcomes: ['Yes', 'No'], window_seconds: 60 });
   await tick(true);
   assert.equal(opened.at(-1)?.id, current!.id); // kept for after a restart
@@ -376,8 +434,7 @@ test('while points are at stake the AI sees no chat, and chat starts no round', 
 test('words said while chat is read out loud never pay out by themselves', async () => {
   await openOne();
   calls = [];
-  reading = true;
-  addTranscript('w', 'the answer is clearly no');
+  say('the answer is clearly no', { tts: true });
   answer({ action: 'settle', winner: 'No', confidence: 1, evidence: ['the answer is clearly no'] });
   await tick(true);
   assert.deepEqual(calls, []);
@@ -387,7 +444,7 @@ test('words said while chat is read out loud never pay out by themselves', async
 
 test('your own words are not written to Activity', async () => {
   await openOne();
-  addTranscript('w', 'yes we finally beat it');
+  say('yes we finally beat it');
   answer({ action: 'settle', winner: 'Yes', confidence: 1, evidence: ['yes we finally beat it'] });
   await tick(true);
   assert.ok(calls.includes('resolve:o1'));
@@ -407,7 +464,7 @@ test('a spammer cannot make the prompt big, and Shared Chat viewers are left out
 test('web addresses and banned words never go up as a prediction', async () => {
   await saveAutoSettings({ enabled: true });
   for (const title of ['Win at evil.gg/free?', 'See www.evil.example', 'https://evil.example']) {
-    addTranscript('w', `talking about ${title}`);
+    say(`talking about ${title}`);
     answer({ action: 'open', title, outcomes: ['Yes', 'No'], window_seconds: 60 });
     await tick(true);
   }
@@ -416,13 +473,40 @@ test('web addresses and banned words never go up as a prediction', async () => {
 
 test('switched off while it thinks, it does not say it is still thinking', async () => {
   let done = () => {};
-  setTestDeps({ decide: () => new Promise((r) => { done = () => r({ action: 'none' }); }), signedIn: () => true, aiProblem: () => null, currentPrediction: () => null, save: async () => {}, spokeSince: () => false });
+  setTestDeps({ decide: () => new Promise((r) => { done = () => r({ action: 'none' }); }), signedIn: () => true, aiProblem: () => null, currentPrediction: () => null, save: async () => {} });
   await saveAutoSettings({ enabled: true });
-  addTranscript('w', 'something is going on');
+  say('something is going on');
   const round = tick(true);
   assert.equal(autoState().busy, true);
   await saveAutoSettings({ enabled: false });
   assert.equal(autoState().busy, false);
   done();
   await round;
+});
+
+test('waiting for the whole sentence never shows the AI half of one', async () => {
+  await saveAutoSettings({ enabled: true, openOn: 'sentence' });
+  say('hello everyone');
+  say('okay I am going to', { stage: 'talking' });
+  answer({ action: 'none' });
+  await tick(true);
+  assert.ok(prompts.at(-1)!.includes('hello everyone') && !prompts.at(-1)!.includes('going to'));
+  await saveAutoSettings({ openOn: 'words' });
+  answer({ action: 'none' });
+  await tick(true);
+  assert.match(prompts.at(-1)!, /still talking\] okay I am going to/);
+});
+
+test('chat alone cannot keep the AI running', async () => {
+  await saveAutoSettings({ enabled: true });
+  onChatForAuto(chat('viewer', 'one'));
+  answer({ action: 'none' });
+  await tick();
+  const n = prompts.length;
+  for (let i = 0; i < 5; i++) { onChatForAuto(chat('viewer', `more ${i}`)); await tick(); }
+  assert.equal(prompts.length, n);
+  say('but your own words do');
+  answer({ action: 'none' });
+  await tick();
+  assert.equal(prompts.length, n + 1);
 });
