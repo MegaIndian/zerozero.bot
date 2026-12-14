@@ -75,6 +75,7 @@ import {
   listRewards,
   listVoices,
   removeFromQueue,
+  spokeSince,
   setCapture,
   skip as ttsSkip,
   stopAll as ttsStopAll,
@@ -99,14 +100,18 @@ import {
   undoChange,
   upsertCounter,
 } from './counters.ts';
+import { initVoice, onVoice, reloadVoice, voiceState, voiceSwitched } from './voice.ts';
+import { actionsState, hearForActions, initVoiceActions, reloadVoiceActions, voiceActionsSwitched } from './voice-actions.ts';
+import { initMinecraft, reloadMinecraft } from './minecraft.ts';
+import { handleVoiceRoutes } from './voice-routes.ts';
 import {
-  addTranscript,
   autoState,
   clearSuggestions,
   featureSwitchedOff as autoSwitchedOff,
   featureSwitchedOn as autoSwitchedOn,
   initAutoPredictions,
   onChatForAuto,
+  onVoiceForAuto,
   reloadAutoPredictions,
   removeSuggestion,
   saveAutoSettings,
@@ -191,7 +196,9 @@ function emit(event: BotEvent) {
     event.type === 'obs-hotkeys' ||
     event.type === 'counters' ||
     event.type === 'autopredict' ||
-    event.type === 'autopredict-line' ||
+    event.type === 'voice' ||
+    event.type === 'voice-line' ||
+    event.type === 'voice-actions' ||
     event.type === 'people' ||
     event.type === 'banned-words'
   ) {
@@ -231,6 +238,12 @@ await initAi(emit);
 // AI auto-Predictions (auto-predictions.ts) needs Predictions on too.
 const autoOn = () => featureOn('autoPredictions') && featureOn('predictions');
 await initAutoPredictions(emit, autoOn);
+// Voice (voice.ts): live text of what you say. Voice actions and, when on, the AI listen to it.
+await initVoice(emit, () => featureOn('voice'), spokeSince);
+await initMinecraft();
+await initVoiceActions(emit, featureOn);
+onVoice(hearForActions);
+onVoice(onVoiceForAuto);
 setLiveSource(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
 // On-stream text and alerts (onstream.ts), shown at /stage.html.
 await initOnStream(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
@@ -314,7 +327,7 @@ function switchProfile(id: string): Promise<void> {
     setActive(id);
     settings = await loadSettings();
     await loadFeatureChoices();
-    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions(), reloadButtons(), reloadChats(), reloadBanned()]);
+    await Promise.all([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions(), reloadVoice(), reloadVoiceActions(), reloadMinecraft(), reloadButtons(), reloadChats(), reloadBanned()]);
     obsProfileChanged();
     resetChangeLog();
     history.length = 0;
@@ -366,6 +379,10 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
           else if (autoOn()) autoSwitchedOn();
         }
         if (f === 'chats') await reloadChats();
+        if (f === 'voice') {
+          voiceSwitched();
+          voiceActionsSwitched();
+        }
         if (f === 'obs') {
           obsProfileChanged();
           applyHotkeys();
@@ -389,6 +406,7 @@ const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/controls', 'controls'],
   ['/api/predictions', 'predictions'],
   ['/api/autopredict', 'autoPredictions'],
+  ['/api/voice', 'voice'],
   ['/api/commands', 'commands'],
   ['/api/timers', 'commands'],
   ['/api/counters', 'counters'],
@@ -445,6 +463,7 @@ const server = createServer(async (req, res) => {
       res.write(`data: ${JSON.stringify(ttsState())}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'obs', ...obsState() })}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'obs-hotkeys', hotkeys: listHotkeys(), status: hotkeyStatus() })}\n\n`);
+      if (featureOn('voice')) for (const st of [voiceState(), actionsState()]) res.write(`data: ${JSON.stringify(st)}\n\n`);
       if (autoOn()) res.write(`data: ${JSON.stringify(autoState())}\n\n`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
       res.write(`data: ${JSON.stringify(chatsState())}\n\n`);
@@ -608,7 +627,9 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
-    // AI auto-Predictions: the window's settings and buttons, and the transcript from the page that listens.
+    if (await handleVoiceRoutes(req, res, url, { allowedChange: allowedChange(req), readBody: () => readBody(req), sendJson })) return;
+
+    // AI auto-Predictions: the window's settings and buttons.
     if (url.pathname.startsWith('/api/autopredict')) {
       if (!featureOn('predictions')) return sendJson(res, 404, { error: 'Turn on Twitch Predictions in this profile first.' });
       if (req.method === 'GET' && url.pathname === '/api/autopredict') return sendJson(res, 200, autoState());
@@ -618,8 +639,6 @@ const server = createServer(async (req, res) => {
         switch (url.pathname) {
           case '/api/autopredict/settings':
             return sendJson(res, 200, await saveAutoSettings(body));
-          case '/api/autopredict/transcript':
-            return sendJson(res, 200, addTranscript(String(body.clientId ?? '').slice(0, 64), String(body.text ?? ''), Number(body.spokenAt)));
           case '/api/autopredict/settle':
             await settleByHand(body.outcomeId ? String(body.outcomeId) : null, String(body.predictionId ?? ''));
             return sendJson(res, 200, autoState());

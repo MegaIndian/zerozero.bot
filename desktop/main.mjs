@@ -148,7 +148,8 @@ function showWindow() {
     backgroundColor: '#111116',
     autoHideMenuBar: true,
     icon: ICONS + 'icon.png',
-    webPreferences: WEB_PREFS,
+    // Voice listens in this window: it must not slow down behind a full-screen game.
+    webPreferences: { ...WEB_PREFS, backgroundThrottling: false },
   });
 
   win.on('close', (event) => {

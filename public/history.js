@@ -379,6 +379,7 @@
       f['viewer-history'] && `${f['viewer-history'].toLocaleString()} viewer count${f['viewer-history'] === 1 ? '' : 's'}`,
       f.activity && `${f.activity.toLocaleString()} sub, follow and ban event${f.activity === 1 ? '' : 's'}`,
       f['stream-info'] && `${f['stream-info'].toLocaleString()} title change${f['stream-info'] === 1 ? '' : 's'}`,
+      f.transcript && `${f.transcript.toLocaleString()} line${f.transcript === 1 ? '' : 's'} of what you said`,
     ].filter(Boolean);
     const no = el('button', { type: 'button', textContent: 'Cancel' });
     const yes = el('button', { type: 'button', className: 'danger', textContent: `Delete this ${what}` });

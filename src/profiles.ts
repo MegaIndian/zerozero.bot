@@ -1,6 +1,6 @@
 // Profiles, like OBS profiles: one app, and a Profile menu to switch between setups.
 //
-// A profile holds its own channels, chat commands, counters, chat buttons, other people's chats, timed messages, Ask AI settings,
+// A profile holds its own channels, chat commands, counters, chat buttons, other people's chats, timed messages, Ask AI settings, voice actions,
 // on-stream text and alerts, TTS settings, OBS hotkeys, and feature switches. Switching swaps all of that in place; the app keeps running.
 // Sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat, notes
 // on people and the activity log belong to the app and are the same in every profile.
@@ -69,6 +69,9 @@ export const PROFILE_FILES = [
   'chat-buttons.json',
   'other-chats.json',
   'banned-words.json',
+  'voice.json',
+  'voice-actions.json',
+  'minecraft.json',
 ];
 
 // ---- The list --------------------------------------------------------------------------
@@ -288,6 +291,7 @@ export const FEATURES = {
   tts: { label: 'Text to speech (TTS)', stage: 'new' },
   obs: { label: 'OBS scenes and hotkeys', stage: 'new' },
   counters: { label: 'Counters chat can change', stage: 'new' },
+  voice: { label: 'Voice (live text, transcript and voice actions)', stage: 'new' },
   autoPredictions: { label: 'AI auto-Predictions', stage: 'new' },
   people: { label: 'Notes on people and your own chat buttons', stage: 'new' },
   chats: { label: 'Other people’s chats next to yours', stage: 'new' },
