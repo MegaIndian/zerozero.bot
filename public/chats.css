@@ -36,3 +36,7 @@
 /* /?chat=<id>: one tab in its own window */
 body.solo-chat #sidebar, body.solo-chat #bar, body.solo-chat #chats { display: none; }
 body.solo-chat #main.has-chats #mod-result { top: 12px; }
+
+/* The overlay, when its link picked a friend's or a combined chat */
+body.overlay #chats-note { display: none; }
+body.overlay .chat-tag { color-scheme: dark; text-shadow: none; background: rgba(0, 0, 0, .6); }
