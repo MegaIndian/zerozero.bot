@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { profileDataDir } from './settings.ts';
 import { bot, hasScope, helix, onAuthChange, signedInUser } from './twitch-auth.ts';
 import { normalizeTwitchChannel } from './twitch.ts';
+import { findBanned } from './banned-words.ts';
 import type { ChatMessage, Emit, Platform } from './types.ts';
 
 export type Permission = 'everyone' | 'subs' | 'mods' | 'streamer';
@@ -257,6 +258,8 @@ async function broadcasterId(login: string, call: typeof helix): Promise<string>
 
 /** Posts a message in the Twitch channel being read, as the bot account or your main account. */
 export async function sendTwitchChat(message: string): Promise<void> {
+  // The word itself stays out of the error: it can show in the chat window while that is on stream.
+  if (findBanned(message)) throw new Error('Not posted: it has a word on your banned list.');
   const s = sender();
   if (!s) throw new Error('Connect a Twitch account in Commands so the bot can post replies.');
   const channel = normalizeTwitchChannel(twitchChannel());

@@ -31,6 +31,7 @@
     activity: '#open-activity',
     tts: '#open-tts',
     obs: '#open-obs',
+    bannedWords: '#open-banned',
   };
 
   function apply(s) {

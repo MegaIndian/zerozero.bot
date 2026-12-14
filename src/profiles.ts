@@ -65,6 +65,7 @@ export const PROFILE_FILES = [
   'hotkeys.json',
   'obs-stage.json',
   'counters.json',
+  'banned-words.json',
 ];
 
 // ---- The list --------------------------------------------------------------------------
@@ -245,6 +246,7 @@ export const FEATURES = {
   tts: { label: 'Text to speech (TTS)', stage: 'new' },
   obs: { label: 'OBS scenes and hotkeys', stage: 'new' },
   counters: { label: 'Counters chat can change', stage: 'new' },
+  bannedWords: { label: 'Banned words (kept off your stream)', stage: 'new' },
 } satisfies Record<string, Feature>;
 
 export type FeatureId = keyof typeof FEATURES;

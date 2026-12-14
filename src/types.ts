@@ -37,6 +37,10 @@ export interface ChatMessage {
   rewardId?: string;
   /** Twitch Shared Chat: typed in the partner's channel, not this one. */
   otherChannel?: boolean;
+  /** Set when a banned word (banned-words.ts) hit this message: the term it matched. */
+  banned?: string;
+  /** Set when the message is kept off the overlay and alerts; the app still shows it, folded. */
+  hidden?: string;
 }
 
 export type StreamEventType = 'sub' | 'resub' | 'gift' | 'bits' | 'raid' | 'superchat' | 'member';
@@ -63,9 +67,9 @@ export interface ViewersEvent {
   count: number | null;
 }
 
-/** Twitch sign-in, prediction, chat-command, Ask AI, activity, TTS and OBS updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts, obs.ts, hotkeys.ts, counters.ts). */
+/** Twitch sign-in, prediction, chat-command, Ask AI, activity, TTS and OBS updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts, obs.ts, hotkeys.ts, counters.ts, banned-words.ts). */
 export interface OtherEvent {
-  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log' | 'obs' | 'obs-hotkeys' | 'counters';
+  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log' | 'obs' | 'obs-hotkeys' | 'counters' | 'banned-words';
   [key: string]: unknown;
 }
 
