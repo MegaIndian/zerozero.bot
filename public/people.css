@@ -15,6 +15,10 @@
 .note-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-head .x { background: transparent; border: 0; color: var(--muted-foreground); padding: 3px 6px; }
 #note-card .note-list { max-height: 200px; overflow-y: auto; }
+#note-past { margin-bottom: 8px; }
+#note-card #note-past .note-list { max-height: 150px; }
+#note-past summary { cursor: pointer; color: var(--warning); }
+#note-nopast { margin: 0 0 8px; }
 #note-card .error { margin: 6px 0 0; }
 #note-card .row { margin-top: 8px; }
 

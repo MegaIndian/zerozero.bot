@@ -12,6 +12,7 @@ import { dataDir, profileDataDir } from './settings.ts';
 import { fill, sendState, sendTwitchChat } from './commands.ts';
 import { bumpCounter, countersState, whenFree } from './counters.ts';
 import { MOD_LIMITS, moderate } from './moderation.ts';
+import { loadRemovals } from './activity.ts';
 import type { Emit, Platform } from './types.ts';
 
 export interface Note {
@@ -54,7 +55,7 @@ export interface Target {
   user: string;
 }
 
-export const PEOPLE_LIMITS = { labelMax: 20, textMax: 500, buttons: 8, noteMax: 500, notesEach: 50, people: 5000 };
+export const PEOPLE_LIMITS = { labelMax: 20, textMax: 500, buttons: 8, noteMax: 500, notesEach: 50, people: 5000, pastShown: 50 };
 
 const ACTIONS: ButtonAction[] = ['say', 'timeout', 'note', 'counter'];
 
@@ -160,6 +161,19 @@ export async function removeNote(raw: any): Promise<void> {
   const notes = old?.notes.filter((n) => n.id !== raw?.id) ?? [];
   if (!old || notes.length === old.notes.length) throw new Error('That note was already removed.');
   await setPerson(keyOf(t), notes.length ? { ...old, notes } : null);
+}
+
+// ---------- what happened to them before ----------
+
+const YEAR = 365 * 86_400_000;
+
+/** Their bans, timeouts and unbans of the past year, from the Activity list: how many of each, and the newest ones. */
+export async function pastRemovals(raw: any) {
+  const all = await loadRemovals(cleanTarget(raw), twitchChannel(), Date.now() - YEAR);
+  const count = { timeout: 0, ban: 0, unban: 0 };
+  for (const a of all) count[a.kind as keyof typeof count]++;
+  const items = all.slice(0, PEOPLE_LIMITS.pastShown).map(({ id, kind, time, duration, reason, moderator }) => ({ id, kind, time, duration, reason, moderator }));
+  return { count, items };
 }
 
 // ---------- the streamer's own buttons ----------
