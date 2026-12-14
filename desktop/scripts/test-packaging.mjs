@@ -19,7 +19,7 @@ try {
   await asar.createPackage(src, archive);
   assert.equal(asar.extractFile(archive, 'example.txt').toString(), 'example');
   assert.equal(asar.extractFile(archive, '.included').toString(), 'dot');
-  const pattern = src.replaceAll('\\', '/') + '/*.txt';
+  const pattern = join(src, '*.txt');
   await promisify(rimraf)(pattern);
   assert.deepEqual(await readdir(src), ['.included']);
   rimraf.sync(src);

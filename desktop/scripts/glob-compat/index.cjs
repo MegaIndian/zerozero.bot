@@ -6,4 +6,5 @@ const { callbackify } = require('node:util');
 const optionsFor = (options) => ({ windowsPathsNoEscape: process.platform === 'win32', ...options });
 const glob = callbackify((pattern, options) => modern.glob(pattern, optionsFor(options)));
 const sync = (pattern, options) => modern.globSync(pattern, optionsFor(options));
-module.exports = Object.assign(glob, { glob, sync, hasMagic: modern.hasMagic });
+const hasMagic = (pattern, options) => modern.hasMagic(pattern, optionsFor(options));
+module.exports = Object.assign(glob, { glob, sync, hasMagic });

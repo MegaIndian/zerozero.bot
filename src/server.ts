@@ -162,7 +162,7 @@ let changingProfile = false;
 let loadedProfile: string | null = activeProfile().id;
 
 function emit(event: BotEvent) {
-  if (event.type === 'chat' && (changingProfile || !loadedProfile)) return;
+  if (event.type === 'chat' && !loadedProfile) return;
   // Banned words (banned-words.ts): saved chat keeps the original; everything shown, read out
   // or acted on gets the screened copy. `quiet` = it must not set off anything in the app.
   let quiet = false;
@@ -214,7 +214,7 @@ function emit(event: BotEvent) {
     if (history.length > HISTORY_SIZE) history.shift();
   }
   sendToPages(event);
-  if (event.type === 'chat' && !quiet && featureOn('commands')) {
+  if (event.type === 'chat' && !changingProfile && !quiet && featureOn('commands')) {
     handleChat(event);
     noteChat(event);
   }
@@ -326,13 +326,14 @@ function profileState() {
 let switching: Promise<void> = Promise.resolve();
 
 /** Switches the whole app to another profile, in place: nothing restarts or reconnects but chat. */
-function switchProfile(id: string): Promise<void> {
+function switchProfile(target: string | (() => string)): Promise<void> {
   const attempt = switching.then(async () => {
-    if (loadedProfile === id && activeProfile().id === id) return;
+    if (loadedProfile === target && activeProfile().id === target) return;
     changingProfile = true;
     try {
       await flushTimers();
       await flushCommands();
+      const id = typeof target === 'string' ? target : target();
       setActive(id);
       loadedProfile = null; // A partial reload must remain retryable, even for the same ID.
       settings = await loadSettings();
@@ -366,12 +367,13 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         await switchProfile(String(body.id ?? ''));
         break;
       case '/api/profiles/create': {
-        const p = createProfile({
+        const create = () => createProfile({
           label: String(body.label ?? ''),
           copyFrom: body.copyFrom ? String(body.copyFrom) : undefined,
           newFeaturesOn: Boolean(body.newFeaturesOn),
         });
-        if (body.switchTo !== false) await switchProfile(p.id);
+        if (body.switchTo === false) create();
+        else await switchProfile(() => create().id);
         break;
       }
       case '/api/profiles/update':
