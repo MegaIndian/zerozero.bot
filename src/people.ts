@@ -8,8 +8,8 @@
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { dataDir, profileDataDir } from './settings.ts';
-import { fill, sendState, sendTwitchChat } from './commands.ts';
+import { dataDir, featureOn, profileDataDir } from './settings.ts';
+import { listCommands, fill, sendState, sendTwitchChat } from './commands.ts';
 import { bumpCounter, countersState, whenFree } from './counters.ts';
 import { MOD_LIMITS, moderate } from './moderation.ts';
 import { loadRemovals } from './activity.ts';
@@ -31,11 +31,10 @@ export interface Person {
   notes: Note[];
 }
 
-export type ButtonAction = 'say' | 'timeout' | 'note' | 'counter';
+export type ButtonAction = 'say' | 'timeout' | 'note' | 'counter' | 'command';
 
-export interface ChatButton {
-  id: string;
-  label: string;
+interface Step {
+  commandId?: string;
   action: ButtonAction;
   /** What the bot says, the timeout's reason, or the note. Fill-ins work in all three. */
   text: string;
@@ -44,6 +43,13 @@ export interface ChatButton {
   /** 'counter': which one, and 1 or -1. */
   counterId: string;
   by: 1 | -1;
+}
+
+// Keep the first step in its original fields so existing buttons still work.
+export interface ChatButton extends Step {
+  id: string;
+  label: string;
+  more: Step[];
   /** Times it was pressed, for {count}. */
   uses: number;
 }
@@ -55,9 +61,9 @@ export interface Target {
   user: string;
 }
 
-export const PEOPLE_LIMITS = { labelMax: 20, textMax: 500, buttons: 8, noteMax: 500, notesEach: 50, people: 5000, pastShown: 50 };
+export const PEOPLE_LIMITS = { labelMax: 20, textMax: 500, buttons: 8, steps: 5, noteMax: 500, notesEach: 50, people: 5000, pastShown: 50 };
 
-const ACTIONS: ButtonAction[] = ['say', 'timeout', 'note', 'counter'];
+const ACTIONS: ButtonAction[] = ['say', 'timeout', 'note', 'counter', 'command'];
 
 let buttons: ChatButton[] = [];
 let people = new Map<string, Person>();
@@ -183,6 +189,16 @@ export function cleanButton(raw: any, existing?: ChatButton): ChatButton {
   const label = String(raw?.label ?? '').trim();
   if (!label) throw new Error('Give the button a name.');
   if (label.length > PEOPLE_LIMITS.labelMax) throw new Error(`The name is too long (${PEOPLE_LIMITS.labelMax} characters max).`);
+  const more = raw.more === undefined ? [] : raw.more;
+  if (!Array.isArray(more) || more.length >= PEOPLE_LIMITS.steps) {
+    throw new Error(`Use up to ${PEOPLE_LIMITS.steps} actions per button.`);
+  }
+  const steps = [raw, ...more].map(cleanStep);
+  if (steps.slice(0, -1).some((s) => s.action === 'timeout')) throw new Error('Put the timeout last.');
+  return { id: existing?.id ?? randomUUID(), label, uses: existing?.uses ?? 0, ...steps[0], more: steps.slice(1) };
+}
+
+function cleanStep(raw: any): Step {
   if (!ACTIONS.includes(raw?.action)) throw new Error('Pick what the button does.');
   const action = raw.action as ButtonAction;
   const text = String(raw?.text ?? '').trim();
@@ -195,15 +211,15 @@ export function cleanButton(raw: any, existing?: ChatButton): ChatButton {
   }
   const counterId = action === 'counter' ? String(raw?.counterId ?? '').slice(0, 64) : '';
   if (action === 'counter' && !counterId) throw new Error('Pick a counter.');
+  const commandId = action === 'command' ? String(raw.commandId ?? '').slice(0, 64) : undefined;
+  if (action === 'command' && !commandId) throw new Error('Pick a command.');
   return {
-    id: existing?.id ?? randomUUID(),
-    label,
+    commandId,
     action,
-    text: action === 'counter' ? '' : text,
+    text: action === 'counter' || action === 'command' ? '' : text,
     seconds,
     counterId,
     by: Number(raw?.by) === -1 ? -1 : 1,
-    uses: existing?.uses ?? 0,
   };
 }
 
@@ -230,17 +246,70 @@ export async function upsertButton(raw: any): Promise<ChatButton> {
 
 export const deleteButton = (id: string): Promise<void> => setButtons(buttons.filter((b) => b.id !== id));
 
+const availableCommands = () => featureOn('commands')
+  ? listCommands().filter((c) => c.enabled && c.platforms.includes('twitch'))
+  : [];
+
+function replyFor(step: Step) {
+  if (step.action !== 'command') return step.text;
+  const cmd = availableCommands().find((c) => c.id === step.commandId);
+  if (!cmd) throw new Error('Choose an enabled Twitch command in People.');
+  return cmd.response;
+}
+
+const running = new Set<string>();
+
 /** Runs a button on the person it was pressed on. Only the app window can call this, never chat. */
 export async function pressButton(raw: any): Promise<{ result: string; undo: boolean }> {
   const button = buttons.find((b) => b.id === raw?.id);
   if (!button) throw new Error('That button was deleted.');
   const target = cleanTarget(raw);
+  if (running.has(button.id)) throw new Error('That button is still running.');
+  running.add(button.id);
+  try {
+    return await runButton(button, target);
+  } finally {
+    running.delete(button.id);
+  }
+}
+
+async function runButton(button: ChatButton, target: Target) {
   const uses = button.uses + 1;
-  const text = fill(button.text, { user: target.user, args: [], uses, platform: target.platform, channel: twitchChannel() });
+  const steps = [button, ...button.more];
+  const profile = profileDataDir();
+  // Reject an incompatible button before any earlier action can take effect.
+  for (const step of steps) {
+    if (target.platform === 'youtube' && ['say', 'command'].includes(step.action)) {
+      throw new Error('The bot can’t post in YouTube chat yet, so this button works on Twitch messages only.');
+    }
+    if (step.action === 'counter' && !countersState().counters.some((c) => c.id === step.counterId)) {
+      throw new Error('That counter was deleted or counters are switched off. Edit the button to pick another.');
+    }
+    replyFor(step);
+  }
+  const results: string[] = [];
+  for (const step of steps) {
+    try {
+      if (profile !== profileDataDir() || !buttons.includes(button)) throw new Error('The profile or button changed.');
+      const text = fill(replyFor(step), { user: target.user, args: [], uses, platform: target.platform, channel: twitchChannel() });
+      results.push(await runStep(step, target, text));
+    } catch (err) {
+      if (!results.length) throw err;
+      throw new Error(`Stopped at action ${results.length + 1}. Already done: ${results.join(' · ')}. ${(err as Error).message}`);
+    }
+  }
+  if (profile === profileDataDir() && buttons.includes(button)) {
+    buttons = buttons.map((b) => b === button ? { ...b, uses } : b);
+    await write('buttons', buttons).catch(() => {}); // Actions already succeeded.
+  }
+  return { result: results.join(' · '), undo: steps.at(-1)?.action === 'timeout' };
+}
+
+async function runStep(button: Step, target: Target, text: string): Promise<string> {
   let result = '';
   switch (button.action) {
+    case 'command':
     case 'say':
-      if (target.platform === 'youtube') throw new Error('The bot can’t post in YouTube chat yet, so this button works on Twitch messages only.');
       if (!text) throw new Error('The message came out empty.');
       await sendTwitchChat(text);
       result = `Posted: ${text}`;
@@ -260,10 +329,7 @@ export async function pressButton(raw: any): Promise<{ result: string; undo: boo
       break;
     }
   }
-  // It already worked: a count that can't be saved must not look like a failed button.
-  buttons = buttons.map((b) => (b.id === button.id ? { ...b, uses: b.uses + 1 } : b));
-  write('buttons', buttons).catch(() => {});
-  return { result, undo: button.action === 'timeout' };
+  return result;
 }
 
 // ---------- for the window ----------
@@ -272,6 +338,7 @@ export const peopleState = () => ({
   buttons,
   people: [...people.values()],
   counters: countersState().counters.map((c) => ({ id: c.id, name: c.name })),
+  commands: availableCommands().map(({ id, trigger }) => ({ id, trigger })),
   canPost: sendState().canSend,
   limits: PEOPLE_LIMITS,
 });

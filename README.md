@@ -93,13 +93,15 @@ Hover a message and two more things sit next to Time out and Ban. (A new feature
 - **Past timeouts and bans:** the same card says "Timed out twice, banned once in the past year". Click that line for the dates, lengths, reasons and which mod did it. It reads the [Activity](#activity-subs-gifts-follows-bans) list, so it knows only what happened while the app was open. On YouTube it says **Removed by a mod**, because YouTube doesn't tell the app whether it was a ban or a timeout.
 - **Your own buttons:** open **People** in the sidebar, then **+ New button**. Make up to 8. A button can:
   - **say something in Twitch chat**, like `Welcome in, {user}!`
+  - **post a saved Twitch command reply** with the selected viewer as both `{user}` and `{target}`. This uses the enabled command’s current wording and the button’s press count.
   - **time them out** for the length you pick, with a reason
   - **add a note** you write often, like `Warned about spoilers`
   - **change a [counter](#counters)** by 1
+- Choose **+ Add action** to run up to five actions in order. For example, add a private note, post a reminder, then time the viewer out for ten minutes. Put the timeout last. **Undo** only lifts the timeout. If an action fails, the button stops and tells you which actions already ran.
 - **Fill-ins:** `{user}` (the person you pressed it on), `{platform}`, `{channel}`, `{count}` (times pressed), `{random:a|b|c}`, and any counter, like `{deaths}`.
 - Your buttons work in one click. When chat is too narrow for them all (an OBS dock, or with a panel open), they and Note sit under **⋯**. Chat holds still while your mouse is on the buttons, so a new message can't move someone else under it.
 - **People → Notes** lists everyone you have a note on, with a search box.
-- The bot can't post in YouTube chat yet, so "say" buttons are greyed out on YouTube messages. The rest work there.
+- The bot can't post in YouTube chat yet, so buttons with a message or command reply are greyed out on YouTube messages. The rest work there.
 - **Only you see notes.** They never show on the overlay or in chat, and Ask AI can't read them.
 
 ### Other people's chats next to yours

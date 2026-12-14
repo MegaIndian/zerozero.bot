@@ -71,8 +71,8 @@
     if (!strip.noteOnly(row)) {
       for (const b of state.buttons) {
         const x = button(b.label, () => press(b, row), 'own');
-        x.title = describe(b);
-        if (b.action === 'say' && row.dataset.platform === 'youtube') {
+        x.title = `${row.dataset.user} — ${describe(b)}`;
+        if (row.dataset.platform === 'youtube' && stepsOf(b).some((s) => ['say', 'command'].includes(s.action))) {
           x.disabled = true;
           x.title = 'The bot can’t post in YouTube chat yet';
         }
@@ -99,7 +99,15 @@
     const [size, unit] = UNITS.find(([s]) => seconds % s === 0);
     return { n: seconds / size, size, text: `${seconds / size} ${seconds === size ? unit.slice(0, -1) : unit}` };
   }
+  const stepsOf = (b) => [b, ...(b.more || [])];
   function describe(b) {
+    return stepsOf(b).map(describeStep).join(' → ');
+  }
+  function describeStep(b) {
+    if (b.action === 'command') {
+      const cmd = state.commands.find((c) => c.id === b.commandId);
+      return cmd ? `Posts the ${cmd.trigger} reply for this viewer` : 'Choose an enabled Twitch command';
+    }
     if (b.action === 'say') return `Says in Twitch chat: ${b.text}`;
     if (b.action === 'timeout') return `Times them out for ${lengthOf(b.seconds).text}${b.text ? `, reason: ${b.text}` : ''}`;
     if (b.action === 'note') return `Adds a note to them: ${b.text}`;
@@ -234,20 +242,29 @@
       <button type="button" role="tab" data-tab="notes">Notes</button>
     </div>
     <section id="ppl-buttons">
-      <p class="hint">Your own buttons, next to Time out and Ban when you hover a chat message. One can greet someone by name, time them out with a reason, add a note you write often, or move a counter.</p>
+      <p class="hint">Your own buttons, next to Time out and Ban when you hover a chat message. Run up to five actions in order. Put a timeout last. Undo only reverses the timeout.</p>
       <div id="btn-list" class="cmd-list"></div>
       <div class="row"><button type="button" class="primary" id="btn-new">+ New button</button></div>
     </section>
     <form id="btn-form" hidden>
       <label>Name on the button <input name="label" maxlength="20" placeholder="Welcome" autocomplete="off" required></label>
+      <div id="btn-steps"></div>
+      <button type="button" id="btn-add">+ Add action</button>
+      <p class="hint">Actions run in order. Put a timeout last. Undo only reverses the timeout.</p>
+      <template id="btn-step">
+      <fieldset>
+      <legend></legend>
       <label>What it does
         <select name="action">
           <option value="say">Say something in Twitch chat</option>
+          <option value="command">Post a saved command reply in Twitch chat</option>
           <option value="timeout">Time them out</option>
           <option value="note">Add a note to them</option>
           <option value="counter">Change a counter</option>
         </select>
       </label>
+      <label data-for="command">Command <select name="commandId"></select></label>
+      <p class="hint" data-for="command">Enable a Twitch reply in Commands to use it here. Both {user} and {target} mean the selected viewer.</p>
       <div class="tmr-grid" data-for="timeout">
         <label>How long <input name="howLong" type="number" min="1" max="1209600" step="1" value="10"></label>
         <label>Unit <select name="unit"><option value="1">seconds</option><option value="60" selected>minutes</option><option value="3600">hours</option><option value="86400">days</option></select></label>
@@ -256,11 +273,14 @@
         <label>Counter <select name="counterId"></select></label>
         <label>Change <select name="by"><option value="1">Add 1</option><option value="-1">Take 1 off</option></select></label>
       </div>
-      <p class="hint" data-for="counter" id="btn-no-counters">No counters yet. Make one in Commands, on the Counters tab.</p>
+      <p class="hint" data-for="counter" data-empty>No counters yet. Make one in Commands, on the Counters tab.</p>
       <div data-for="say timeout note">
-        <label><span id="btn-text-label"></span> <textarea name="text" rows="2" maxlength="500"></textarea></label>
-        <div class="cmd-vars" id="btn-vars" aria-label="Insert a fill-in"></div>
+        <label><span data-label></span> <textarea name="text" rows="2" maxlength="500"></textarea></label>
+        <div class="cmd-vars" data-vars aria-label="Insert a fill-in"></div>
       </div>
+      <button type="button" class="remove-step">Remove action</button>
+      </fieldset>
+      </template>
       <div class="row"><button type="button" id="btn-cancel">Cancel</button><button class="primary">Save button</button></div>
     </form>
     <section id="ppl-notes">
@@ -330,57 +350,85 @@
     timeout: ['Reason (they can see it on Twitch; leave empty for none)', 'Spoilers'],
     note: ['The note', 'Warned about spoilers'],
   };
-  function syncForm() {
-    const action = form.elements.action.value;
-    for (const n of form.querySelectorAll('[data-for]')) n.hidden = !n.dataset.for.split(' ').includes(action);
-    $('btn-no-counters').hidden = action !== 'counter' || state.counters.length > 0;
-    if (TEXT[action]) {
-      $('btn-text-label').textContent = TEXT[action][0];
-      form.text.placeholder = TEXT[action][1];
-    }
+  const steps = $('btn-steps');
+  function numberSteps() {
+    [...steps.children].forEach((box, i) => {
+      const timeout = box.elements.action.querySelector('[value="timeout"]');
+      timeout.disabled = box !== steps.lastElementChild;
+      box.querySelector('legend').textContent = `Action ${i + 1}`;
+      box.querySelector('.remove-step').hidden = steps.children.length === 1;
+    });
+    $('btn-add').disabled = steps.children.length >= state.limits.steps;
   }
+
+  function addStep(step = {}) {
+    const box = $('btn-step').content.firstElementChild.cloneNode(true);
+    const f = box.elements;
+    f.counterId.replaceChildren(...state.counters.map((c) => new Option(c.name, c.id)));
+    f.commandId.replaceChildren(new Option(state.commands.length ? 'Choose a command' : 'No enabled Twitch commands', ''),
+      ...state.commands.map((c) => new Option(c.trigger, c.id)));
+    if (step.counterId) f.counterId.value = step.counterId;
+    if (step.commandId) f.commandId.value = step.commandId;
+    f.action.value = step.action || 'say';
+    f.text.value = step.text || '';
+    f.by.value = String(step.by || 1);
+    const len = lengthOf(step.seconds || 600);
+    f.howLong.value = len.n;
+    f.unit.value = String(len.size);
+    function sync() {
+      const action = f.action.value;
+      for (const n of box.querySelectorAll('[data-for]')) n.hidden = !n.dataset.for.split(' ').includes(action);
+      f.commandId.required = action === 'command';
+      f.howLong.disabled = action !== 'timeout';
+      box.querySelector('[data-empty]').hidden = action !== 'counter' || state.counters.length > 0;
+      if (TEXT[action]) {
+        box.querySelector('[data-label]').textContent = TEXT[action][0];
+        f.text.placeholder = TEXT[action][1];
+      }
+    }
+    f.action.onchange = () => {
+      // A private note must never become a public reply by changing the action.
+      f.text.value = '';
+      sync();
+    };
+    for (const [token, what] of [...VARS, ...state.counters.map((c) => [`{${c.name}}`, `the counter ${c.name}`])]) {
+      const chip = button(token, () => {
+        f.text.setRangeText(token, f.text.selectionStart, f.text.selectionEnd, 'end');
+        f.text.focus();
+      }, 'chip');
+      chip.title = `Insert ${what}`;
+      box.querySelector('[data-vars]').append(chip);
+    }
+    box.querySelector('.remove-step').onclick = () => { box.remove(); numberSteps(); };
+    const last = steps.lastElementChild;
+    if (last?.elements.action.value === 'timeout') last.before(box);
+    else steps.append(box);
+    sync();
+    numberSteps();
+    f.action.focus();
+  }
+  $('btn-add').onclick = () => addStep();
   function openForm(b) {
     editing = b;
     showError('');
-    form.reset();
-    form.counterId.replaceChildren(...state.counters.map((c) => el('option', { value: c.id, textContent: c.name })));
-    $('btn-vars').replaceChildren(...[...VARS, ...state.counters.map((c) => [`{${c.name}}`, `the counter ${c.name}`])].map(([token, what]) => {
-      const chip = button(token, () => {
-        const t = form.text;
-        t.setRangeText(token, t.selectionStart, t.selectionEnd, 'end');
-        t.focus();
-      }, 'chip');
-      chip.title = `Insert ${what}`;
-      return chip;
-    }));
-    if (b.id) {
-      form.label.value = b.label;
-      form.elements.action.value = b.action;
-      form.text.value = b.text;
-      form.by.value = String(b.by);
-      if (b.counterId) form.counterId.value = b.counterId;
-      const len = lengthOf(b.seconds);
-      form.howLong.value = len.n;
-      form.unit.value = String(len.size);
-    }
-    syncForm();
+    form.label.value = b.label || '';
+    steps.replaceChildren();
+    stepsOf(b).forEach(addStep);
     render();
     form.label.focus();
   }
-  form.addEventListener('change', syncForm);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const f = form.elements;
+    const [first, ...more] = [...steps.children].map(({ elements: f }) => ({
+      action: f.action.value,
+      text: f.text.value,
+      seconds: Number(f.howLong.value) * Number(f.unit.value),
+      counterId: f.counterId.value,
+      commandId: f.commandId.value,
+      by: Number(f.by.value),
+    }));
     try {
-      await post('button', {
-        id: editing.id,
-        label: f.label.value,
-        action: f.action.value,
-        text: f.text.value,
-        seconds: Number(f.howLong.value) * Number(f.unit.value),
-        counterId: f.counterId.value,
-        by: Number(f.by.value),
-      });
+      await post('button', { id: editing.id, label: form.label.value, ...first, more });
       editing = null;
       showError('');
       render();

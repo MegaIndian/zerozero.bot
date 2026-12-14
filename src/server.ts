@@ -699,7 +699,7 @@ const server = createServer(async (req, res) => {
         }
       }
       if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = JSON.parse((await readBody(req, url.pathname === '/api/people/button' ? 24000 : 10000)) || '{}');
       let done = {};
       try {
         switch (url.pathname) {
