@@ -245,6 +245,7 @@ export const FEATURES = {
   tts: { label: 'Text to speech (TTS)', stage: 'new' },
   obs: { label: 'OBS scenes and hotkeys', stage: 'new' },
   counters: { label: 'Counters chat can change', stage: 'new' },
+  popouts: { label: 'Pop-out windows and Game overlay', stage: 'new' },
 } satisfies Record<string, Feature>;
 
 export type FeatureId = keyof typeof FEATURES;

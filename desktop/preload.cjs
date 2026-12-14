@@ -8,3 +8,24 @@ contextBridge.exposeInMainWorld('zzbDesktopUpdate', {
   check: () => ipcRenderer.invoke('zzb-update', 'check'),
   install: () => ipcRenderer.invoke('zzb-update', 'install'),
 });
+
+// The little the chat screen may ask of the desktop app about pop-outs (public/popout.js).
+// Sandboxed: only these calls reach the app, nothing else from Node or Electron.
+contextBridge.exposeInMainWorld('zzbDesktop', {
+  // Close a pop-out window (the main window's Bring back).
+  closePopout: (panel) => ipcRenderer.send('popout:close', String(panel)),
+  // This pop-out window's "Always on top".
+  getAlwaysOnTop: () => ipcRenderer.invoke('popout:get-on-top'),
+  setAlwaysOnTop: (on) => ipcRenderer.send('popout:set-on-top', Boolean(on)),
+  // Game overlay (Chat pop-out): see-through and click-through, over a game.
+  getOverlay: () => ipcRenderer.invoke('popout:get-overlay'),
+  setOverlay: (on) => ipcRenderer.send('popout:set-overlay', Boolean(on)),
+  setOverlayOpacity: (pct) => ipcRenderer.send('popout:set-opacity', Number(pct)),
+  // Where the overlay's own control is; the app lets the mouse reach it while it's over it,
+  // and says so (onOverlayHover), so the page can open it.
+  setControlRect: (r) => ipcRenderer.send('popout:control-rect', { x: +r.x, y: +r.y, width: +r.width, height: +r.height }),
+  onOverlayHover: (fn) => ipcRenderer.on('popout:hover', (_event, over) => fn(Boolean(over))),
+  // The global key that turns Game overlay on and off (Channels).
+  getOverlayHotkey: () => ipcRenderer.invoke('overlay:get-hotkey'),
+  setOverlayHotkey: (combo) => ipcRenderer.invoke('overlay:set-hotkey', String(combo)),
+});

@@ -53,6 +53,7 @@ There is no build step. `npm test` runs the unit tests in `test/` with Node's bu
 | `src/profiles.ts`, `src/settings.ts` | Profiles, `FEATURES`, app-data folders |
 | `src/secrets.ts`, `src/keys.ts` | Password store |
 | `public/` | One page per window; `stage.html` and `?overlay=1` are what OBS shows |
+| `public/popout.js` | Chat and Activity in windows of their own (`/?popout=chat`) and the Game overlay; the desktop side is in `desktop/main.mjs` |
 | `desktop/` | Electron app, tray, auto-update, installer build |
 | `.github/workflows/`, `.github/scripts/` | PR checks + PR bot (labels, comments; no `pull_request_target`), issue labels, release build |
 

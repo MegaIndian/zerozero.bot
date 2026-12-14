@@ -4,7 +4,8 @@
 // is reopened when the app starts. Channels and Overlays dock too; only the
 // small profile forms stay popups.
 (() => {
-  if (new URLSearchParams(location.search).has('overlay')) return;
+  const params = new URLSearchParams(location.search);
+  if (params.has('overlay') || params.has('popout')) return; // a pop-out is one panel by itself
 
   const KEY = 'zzb.panel';
   const store = {
