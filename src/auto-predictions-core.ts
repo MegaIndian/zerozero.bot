@@ -109,6 +109,8 @@ export interface Line {
   /** When it was said or typed (ms). */
   t: number;
   text: string;
+  /** Chat was being read out at the time, so these may be a viewer's words. */
+  readOut?: boolean;
 }
 
 /** Lowercase words only, so "OK, I WON!" matches "ok i won". */
@@ -134,6 +136,13 @@ export interface SettleResult {
 /** Shortest proof line that counts, in words. "yes" or "i won" alone proves nothing. */
 export const PROOF_MIN_WORDS = 3;
 
+// Languages written without spaces between words.
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+function countWords(text: string): number {
+  if (!NO_SPACES.test(text)) return normalize(text).split(' ').length;
+  return [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)].filter((s) => s.isWordLike).length;
+}
+
 /** The answer the AI named: exact text first, then ignoring case and symbols, but only when that is unambiguous. */
 export function findOutcome(prediction: Prediction, winner: string) {
   const exact = prediction.outcomes.filter((o) => o.title.trim().toLowerCase() === winner.trim().toLowerCase());
@@ -147,18 +156,16 @@ export function findOutcome(prediction: Prediction, winner: string) {
  *   - the winner is one of the prediction's answers, unambiguously
  *   - confidence is at or above the threshold
  *   - at least one proof line is a whole line of the streamer's transcript (not chat: viewers who bet
- *     could type anything), at least 3 words long, said after the prediction opened
+ *     could type anything), at least 3 words long, said after the prediction opened and not while
+ *     chat was being read out
  * Anything less goes to the streamer as one-tap buttons.
  */
 export function settleGate(d: Extract<Decision, { action: 'settle' }>, prediction: Prediction, transcript: Line[], threshold: number): SettleResult {
   const outcome = findOutcome(prediction, d.winner);
   if (!outcome) return { auto: false, outcomeId: null, proof: [], why: `"${d.winner}" is not exactly one of the answers` };
   const since = Date.parse(prediction.createdAt) || 0;
-  const heard = new Set(transcript.filter((l) => l.t >= since).map((l) => normalize(l.text)));
-  const proof = d.evidence.filter((e) => {
-    const n = normalize(e);
-    return n.split(' ').length >= PROOF_MIN_WORDS && heard.has(n);
-  });
+  const heard = new Set(transcript.filter((l) => l.t >= since && !l.readOut).map((l) => normalize(l.text)));
+  const proof = d.evidence.filter((e) => countWords(e) >= PROOF_MIN_WORDS && heard.has(normalize(e)));
   const pct = Math.round(d.confidence * 100);
   if (!proof.length) return { auto: false, outcomeId: outcome.id, proof, why: `${pct}% sure, but it quoted nothing you said after voting opened` };
   if (d.confidence < threshold) return { auto: false, outcomeId: outcome.id, proof, why: `only ${pct}% sure (settles by itself at ${Math.round(threshold * 100)}%)` };

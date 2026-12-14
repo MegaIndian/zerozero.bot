@@ -63,6 +63,8 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # npm packages run code in this job; don't leave the token on disk
       - uses: actions/setup-node@v4
         with:
           node-version: 22

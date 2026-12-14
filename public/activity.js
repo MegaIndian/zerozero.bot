@@ -72,6 +72,7 @@
   // ---------- follows and bans also get a short line in chat (subs and cheers are already there) ----------
   function addChatLine(a) {
     if (!chat || !['follow', 'ban', 'timeout', 'unban'].includes(a.kind)) return;
+    if (a.offStream && onStream) return; // a banned word in the name or reason
     const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
     const row = el('div', { className: `act-line ${a.kind} ${a.platform}` },
       el('span', { className: 'time', textContent: fmtTime(a.time) }),

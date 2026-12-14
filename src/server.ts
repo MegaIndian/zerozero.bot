@@ -115,7 +115,7 @@ import {
 } from './auto-predictions.ts';
 import { addChat, chatsState, initChats, inOrder, reloadChats, removeChat, removeGroup, saveGroup, stamp } from './other-chats.ts';
 import { addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
-import { BANNED_LIMITS, bannedSettings, handleListCommand, initBanned, maskText, reloadBanned, saveBanned, screen, tryText } from './banned-words.ts';
+import { BANNED_LIMITS, activityBanned, bannedSettings, handleListCommand, initBanned, maskText, reloadBanned, saveBanned, screen, tryText } from './banned-words.ts';
 import { historyCsv, historyInfo, historyMonth, historyRange, type ExportKind } from './history.ts';
 import { startTitleRecorder } from './stream-info-log.ts';
 import { KEEP_OPTIONS, previewPrune, removeRange, setRetention, startRetention, type Keep } from './retention.ts';
@@ -171,6 +171,8 @@ function emit(event: BotEvent) {
       if (typeof asked[key] === 'string') asked[key] = maskText(asked[key]);
     }
     event = asked;
+  } else if (event.type === 'activity' && activityBanned(event as any)) {
+    event = { ...event, offStream: true } as BotEvent; // the app still shows who it was
   }
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
@@ -409,12 +411,24 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
 }
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? '/', `http://${HOST}`);
   if (!localHost(req)) {
     res.writeHead(403).end();
     return;
   }
+  // No other website may show the app inside its own page and trick you into clicking it.
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  let url: URL;
   try {
+    url = new URL(req.url ?? '/', `http://${HOST}`);
+  } catch {
+    res.writeHead(400).end(); // "//" and the like: any website could ask for it
+    return;
+  }
+  try {
+    // Another website can't read an answer from here, but it could keep the app busy asking.
+    if (url.pathname.startsWith('/api/') && req.headers['sec-fetch-site'] === 'cross-site') {
+      return sendJson(res, 403, { error: 'Not allowed.' });
+    }
     if (url.pathname === '/events') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -445,7 +459,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/profiles' || url.pathname.startsWith('/api/profiles/')) {
-      return profilesApi(req, res, url.pathname);
+      return await profilesApi(req, res, url.pathname);
     }
 
     // What else uses a key combo, for keys that work whether OBS is on in the profile or not
@@ -471,6 +485,7 @@ const server = createServer(async (req, res) => {
       const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 1, 1 / 24), 366);
       const to = Number(url.searchParams.get('to')) || now;
       const from = Number(url.searchParams.get('from')) || to - days * 86_400_000;
+      if (to - from > 367 * 86_400_000) return sendJson(res, 400, { error: 'Pick a range of a year or less.' });
       const kinds = (url.searchParams.get('kind') ?? '').split(',').filter((k) => (ACTIVITY_KINDS as string[]).includes(k));
       const platform = url.searchParams.get('platform');
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
@@ -606,7 +621,7 @@ const server = createServer(async (req, res) => {
           case '/api/autopredict/transcript':
             return sendJson(res, 200, addTranscript(String(body.clientId ?? '').slice(0, 64), String(body.text ?? ''), Number(body.spokenAt)));
           case '/api/autopredict/settle':
-            await settleByHand(body.outcomeId ? String(body.outcomeId) : null);
+            await settleByHand(body.outcomeId ? String(body.outcomeId) : null, String(body.predictionId ?? ''));
             return sendJson(res, 200, autoState());
           case '/api/autopredict/check':
             await autoCheckNow(true);

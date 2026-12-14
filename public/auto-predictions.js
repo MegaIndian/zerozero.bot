@@ -218,7 +218,7 @@
 
   async function settle(outcomeId, btn) {
     btn.disabled = true;
-    try { state = await post('/api/autopredict/settle', { outcomeId }); render(); } catch (err) { showError(err.message); btn.disabled = false; }
+    try { state = await post('/api/autopredict/settle', { outcomeId, predictionId: state.pending?.predictionId }); render(); } catch (err) { showError(err.message); btn.disabled = false; }
   }
 
   function showTranscript(lines) {
@@ -242,6 +242,7 @@
     let hold = false; // waiting for a click, or it failed: don't retry on every update
     let want = null; // { micId, model }
     let n = 0;
+    let unplugged = false; // it stopped by itself: start again when a microphone shows up
     const micStatus = (t) => { $('[data-mic-status]').textContent = t; };
     const isRunning = () => cur !== null;
 
@@ -279,6 +280,9 @@
       let quiet = 0;
       let startedAt = 0;
       let floor = 0.004;
+      let hum = 0; // steady sound in the background (a fan, the game), when there is some
+      let unbroken = 0; // frames of "talking" in a row, and the quietest of them
+      let lowest = Infinity;
       const FRAME = rate / 10; // 100 ms
       let frame = [];
       let frameLen = 0;
@@ -295,8 +299,23 @@
         for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
         const rms = Math.sqrt(sum / f.length);
         $('[data-meter]').style.width = `${Math.min(100, Math.round(rms * 600))}%`;
-        const talking = rms > Math.max(0.012, floor * 3);
-        if (!talking) floor = floor * 0.95 + rms * 0.05;
+        const talking = rms > Math.max(0.012, hum ? hum * 1.6 : floor * 3);
+        if (!talking) {
+          if (hum) {
+            hum = hum * 0.95 + rms * 0.05;
+            if (hum < 0.008) { floor = Math.min(floor, hum); hum = 0; } // it stopped
+          } else floor = floor * 0.95 + rms * 0.05;
+          unbroken = 0;
+          lowest = Infinity;
+        } else {
+          // Nobody talks for 8 seconds without a gap: that is background sound. Talking has to be louder.
+          lowest = Math.min(lowest, rms);
+          if (++unbroken >= 80) {
+            hum = Math.max(hum, lowest);
+            unbroken = 0;
+            lowest = Infinity;
+          }
+        }
         if (talking && !speech) startedAt = Date.now() - 100;
         if (talking || speech) parts.push(f);
         if (talking) { speech++; quiet = 0; } else if (speech) quiet++;
@@ -352,6 +371,15 @@
           audio: { deviceId: want.micId ? { exact: want.micId } : undefined, channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         });
         if (gone()) return quit();
+        unplugged = false;
+        r.stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+          if (gone()) return;
+          stop('The microphone stopped (unplugged?). Plug it back in, or pick another one and click Start listening.');
+          hold = true;
+          unplugged = true;
+          $('[data-mic-start]').hidden = false;
+          listMics();
+        });
         listMics();
         const gpu = await hasGpu();
         if (gone()) return quit();
@@ -459,7 +487,14 @@
       if (!isRunning() && !hold) start(click);
     }
 
-    navigator.mediaDevices?.addEventListener?.('devicechange', listMics);
+    navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
+      await listMics();
+      if (!unplugged || isRunning() || !want) return;
+      const there = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === 'audioinput');
+      if (!there.some((d) => !want?.micId || d.deviceId === want.micId)) return;
+      hold = false;
+      start();
+    });
     return { start, stop, follow, listMics };
   })();
 

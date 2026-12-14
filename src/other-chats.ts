@@ -67,7 +67,8 @@ export function cleanChat(raw: any): Omit<OtherChat, 'id'> {
   const typed = String(raw?.channel ?? '').trim();
   if (!typed) throw new Error('Type a channel name or paste a link.');
   if (typed.length > 200) throw new Error('That is too long for a channel name.');
-  const platform = /youtu\.?be/i.test(typed) ? 'youtube' : /twitch\.tv/i.test(typed) ? 'twitch' : raw?.platform;
+  // Only a real link decides it: a Twitch channel may be called "youtubegaming".
+  const platform = /(^|[/.])(youtube\.com|youtu\.be)(\/|$)/i.test(typed) ? 'youtube' : /(^|[/.])twitch\.tv(\/|$)/i.test(typed) ? 'twitch' : raw?.platform;
   if (platform === 'twitch') {
     const channel = normalizeTwitchChannel(typed);
     if (!/^[a-z0-9_]{1,25}$/.test(channel)) throw new Error('That isn’t a Twitch channel name.');

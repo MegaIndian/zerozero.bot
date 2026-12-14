@@ -46,6 +46,11 @@ function viewerSummary(samples: Sample[]) {
   return out;
 }
 
+/** The whole streams that were on between from and to, also the part before or after (one that ran past midnight). */
+async function streamsDuring(from: number, to: number) {
+  return sessions(await loadSamples(from - 2 * DAY, to + 2 * DAY)).filter((s) => s.end > from && s.start <= to);
+}
+
 /** Title / category showing at each stream, from the saved title lines. */
 function titlesFor(titles: TitleEntry[], start: number, end: number) {
   const seen = new Map<string, TitleEntry>();
@@ -89,11 +94,14 @@ export async function historyMonth(year: number, month: number) {
   }
   const from = new Date(year, month - 1, 1).getTime();
   const to = new Date(year, month, 1).getTime() - 1;
+  const whole = await streamsDuring(from, to);
+  const first = Math.min(from, whole[0]?.start ?? from);
+  const last = Math.max(to, whole.at(-1)?.end ?? to);
   const [samples, chatByDay, activity, titles] = await Promise.all([
     loadSamples(from, to),
     chatCountsByDay(from, to),
-    loadActivity(from, to),
-    loadTitles(from, to),
+    loadActivity(first, last),
+    loadTitles(first, last),
   ]);
 
   const days = new Map<string, { date: string; liveMs: number; peak: number; messages: number; activity: number; subs: number }>();
@@ -109,12 +117,13 @@ export async function historyMonth(year: number, month: number) {
   }
   for (const [k, n] of chatByDay) day(k).messages = n;
   for (const a of activity) {
+    if (a.time < from || a.time > to) continue; // the rest of a stream that ran past the month
     const d = day(localDay(a.time));
     d.activity++;
     if (['sub', 'resub', 'gift-bomb'].includes(a.kind) || (a.kind === 'gift' && !a.fromBomb)) d.subs += a.kind === 'gift-bomb' ? a.count ?? 1 : 1;
   }
 
-  const streams = sessions(samples).map((s) => {
+  const streams = whole.map((s) => {
     const acts = activity.filter((a) => a.time >= s.start && a.time <= s.end);
     return {
       start: s.start,
@@ -152,11 +161,12 @@ export async function historyMonth(year: number, month: number) {
 export async function historyRange(from: number, to: number) {
   if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) throw new Error('Pick a start and end.');
   if (to - from > 400 * DAY) throw new Error('Pick a range of a year or less.');
-  const [samples, chat, activity, titles] = await Promise.all([
+  const [samples, chat, activity, titles, whole] = await Promise.all([
     loadSamples(from, to),
     loadChat(from, to),
     loadActivity(from, to),
     loadTitles(from, to),
+    streamsDuring(from, to),
   ]);
 
   // Graph points: average per bucket, small enough to draw.
@@ -189,7 +199,7 @@ export async function historyRange(from: number, to: number) {
     byUser.set(k, e);
   }
 
-  const streams = sessions(samples).map((s) => ({ start: s.start, end: s.end }));
+  const streams = whole.map((s) => ({ start: s.start, end: s.end }));
   return {
     from,
     to,
@@ -214,9 +224,10 @@ export async function historyRange(from: number, to: number) {
 
 const csvCell = (v: unknown) => {
   const s = v == null ? '' : String(v);
-  // Leading = + - @ would run as a formula in Excel / Sheets.
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  // A cell starting with = + - @ would run as a formula in Excel / Sheets. Excel set to some
+  // languages also starts a new cell at each ";", so the start of every part counts.
+  const safe = typeof v === 'number' ? s : s.replace(/^(?=\s*[=+\-@＝＋－＠])|(?<=[;\t\r\n])(?=[\s"]*([=＝]|[+\-@＋－＠][\p{L}\p{N}(]))/gu, "'");
+  return /[",;\t\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 const csv = (rows: unknown[][]) => rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 const iso = (t: number) => new Date(t).toLocaleString('sv-SE').replace(' ', 'T'); // local "2026-12-05T21:30:00"
@@ -225,6 +236,7 @@ export type ExportKind = 'chat' | 'activity' | 'viewers';
 
 export async function historyCsv(kind: ExportKind, from: number, to: number): Promise<string> {
   if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) throw new Error('Pick a start and end.');
+  if (to - from > 400 * DAY) throw new Error('Pick a range of a year or less.');
   if (kind === 'chat') {
     const chat: LoggedMessage[] = await loadChat(from, to);
     return csv([

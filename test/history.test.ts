@@ -1,7 +1,7 @@
 // History: what a past stream shows, how long things are kept, and that deleting takes only what was asked.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { baseDir } from '../src/profiles.ts';
 import { historyCsv, historyMonth, historyRange } from '../src/history.ts';
@@ -105,4 +105,44 @@ test('a line saved while a stream is being deleted is not lost', async () => {
 test('a job that fails does not block the next one', async () => {
   await assert.rejects(locked(async () => { throw new Error('disk full'); }));
   assert.equal(await locked(async () => 1), 1);
+});
+
+test('a stream past midnight is whole from either day, and from either month', async () => {
+  const start = new Date(2026, 5, 30, 23, 0).getTime();
+  const end = start + 120 * MIN;
+  const rows: unknown[] = [];
+  for (let t = start; t < end; t += 30_000) rows.push([t, 7, null]);
+  const byMonth = (m: string) => rows.filter((r: any) => new Date(r[0]).toISOString().startsWith(m));
+  put('viewer-history', '2026-06.jsonl', byMonth('2026-06'));
+  put('viewer-history', '2026-07.jsonl', byMonth('2026-07'));
+  const midnight = new Date(2026, 6, 1).getTime();
+  for (const [from, to] of [[midnight - 24 * 60 * MIN, midnight - 1], [midnight, midnight + 24 * 60 * MIN - 1]]) {
+    assert.deepEqual((await historyRange(from, to)).streams, [{ start, end }]);
+  }
+  for (const month of [6, 7]) {
+    const s = (await historyMonth(2026, month)).streams;
+    assert.deepEqual([s.length, s[0].start, s[0].end], [1, start, end]);
+  }
+});
+
+// Windows and the root user ignore the folder's read-only mark.
+const canLock = process.platform !== 'win32' && process.getuid?.() !== 0;
+test('deleting says so when a file would not go, and leaves no copy behind', { skip: !canLock }, async () => {
+  const dir = join(baseDir(), 'chat-history');
+  chmodSync(dir, 0o555); // as when another program holds the file
+  try {
+    await assert.rejects(removeRange(A, A + 10 * MIN), /Not everything was deleted/);
+  } finally {
+    chmodSync(dir, 0o755);
+  }
+  assert.equal(lines('chat-history', dayFile(A)), 2);
+  assert.equal(lines('activity', dayFile(A)), 0); // the rest went
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.tmp')), []);
+});
+
+test('the spreadsheet is safe where Excel splits on semicolons too', async () => {
+  put('chat-history', dayFile(A), [{ t: A + MIN, p: 'twitch', u: 'NightOwl', m: 'a;=1+1;' }, { t: A + MIN, p: 'twitch', u: 'NightOwl', m: 'a;"=1+1"' }, { t: A + MIN, p: 'twitch', u: 'NightOwl', m: 'hi ;-)' }]);
+  const sheet = await historyCsv('chat', A, A + 10 * MIN);
+  assert.ok(sheet.includes(`"a;'=1+1;"`) && sheet.includes(`"a;'""=1+1"""`) && sheet.includes('"hi ;-)"'), sheet);
+  await assert.rejects(historyCsv('chat', 1, 8640000000000000), /a year or less/);
 });
