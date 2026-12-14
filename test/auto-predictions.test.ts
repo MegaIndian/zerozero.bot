@@ -382,6 +382,7 @@ test('words said while chat is read out loud never pay out by themselves', async
   await tick(true);
   assert.deepEqual(calls, []);
   assert.ok(autoState().pending);
+  assert.ok(!prompts.at(-1)!.includes('clearly no'));
 });
 
 test('your own words are not written to Activity', async () => {

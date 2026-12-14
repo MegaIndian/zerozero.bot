@@ -298,10 +298,11 @@ function buildPrompt(p: Prediction | null, canOpen: string | null): string {
   } else {
     parts.push(`No prediction is running. ${canOpen ? `You can't open one now (${canOpen}).` : 'You may open one if something fits.'}`);
   }
+  // While points are at stake, nothing a viewer typed goes to the AI: no chat, and no chat read out loud either.
+  const said = isRunning(p) ? transcript.filter((l) => !l.readOut) : transcript;
   parts.push(
-    `<transcript>\n${transcript.map((l) => `[${clock(l.t)}] ${safe(l.text)}`).join('\n') || '(nothing heard yet)'}\n</transcript>`,
+    `<transcript>\n${said.map((l) => `[${clock(l.t)}] ${safe(l.text)}`).join('\n') || '(nothing heard yet)'}\n</transcript>`,
   );
-  // Points are at stake now, and viewers who bet can type anything: the AI doesn't see chat until it's settled.
   if (isRunning(p)) return parts.join('\n\n');
   parts.push(`<chat>\n${chatForPrompt() || '(no chat)'}\n</chat>`);
   const ideas = queue.list();
@@ -540,7 +541,7 @@ export function addTranscript(clientId: string, text: string, spokenAt?: number)
   // Whisper writes these for silence and noise.
   if (!clean || /^[\[(].*[\])]$/.test(clean) || /^(you|thank you\.?|\.+)$/i.test(clean)) return { accepted: true };
   const said = Number.isFinite(spokenAt) ? Math.min(t, Math.max(t - 30_000, Number(spokenAt))) : t;
-  transcript.push({ t: said, text: clean, ...(deps.spokeSince(said) ? { readOut: true } : {}) });
+  transcript.push({ t: said, text: clean, ...(deps.spokeSince(Number.isFinite(spokenAt) ? Math.min(t, Number(spokenAt)) : t - 30_000) ? { readOut: true } : {}) });
   transcript.sort((a, b) => a.t - b.t);
   trim();
   emit({ type: 'autopredict-line', t: said, text: clean } as any);

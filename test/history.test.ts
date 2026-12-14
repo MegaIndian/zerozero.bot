@@ -141,7 +141,8 @@ test('deleting says so when a file would not go, and leaves no copy behind', { s
 });
 
 test('the spreadsheet is safe where Excel splits on semicolons too', async () => {
-  put('chat-history', dayFile(A), [{ t: A + MIN, p: 'twitch', u: 'NightOwl', m: 'a;=1+1;' }]);
-  assert.ok((await historyCsv('chat', A, A + 10 * MIN)).includes(`"a;'=1+1;"`));
+  put('chat-history', dayFile(A), [{ t: A + MIN, p: 'twitch', u: 'NightOwl', m: 'a;=1+1;' }, { t: A + MIN, p: 'twitch', u: 'NightOwl', m: 'a;"=1+1"' }, { t: A + MIN, p: 'twitch', u: 'NightOwl', m: 'hi ;-)' }]);
+  const sheet = await historyCsv('chat', A, A + 10 * MIN);
+  assert.ok(sheet.includes(`"a;'=1+1;"`) && sheet.includes(`"a;'""=1+1"""`) && sheet.includes('"hi ;-)"'), sheet);
   await assert.rejects(historyCsv('chat', 1, 8640000000000000), /a year or less/);
 });

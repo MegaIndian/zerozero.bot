@@ -53,8 +53,13 @@ const LOOKALIKES: Record<string, string> = {
 // Cyrillic and Greek letters that look the same as a Latin one.
 const SAME_SHAPE = new Map(Object.entries({
   а: 'a', в: 'b', с: 'c', ԁ: 'd', е: 'e', н: 'h', һ: 'h', і: 'i', ј: 'j', к: 'k', ӏ: 'l', м: 'm', о: 'o', р: 'p', ѕ: 's', т: 't', у: 'y', х: 'x',
-  α: 'a', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', υ: 'u', χ: 'x',
+  α: 'a', ι: 'i', κ: 'k', β: 'b', ε: 'e', ζ: 'z', η: 'h', μ: 'm', ν: 'n', τ: 't', ο: 'o', ρ: 'p', υ: 'u', χ: 'x',
+  ς: 'σ', // the same letter, written differently at the end of a word
 }));
+
+// Greek capitals that only look Latin as capitals. A Greek word still matches itself: both sides change,
+// and the small letters of these join them.
+const CAPITAL_SHAPE = new Map(Object.entries({ Β: 'b', Ε: 'e', Ζ: 'z', Η: 'h', Μ: 'm', Ν: 'n', Τ: 't', β: 'b', ε: 'e', ζ: 'z', η: 'h', μ: 'm', ν: 'n', τ: 't' }));
 
 /** One plain letter, and which part of the original text it came from. */
 interface Folded {
@@ -63,6 +68,8 @@ interface Folded {
   to: number;
   /** A letter or digit (what a whole word is made of). */
   word: boolean;
+  /** Something invisible was before it: a word may start here, or just go on. */
+  split: boolean;
 }
 
 /**
@@ -72,18 +79,24 @@ interface Folded {
 function fold(text: string): Folded[] {
   const out: Folded[] = [];
   let at = 0;
+  let split = false;
   for (const c of text) {
     const from = at;
     at += c.length;
     if (c < '\x7f') {
       const ch = c.toLowerCase();
-      out.push({ ch, from, to: at, word: (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') });
+      out.push({ ch, from, to: at, word: (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'), split });
+      split = false;
       continue;
     }
-    for (const part of c.normalize('NFKD').toLowerCase()) {
-      if (/[\p{M}\p{Cf}\p{DI}]/u.test(part)) continue;
+    for (const part of CAPITAL_SHAPE.get(c) ?? c.normalize('NFKD').toLowerCase()) {
+      if (/[\p{M}\p{Cf}\p{DI}]/u.test(part)) {
+        if (!/\p{M}/u.test(part)) split = true;
+        continue;
+      }
       const ch = SAME_SHAPE.get(part) ?? part;
-      out.push({ ch, from, to: at, word: /[\p{L}\p{N}]/u.test(ch) });
+      out.push({ ch, from, to: at, word: /[\p{L}\p{N}]/u.test(ch), split });
+      split = false;
     }
   }
   return out;
@@ -136,7 +149,7 @@ function eachMatch(m: Matcher, text: Folded[], hit: (first: number, last: number
   let top = -1; // the furthest step in use
   for (let p = 0; p < text.length; p++) {
     const { ch } = text[p];
-    const canStart = m.starStart || p === 0 || !text[p - 1].word;
+    const canStart = m.starStart || p === 0 || !text[p - 1].word || text[p].split;
     let newTop = -1;
     for (let j = Math.min(top + 1, last); j >= 0; j--) {
       let from = -1;
@@ -149,7 +162,7 @@ function eachMatch(m: Matcher, text: Folded[], hit: (first: number, last: number
       if (from >= 0 && newTop < 0) newTop = j;
     }
     top = newTop;
-    if (began[last] < 0 || (!m.starEnd && text[p + 1]?.word)) continue;
+    if (began[last] < 0 || (!m.starEnd && text[p + 1]?.word && !text[p + 1].split)) continue;
     let first = began[last];
     let end = p;
     if (m.starStart) while (first > 0 && text[first - 1].word) first--;
@@ -275,7 +288,7 @@ export async function handleListCommand(msg: ChatMessage): Promise<void> {
 
   if (word === CHAT_ADD) {
     // "a*" would hide nearly all of chat. In the app's own window you can still add it.
-    if (clean.includes('*') && foldText(clean).replace(/[^\p{L}\p{N}]/gu, '').length < 3) return report('error', 'a word with * needs at least 3 letters');
+    if (/^\*|\*$/.test(clean) && foldText(clean).replace(/[^\p{L}\p{N}]/gu, '').length < 3) return report('error', 'a word with * needs at least 3 letters');
     if (settings.terms.some((t) => foldText(t) === foldText(clean))) return report('sent', 'already on the banned list');
     if (settings.terms.length >= BANNED_LIMITS.termsMax) return report('error', 'the banned list is full');
     await saveBanned({ ...settings, terms: [...settings.terms, clean] });

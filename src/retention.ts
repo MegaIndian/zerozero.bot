@@ -178,9 +178,10 @@ export async function prune(now = Date.now()): Promise<number> {
       removed += await locked(async () => {
         let text: string;
         try {
-          text = await readFile(path, 'utf8');
-        } catch {
-          return 0;
+          text = await whenFree(() => readFile(path, 'utf8'));
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+          throw err;
         }
         const lines = text.split('\n').filter(Boolean);
         const kept = p.action === 'all' ? [] : lines.filter((l) => keepLine(l, folder, cutoff));
@@ -233,9 +234,10 @@ export async function removeRange(from: number, to: number, dryRun = false) {
       n += await locked(async () => {
         let text: string;
         try {
-          text = await readFile(path, 'utf8');
-        } catch {
-          return 0;
+          text = await whenFree(() => readFile(path, 'utf8'));
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+          throw err;
         }
         const lines = text.split('\n').filter(Boolean);
         const gone = lines.filter((l) => inRange(l, folder));

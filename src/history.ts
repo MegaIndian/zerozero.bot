@@ -226,7 +226,7 @@ const csvCell = (v: unknown) => {
   const s = v == null ? '' : String(v);
   // A cell starting with = + - @ would run as a formula in Excel / Sheets. Excel set to some
   // languages also starts a new cell at each ";", so the start of every part counts.
-  const safe = typeof v === 'number' ? s : s.replace(/(^|[;\t\r\n])(\s*[=+\-@＝＋－＠])/g, "$1'$2");
+  const safe = typeof v === 'number' ? s : s.replace(/^(?=\s*[=+\-@＝＋－＠])|(?<=[;\t\r\n])(?=[\s"]*([=＝]|[+\-@＋－＠][\p{L}\p{N}(]))/gu, "'");
   return /[",;\t\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 const csv = (rows: unknown[][]) => rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';

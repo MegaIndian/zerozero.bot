@@ -130,6 +130,12 @@ test('no message can keep the bot busy', async () => {
 test('invisible and look-alike characters do not hide a word', async () => {
   await save(['badword']);
   for (const t of ['bad\u200bword', 'bad\u2060word', 'bad\u00adword', 'b\u200dadword', 'b\u0430dword', 'b\u03b1dw\u03bfrd']) assert.equal(findBanned(t), 'badword', JSON.stringify(t));
+  // Between a banned word and other letters, too, where it isn't part of the word.
+  for (const t of ['hey\u200bbadword', 'badword\u200bx', 'x\u3164badword', '\u0392ADWORD']) assert.ok(findBanned(t), JSON.stringify(t));
+  assert.equal(maskText('hey\u200bbadword'), 'hey\u200b*******');
+  await save(['nazi', '\u03bb\u03bf\u03b3\u03bf\u03c2']);
+  assert.ok(findBanned('\u039dAZI')); // Greek capital Nu
+  for (const t of ['\u039b\u039f\u0393\u039f\u03a3', '\u03bb\u03bf\u03b3\u03bf\u03c2']) assert.ok(findBanned(t), t); // a Greek word, in capitals or not
   await save(['\u0441\u043b\u043e\u0432\u043e']); // a Russian word still matches itself
   assert.ok(findBanned('\u0421\u041b\u041e\u0412\u041e!'));
 });
@@ -158,5 +164,6 @@ test('a mod cannot hide nearly all of chat with a short starred word', async () 
   await handleListCommand(msg('!banword a*', { badges: ['Mod'] }));
   assert.deepEqual(bannedSettings().terms, []);
   await handleListCommand(msg('!banword dumb*', { badges: ['Mod'] }));
-  assert.deepEqual(bannedSettings().terms, ['dumb*']);
+  await handleListCommand(msg('!banword f**k', { badges: ['Mod'] }));
+  assert.deepEqual(bannedSettings().terms, ['dumb*', 'f**k']);
 });

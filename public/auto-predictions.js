@@ -280,6 +280,7 @@
       let quiet = 0;
       let startedAt = 0;
       let floor = 0.004;
+      let hum = 0; // steady sound in the background (a fan, the game), when there is some
       let unbroken = 0; // frames of "talking" in a row, and the quietest of them
       let lowest = Infinity;
       const FRAME = rate / 10; // 100 ms
@@ -298,16 +299,19 @@
         for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
         const rms = Math.sqrt(sum / f.length);
         $('[data-meter]').style.width = `${Math.min(100, Math.round(rms * 600))}%`;
-        const talking = rms > Math.max(0.012, floor * 3);
+        const talking = rms > Math.max(0.012, hum ? hum * 1.6 : floor * 3);
         if (!talking) {
-          floor = floor * 0.95 + rms * 0.05;
+          if (hum) {
+            hum = hum * 0.95 + rms * 0.05;
+            if (hum < 0.008) { floor = Math.min(floor, hum); hum = 0; } // it stopped
+          } else floor = floor * 0.95 + rms * 0.05;
           unbroken = 0;
           lowest = Infinity;
         } else {
-          // Nobody talks for 8 seconds without a gap: it's a fan, a hum or the game. Count that as quiet.
+          // Nobody talks for 8 seconds without a gap: that is background sound. Talking has to be louder.
           lowest = Math.min(lowest, rms);
           if (++unbroken >= 80) {
-            floor = Math.max(floor, lowest);
+            hum = Math.max(hum, lowest);
             unbroken = 0;
             lowest = Infinity;
           }
