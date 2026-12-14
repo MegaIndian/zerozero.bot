@@ -13,12 +13,14 @@ import {
   moveOldDataDir,
   loadFeatureChoices,
   featureOn,
+  onBeta,
   setFeature,
   type Settings,
 } from './settings.ts';
 import {
   DEFAULT_PROFILE,
   FEATURES,
+  backupBeforeBeta,
   activeProfile,
   createProfile,
   deleteProfile,
@@ -100,9 +102,10 @@ import {
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
-  status: () => { current: string; state: string; version?: string; percent?: number; detail?: string };
+  status: () => { current: string; channel: string; state: string; version?: string; older?: boolean; percent?: number; detail?: string };
   check: () => Promise<void>;
   install: () => void;
+  setChannel: (channel: string) => Promise<void>;
 };
 
 const HOST = '127.0.0.1';
@@ -116,6 +119,8 @@ const lastStatus: Partial<Record<Platform, StatusEvent>> = {};
 const lastViewers: Partial<Record<Platform, ViewersEvent>> = {};
 let sources: ChatSource[] = [];
 await moveOldDataDir();
+// Before anything below reads or changes the settings.
+if (process.versions.electron) backupBeforeBeta(onBeta());
 startProfileFromArgs();
 let settings: Settings = await loadSettings();
 await loadFeatureChoices();
@@ -233,6 +238,7 @@ function profileState() {
     active: me.id,
     label: me.label,
     newFeaturesOn: me.newFeaturesOn,
+    beta: onBeta(),
     isDefault: me.id === DEFAULT_PROFILE,
     profiles: listProfiles().map((p) => ({ ...p, isDefault: p.id === DEFAULT_PROFILE })),
     features: (Object.keys(FEATURES) as FeatureId[]).map((id) => ({
@@ -596,14 +602,21 @@ const server = createServer(async (req, res) => {
 
     // Updates: only the desktop app can update itself; it plugs in this hook
     // before starting the server. Run from source (`npm start`), there is none.
-    if (url.pathname === '/api/update' || url.pathname === '/api/update/check' || url.pathname === '/api/update/install') {
+    if (['/api/update', '/api/update/check', '/api/update/install', '/api/update/channel'].includes(url.pathname)) {
       const hook = (globalThis as { __zzbUpdate?: UpdateHook }).__zzbUpdate;
       if (!hook) return sendJson(res, 200, { desktop: false });
       const status = async () => ({ desktop: true, ...hook.status(), live: (await liveNow()).live });
       if (url.pathname === '/api/update' && req.method === 'GET') return sendJson(res, 200, await status());
       if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
-      if (url.pathname === '/api/update/check') await hook.check();
-      else hook.install();
+      if (url.pathname === '/api/update/channel') {
+        try {
+          const { channel } = JSON.parse((await readBody(req)) || '{}');
+          await hook.setChannel(channel);
+        } catch (err) {
+          return sendJson(res, 400, { error: (err as Error).message });
+        }
+      } else if (url.pathname === '/api/update/check') await hook.check();
+      else if (url.pathname === '/api/update/install') hook.install();
       return sendJson(res, 200, await status());
     }
 

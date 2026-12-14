@@ -232,6 +232,7 @@
       el('hr'),
       row(state.newFeaturesOn, 'Turn on new features as they arrive', (on) => call('/api/profiles/update', { id: state.active, newFeaturesOn: on })),
     );
+    if (state.beta) $('pf-new-note').textContent = "You're on Beta, so NEW features are on in every profile unless you switch them off.";
   }
   function openFeatures() {
     closeMenu();

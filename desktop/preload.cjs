@@ -7,4 +7,5 @@ contextBridge.exposeInMainWorld('zzbDesktopUpdate', {
   status: () => ipcRenderer.invoke('zzb-update', 'status'),
   check: () => ipcRenderer.invoke('zzb-update', 'check'),
   install: () => ipcRenderer.invoke('zzb-update', 'install'),
+  channel: (channel) => ipcRenderer.invoke('zzb-update', 'channel', channel),
 });
