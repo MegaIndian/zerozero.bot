@@ -67,6 +67,7 @@ export const PROFILE_FILES = [
   'counters.json',
   'auto-predictions.json',
   'chat-buttons.json',
+  'chat-sounds',
   'other-chats.json',
   'banned-words.json',
   'voice.json',
@@ -168,7 +169,7 @@ export function createProfile(opts: { label: string; copyFrom?: string; newFeatu
   if (from) {
     for (const f of PROFILE_FILES) {
       const src = join(profileDir(from.id), f);
-      if (existsSync(src)) cpSync(src, join(dir, f));
+      if (existsSync(src)) cpSync(src, join(dir, f), { recursive: f === 'chat-sounds' });
     }
   }
   const profile: Profile = { id, label, newFeaturesOn: opts.newFeaturesOn };
@@ -242,7 +243,7 @@ export function backupBeforeBeta(onBeta: boolean): string | null {
     for (const p of reg.profiles) {
       for (const f of PROFILE_FILES) {
         const src = join(profileDir(p.id), f);
-        if (existsSync(src)) cpSync(src, p.id === DEFAULT_PROFILE ? join(dir, f) : join(dir, 'profiles', p.id, f));
+        if (existsSync(src)) cpSync(src, p.id === DEFAULT_PROFILE ? join(dir, f) : join(dir, 'profiles', p.id, f), { recursive: f === 'chat-sounds' });
       }
     }
     writeFileSync(marker, '', 'utf8');
@@ -294,6 +295,8 @@ export const FEATURES = {
   voice: { label: 'Voice (live text, transcript and voice actions)', stage: 'new' },
   autoPredictions: { label: 'AI auto-Predictions', stage: 'new' },
   people: { label: 'Notes on people and your own chat buttons', stage: 'new' },
+  chatPace: { label: 'Pace busy chat', stage: 'new' },
+  spotlight: { label: 'Show a selected chat message on stream', stage: 'new' },
   chats: { label: 'Other people’s chats next to yours', stage: 'new' },
   popouts: { label: 'Pop-out windows and Game overlay', stage: 'new' },
   bannedWords: { label: 'Banned words (kept off your stream)', stage: 'new' },

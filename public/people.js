@@ -28,11 +28,15 @@
   const personOf = (row) => ({ platform: row.dataset.platform, userId: row.dataset.userId, user: row.dataset.user });
   const when = (t) => (t ? new Date(t).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : '');
 
-  async function post(path, body) {
+  async function post(path, body, file) {
+    const headers = file ? {
+      'Content-Type': 'application/octet-stream',
+      'X-Chat-Button': encodeURIComponent(JSON.stringify({ ...body, audioType: file.type })),
+    } : { 'Content-Type': 'application/json' };
     const r = await fetch(`/api/people/${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      headers,
+      body: file ?? JSON.stringify(body),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'That did not work.');
@@ -70,6 +74,7 @@
     // Someone already removed can still get a note, like why you banned them.
     if (!strip.noteOnly(row)) {
       for (const b of state.buttons) {
+        if (b.action === 'spotlight' && (!state.spotlight || row.classList.contains('banned-row'))) continue;
         const x = button(b.label, () => press(b, row), 'own');
         x.title = describe(b);
         if (b.action === 'say' && row.dataset.platform === 'youtube') {
@@ -88,7 +93,7 @@
 
   async function press(b, row) {
     try {
-      const done = await post('press', { id: b.id, ...personOf(row) });
+      const done = await post('press', { id: b.id, messageId: row.dataset.id, ...personOf(row) });
       strip.showResult(done.result, { actions: done.undo ? [['Undo', () => strip.act(row, 'unban')]] : [] });
     } catch (e) {
       strip.showProblem(e.message);
@@ -100,6 +105,7 @@
     return { n: seconds / size, size, text: `${seconds / size} ${seconds === size ? unit.slice(0, -1) : unit}` };
   }
   function describe(b) {
+    if (b.action === 'spotlight') return `Show on stream · ${b.sound}${b.seconds ? ' · ' + b.seconds + 's' : ''}`;
     if (b.action === 'say') return `Says in Twitch chat: ${b.text}`;
     if (b.action === 'timeout') return `Times them out for ${lengthOf(b.seconds).text}${b.text ? `, reason: ${b.text}` : ''}`;
     if (b.action === 'note') return `Adds a note to them: ${b.text}`;
@@ -236,7 +242,8 @@
     <section id="ppl-buttons">
       <p class="hint">Your own buttons, next to Time out and Ban when you hover a chat message. One can greet someone by name, time them out with a reason, add a note you write often, or move a counter.</p>
       <div id="btn-list" class="cmd-list"></div>
-      <div class="row"><button type="button" class="primary" id="btn-new">+ New button</button></div>
+      <div class="row"><button type="button" class="primary" id="btn-new">+ New button</button>
+        <button type="button" id="clear-spotlight">Clear message from stream</button></div>
     </section>
     <form id="btn-form" hidden>
       <label>Name on the button <input name="label" maxlength="20" placeholder="Welcome" autocomplete="off" required></label>
@@ -245,9 +252,22 @@
           <option value="say">Say something in Twitch chat</option>
           <option value="timeout">Time them out</option>
           <option value="note">Add a note to them</option>
+          <option value="spotlight">Show on stream</option>
           <option value="counter">Change a counter</option>
         </select>
       </label>
+      <div data-for="spotlight">
+        <label>Sound <select name="sound"><option value="whoosh">Whoosh</option><option value="pop">Pop</option><option value="chime">Chime</option><option value="custom">Custom sound</option><option value="none">None</option></select></label>
+        <div id="custom-sound" hidden>
+          <label>Choose an audio file
+            <input type="file" name="clip" accept="audio/*">
+          </label>
+          <audio id="sound-preview" aria-label="Preview sound" controls preload="none" hidden></audio>
+        </div>
+        <label>Seconds on screen (0 keeps it until replaced) <input type="number" name="duration" min="0" value="0" required></label>
+        <label>OBS Browser Source <input name="sourceUrl" readonly></label>
+        <button type="button" id="copy-spotlight">Copy link</button>
+      </div>
       <div class="tmr-grid" data-for="timeout">
         <label>How long <input name="howLong" type="number" min="1" max="1209600" step="1" value="10"></label>
         <label>Unit <select name="unit"><option value="1">seconds</option><option value="60" selected>minutes</option><option value="3600">hours</option><option value="86400">days</option></select></label>
@@ -280,7 +300,23 @@
     $('ppl-error').hidden = !msg;
   };
 
+  form.sourceUrl.value = location.origin + '/stage.html?only=message';
+  form.sourceUrl.defaultValue = form.sourceUrl.value;
+  $('copy-spotlight').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(form.sourceUrl.value);
+      $('copy-spotlight').textContent = 'Copied';
+      setTimeout(() => { $('copy-spotlight').textContent = 'Copy link'; }, 1500);
+    } catch { form.sourceUrl.select(); }
+  };
+  $('clear-spotlight').onclick = async () => {
+    try { await post('clear-spotlight', {}); strip.showResult('Message cleared.'); }
+    catch (err) { showError(err.message); }
+  };
+
   function renderButtons() {
+    $('clear-spotlight').hidden = !state.spotlight;
+    form.querySelector('[value="spotlight"]').disabled = !state.spotlight;
     const list = $('btn-list');
     list.replaceChildren();
     for (const b of state.buttons) {
@@ -322,7 +358,7 @@
     form.hidden = tab !== 'buttons' || !editing;
     $('ppl-notes').hidden = tab !== 'notes';
     if (!$('ppl-buttons').hidden) renderButtons();
-    if (tab === 'notes') renderNotes();
+    if (tab === 'notes') { preview.pause(); renderNotes(); }
   }
 
   const TEXT = {
@@ -330,10 +366,53 @@
     timeout: ['Reason (they can see it on Twitch; leave empty for none)', 'Spoilers'],
     note: ['The note', 'Warned about spoilers'],
   };
+  const preview = $('sound-preview');
+  let objectUrl;
+  function stopPreview() {
+    preview.pause();
+    preview.removeAttribute('src');
+    preview.hidden = true;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = null;
+  }
+  function updatePreview() {
+    stopPreview();
+    if ($('custom-sound').hidden) return;
+    const file = form.clip.files[0];
+    if (file) {
+      objectUrl = URL.createObjectURL(file);
+      preview.src = objectUrl;
+    }
+    else if (editing?.soundId) preview.src = '/api/people/sound?id=' + encodeURIComponent(editing.soundId);
+    else return;
+    showError('');
+    preview.hidden = false;
+  }
+
+  // Let the media element check the format without decoding the whole track into RAM.
+  async function checkAudio(file) {
+    const player = new Audio();
+    const url = URL.createObjectURL(file);
+    try {
+      await new Promise((resolve, reject) => {
+        player.preload = 'metadata';
+        player.onloadedmetadata = resolve;
+        player.onerror = () => reject(new Error('This file couldn’t be played. Try an MP3 or WAV file.'));
+        player.src = url;
+      });
+    } finally {
+      player.removeAttribute('src');
+      player.load();
+      URL.revokeObjectURL(url);
+    }
+  }
+
   function syncForm() {
     const action = form.elements.action.value;
     for (const n of form.querySelectorAll('[data-for]')) n.hidden = !n.dataset.for.split(' ').includes(action);
     $('btn-no-counters').hidden = action !== 'counter' || state.counters.length > 0;
+    form.duration.disabled = action !== 'spotlight';
+    $('custom-sound').hidden = action !== 'spotlight' || form.sound.value !== 'custom';
     if (TEXT[action]) {
       $('btn-text-label').textContent = TEXT[action][0];
       form.text.placeholder = TEXT[action][1];
@@ -359,36 +438,57 @@
       form.text.value = b.text;
       form.by.value = String(b.by);
       if (b.counterId) form.counterId.value = b.counterId;
-      const len = lengthOf(b.seconds);
+      if (b.action === 'spotlight') {
+        form.duration.value = b.seconds;
+        form.sound.value = b.sound;
+      }
+      const len = lengthOf(b.action === 'timeout' ? b.seconds : 600);
       form.howLong.value = len.n;
       form.unit.value = String(len.size);
     }
     syncForm();
+    updatePreview();
     render();
     form.label.focus();
   }
-  form.addEventListener('change', syncForm);
+  form.addEventListener('change', (e) => {
+    syncForm();
+    if ([form.clip, form.sound, form.elements.action].includes(e.target)) updatePreview();
+  });
+  dlg.addEventListener('close', () => { editing = null; stopPreview(); });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = form.elements;
+    const current = editing;
+    const save = form.querySelector('.primary');
+    if (save.disabled) return;
+    save.disabled = true;
     try {
+      const file = f.clip.files[0];
+      const custom = f.action.value === 'spotlight' && f.sound.value === 'custom';
+      if (custom && file) await checkAudio(file);
+      if (editing !== current || file !== f.clip.files[0]) return;
       await post('button', {
         id: editing.id,
         label: f.label.value,
         action: f.action.value,
-        text: f.text.value,
-        seconds: Number(f.howLong.value) * Number(f.unit.value),
+        text: f.action.value === 'spotlight' ? '' : f.text.value,
+        sound: f.sound.value,
+        seconds: f.action.value === 'spotlight' ? Number(f.duration.value) : Number(f.howLong.value) * Number(f.unit.value),
         counterId: f.counterId.value,
         by: Number(f.by.value),
-      });
+      }, custom ? file : undefined);
+      stopPreview();
       editing = null;
       showError('');
       render();
     } catch (err) {
       showError(err.message);
+    } finally {
+      save.disabled = false;
     }
   });
-  $('btn-cancel').onclick = () => { editing = null; showError(''); render(); };
+  $('btn-cancel').onclick = () => { stopPreview(); editing = null; showError(''); render(); };
   $('btn-new').onclick = () => openForm({});
   $('ppl-find').oninput = renderNotes;
   for (const b of dlg.querySelectorAll('.cmd-tabs button')) b.onclick = () => { tab = b.dataset.tab; showError(''); render(); };

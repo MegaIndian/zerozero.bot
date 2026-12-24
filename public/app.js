@@ -339,12 +339,21 @@ function addMessage(msg, from = null) {
   else if (msg.hidden) row.dataset.chat = from.id;
   else from.mark(row);
   chat.appendChild(row);
-  const user = row.querySelector('.head .user');
-  if (user) fitName(user);
   // Counted per chat, so a busy friend's chat never pushes yours out.
   const same = chat.querySelectorAll(from ? `:scope > [data-chat="${from.id}"]` : ':scope > :not([data-chat])');
   for (let i = 0; i < same.length - MAX_MESSAGES; i++) same[i].remove();
   if (getComputedStyle(row).display === 'none') return; // in a tab that isn't shown
+  if (liveChat && !onStream) chatPace.add(row);
+  else revealRows([row]);
+}
+
+let liveChat = false;
+const chatPace = createChatPace(revealRows);
+function revealRows(rows) {
+  for (const row of rows) row.hidden = false;
+  const visible = rows.filter(row => row.isConnected && getComputedStyle(row).display !== 'none');
+  if (!visible.length) return;
+  visible.map(row => row.querySelector('.head .user')).filter(Boolean).map(namePull).forEach(setPull);
   // While the pointer is on the buttons, chat holds still, so a click never lands on the next person.
   if (overlay || (stickToBottom && !chat.querySelector('#mod-tools:hover'))) chat.scrollTop = chat.scrollHeight;
   else resume.hidden = false;
@@ -424,6 +433,7 @@ function setViewers(ev) {
 
 function connect() {
   const events = new EventSource('/events');
+  events.addEventListener('live', () => { liveChat = true; });
   events.onmessage = (e) => {
     const ev = JSON.parse(e.data);
     if (ev.type === 'chat') addMessage(ev);
@@ -433,6 +443,8 @@ function connect() {
     window.dispatchEvent(new CustomEvent('zzb-event', { detail: ev }));
   };
   events.onerror = () => {
+    liveChat = false;
+    chatPace.flush();
     for (const p of ['twitch', 'youtube']) {
       setStatus({ platform: p, state: 'error', detail: 'app not running' });
     }
@@ -458,6 +470,7 @@ form.addEventListener('submit', async (e) => {
       youtubeChannel: form.youtubeChannel.value,
     }),
   });
+  chatPace.flush();
   for (const row of chat.querySelectorAll(':scope > :not([data-chat])')) row.remove();
   showEmpty();
   dialog.close();

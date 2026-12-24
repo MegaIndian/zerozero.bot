@@ -41,7 +41,10 @@
   };
 
   function apply(s) {
+    const sameFeatures = state && state.active === s.active && state.label === s.label &&
+      state.newFeaturesOn === s.newFeaturesOn && JSON.stringify(state.features) === JSON.stringify(s.features);
     state = s;
+    chatPace.setRate(!onStream && s.features.some(f => f.id === 'chatPace' && f.on) ? s.chatRate : 0);
     document.body.dataset.profile = s.isDefault ? 'stream' : 'other';
     const off = s.features.filter((f) => !f.on && FEATURE_SELECTORS[f.id]).map((f) => FEATURE_SELECTORS[f.id]);
     let style = $('zzb-feature-style');
@@ -55,7 +58,11 @@
     }
     const base = document.title.replace(/^\[[^\]]*\] /, '');
     document.title = s.isDefault ? base : `[${s.label}] ${base}`;
-    if ($('pf-features-dlg').open) renderFeatures();
+    if ($('pf-features-dlg').open) {
+      const speed = $('pf-features').querySelector('select');
+      if (sameFeatures && speed) speed.value = String(s.chatRate);
+      else renderFeatures();
+    }
   }
 
   async function call(path, body) {
@@ -234,8 +241,24 @@
       if (isNew) r.append(el('span', { className: 'live-tag', textContent: 'NEW' }));
       return r;
     };
+    const speed = el('select', {}, ...state.chatRates.map(rate => el('option', { value: rate, textContent: String(rate), selected: rate === state.chatRate })));
+    speed.onchange = async () => {
+      try {
+        apply(await call('/api/profiles/chat-rate', { rate: Number(speed.value) }));
+        $('pf-features-error').hidden = true;
+      } catch (err) {
+        speed.value = String(state.chatRate);
+        $('pf-features-error').textContent = err.message;
+        $('pf-features-error').hidden = false;
+      }
+    };
     $('pf-features').replaceChildren(
-      ...state.features.map((f) => row(f.on, f.label, (on) => call('/api/profiles/feature', { feature: f.id, on }), f.stage === 'new')),
+      ...state.features.flatMap((f) => {
+        const toggle = row(f.on, f.label, (on) => call('/api/profiles/feature', { feature: f.id, on }), f.stage === 'new');
+        if (f.id !== 'chatPace' || !f.on) return [toggle];
+        return [toggle, el('label', { className: 'pf-row' }, 'Target messages per minute', speed),
+          el('p', { className: 'hint', textContent: 'Quiet chat appears immediately. During bursts, chat speeds up as needed to stay within two seconds of live.' })];
+      }),
       el('hr'),
       row(state.newFeaturesOn, 'Turn on new features as they arrive', (on) => call('/api/profiles/update', { id: state.active, newFeaturesOn: on })),
     );

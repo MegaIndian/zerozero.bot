@@ -5,7 +5,11 @@
 // chat, and there is no fill-in for them. They are saved by account ID, so they stay with
 // someone who changes their name, in people-notes.json in the app-data folder (the same in
 // every profile, like saved chat). The buttons are part of a profile: chat-buttons.json.
-import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { showSpotlight, spotlightOn } from './spotlight.ts';
+import { createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import type { Readable } from 'node:stream';
+import { copyFile, mkdir, unlink, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { dataDir, profileDataDir } from './settings.ts';
@@ -31,7 +35,7 @@ export interface Person {
   notes: Note[];
 }
 
-export type ButtonAction = 'say' | 'timeout' | 'note' | 'counter';
+export type ButtonAction = 'say' | 'timeout' | 'note' | 'counter' | 'spotlight';
 
 export interface ChatButton {
   id: string;
@@ -41,6 +45,9 @@ export interface ChatButton {
   text: string;
   /** 'timeout': how long. */
   seconds: number;
+  sound?: string;
+  soundId?: string;
+  audioType?: string;
   /** 'counter': which one, and 1 or -1. */
   counterId: string;
   by: 1 | -1;
@@ -57,7 +64,7 @@ export interface Target {
 
 export const PEOPLE_LIMITS = { labelMax: 20, textMax: 500, buttons: 8, noteMax: 500, notesEach: 50, people: 5000, pastShown: 50 };
 
-const ACTIONS: ButtonAction[] = ['say', 'timeout', 'note', 'counter'];
+const ACTIONS: ButtonAction[] = ['say', 'timeout', 'note', 'counter', 'spotlight'];
 
 let buttons: ChatButton[] = [];
 let people = new Map<string, Person>();
@@ -178,8 +185,18 @@ export async function pastRemovals(raw: any) {
 
 // ---------- the streamer's own buttons ----------
 
+const audioType = (type: unknown) => typeof type === 'string' && /^audio\/[a-z0-9.+_-]+$/i.test(type) ? type : 'audio/mpeg';
+const soundPath = (id: string) => join(saved.buttons.dir, 'chat-sounds', id);
+const soundKey = /^[0-9a-f-]{36}$/;
+
+export function buttonAudio(id: string) {
+  if (!soundKey.test(id) || saved.buttons.dir !== profileDataDir()) return;
+  const button = buttons.find(b => b.soundId === id);
+  if (button) return { path: soundPath(id), type: audioType(button.audioType) };
+}
+
 /** Checks and cleans a button from the window or the file. Throws a readable error. */
-export function cleanButton(raw: any, existing?: ChatButton): ChatButton {
+export function cleanButton(raw: any, existing?: ChatButton, uploadId?: string): ChatButton {
   const label = String(raw?.label ?? '').trim();
   if (!label) throw new Error('Give the button a name.');
   if (label.length > PEOPLE_LIMITS.labelMax) throw new Error(`The name is too long (${PEOPLE_LIMITS.labelMax} characters max).`);
@@ -189,17 +206,25 @@ export function cleanButton(raw: any, existing?: ChatButton): ChatButton {
   if (text.length > PEOPLE_LIMITS.textMax) throw new Error(`The text is too long (${PEOPLE_LIMITS.textMax} characters max).`);
   if (action === 'say' && !text) throw new Error('Write what the bot should say.');
   if (action === 'note' && !text) throw new Error('Write the note it should add.');
-  const seconds = action === 'timeout' ? Number(raw?.seconds) : 600;
-  if (!Number.isInteger(seconds) || seconds < MOD_LIMITS.minSeconds || seconds > MOD_LIMITS.maxSeconds) {
+  const seconds = action === 'spotlight' || action === 'timeout' ? Number(raw?.seconds) : 600;
+  if (action === 'spotlight') {
+    if (!['none', 'whoosh', 'pop', 'chime', 'custom'].includes(raw.sound) || !Number.isSafeInteger(seconds) || seconds < 0)
+      throw new Error('Choose a sound and enter a whole number of seconds. Use 0 to keep the message up until replaced.');
+  } else if (!Number.isInteger(seconds) || seconds < MOD_LIMITS.minSeconds || seconds > MOD_LIMITS.maxSeconds) {
     throw new Error('A timeout can be 1 second to 14 days.');
   }
+  const custom = action === 'spotlight' && raw.sound === 'custom';
+  const soundId = uploadId ?? existing?.soundId;
+  if (custom && !soundId) throw new Error('Choose a sound file first.');
   const counterId = action === 'counter' ? String(raw?.counterId ?? '').slice(0, 64) : '';
   if (action === 'counter' && !counterId) throw new Error('Pick a counter.');
   return {
     id: existing?.id ?? randomUUID(),
     label,
     action,
-    text: action === 'counter' ? '' : text,
+    text: action === 'counter' || action === 'spotlight' ? '' : text,
+    ...(custom ? { soundId, audioType: audioType(uploadId ? raw.audioType : existing?.audioType) } : {}),
+    ...(action === 'spotlight' ? { sound: raw.sound } : {}),
     seconds,
     counterId,
     by: Number(raw?.by) === -1 ? -1 : 1,
@@ -216,19 +241,53 @@ async function setButtons(next: ChatButton[]): Promise<void> {
     buttons = before;
     throw err;
   }
+  // Only release the app's private copy after the new button list is durable.
+  for (const { soundId } of before) {
+    if (soundId && soundKey.test(soundId) && !next.some(b => b.soundId === soundId)) {
+      await unlink(soundPath(soundId)).catch(() => {});
+    }
+  }
   changed();
 }
 
-export async function upsertButton(raw: any): Promise<ChatButton> {
+// An upload updates two files. Don't let another edit or profile reload read
+// the old button list halfway through and discard the new clip.
+let editingButtons = Promise.resolve();
+function editButtons<T>(edit: () => Promise<T>): Promise<T> {
+  const job = editingButtons.then(edit);
+  editingButtons = job.then(() => {}, () => {});
+  return job;
+}
+
+export const upsertButton = (raw: any, file?: Readable) => editButtons(() => saveButton(raw, file));
+async function saveButton(raw: any, file?: Readable): Promise<ChatButton> {
   const existing = raw?.id ? buttons.find((b) => b.id === raw.id) : undefined;
   if (raw?.id && !existing) throw new Error('That button was deleted.');
   if (!existing && buttons.length >= PEOPLE_LIMITS.buttons) throw new Error(`That's the most buttons (${PEOPLE_LIMITS.buttons}).`);
-  const button = cleanButton(raw, existing);
-  await setButtons(existing ? buttons.map((b) => (b.id === button.id ? button : b)) : [...buttons, button]);
+  const button = cleanButton(raw, existing, file ? randomUUID() : undefined);
+  let created: string | undefined;
+  try {
+    if (file) {
+      if (!button.soundId || !spotlightOn()) throw new Error('Show messages is switched off. Check Profile → Features.');
+      const dir = saved.buttons.dir;
+      if (dir !== profileDataDir()) throw new Error('The profile changed. Open the button again.');
+      const path = soundPath(button.soundId);
+      await mkdir(join(dir, 'chat-sounds'), { recursive: true });
+      const out = createWriteStream(path, { flags: 'wx' });
+      out.once('open', () => { created = path; });
+      await pipeline(file, out);
+      if (!out.bytesWritten) throw new Error('Choose a sound file first.');
+      if (dir !== profileDataDir()) throw new Error('The profile changed. Open the button again.');
+    }
+    await setButtons(existing ? buttons.map((b) => (b.id === button.id ? button : b)) : [...buttons, button]);
+  } catch (err) {
+    if (created) await unlink(created).catch(() => {});
+    throw err;
+  }
   return button;
 }
 
-export const deleteButton = (id: string): Promise<void> => setButtons(buttons.filter((b) => b.id !== id));
+export const deleteButton = (id: string): Promise<void> => editButtons(() => setButtons(buttons.filter((b) => b.id !== id)));
 
 /** Runs a button on the person it was pressed on. Only the app window can call this, never chat. */
 export async function pressButton(raw: any): Promise<{ result: string; undo: boolean }> {
@@ -239,6 +298,10 @@ export async function pressButton(raw: any): Promise<{ result: string; undo: boo
   const text = fill(button.text, { user: target.user, args: [], uses, platform: target.platform, channel: twitchChannel() });
   let result = '';
   switch (button.action) {
+    case 'spotlight':
+      showSpotlight(target.platform, target.userId, raw.messageId, button.seconds, button.sound!, button.soundId);
+      result = 'Showing message on stream.';
+      break;
     case 'say':
       if (target.platform === 'youtube') throw new Error('The bot can’t post in YouTube chat yet, so this button works on Twitch messages only.');
       if (!text) throw new Error('The message came out empty.');
@@ -272,6 +335,7 @@ export const peopleState = () => ({
   buttons,
   people: [...people.values()],
   counters: countersState().counters.map((c) => ({ id: c.id, name: c.name })),
+  spotlight: spotlightOn(),
   canPost: sendState().canSend,
   limits: PEOPLE_LIMITS,
 });
@@ -279,7 +343,8 @@ export const peopleState = () => ({
 // ---------- starting ----------
 
 /** Loads the buttons of the profile in use (at the start and after a profile switch). */
-export async function reloadButtons(): Promise<void> {
+export const reloadButtons = () => editButtons(loadButtons);
+async function loadButtons(): Promise<void> {
   const list: ChatButton[] = [];
   for (const b of await read('buttons', profileDataDir())) {
     try {

@@ -39,3 +39,5 @@
 
 .ppl-row { padding: 10px 10px 2px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius); }
 .ppl-name { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 13px; }
+
+#sound-preview { width: 100%; height: 36px; margin-top: 8px; }
