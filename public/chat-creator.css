@@ -1,0 +1,10 @@
+﻿#chat-creator { width: min(550px, 95vw); max-height: 90vh; overflow-y: auto; }
+#chat-creator .row { display: flex; gap: 8px; flex-wrap: wrap; }
+#chat-creator .row > * { flex: 1 1 auto; }
+#chat-creator button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
+#chat-creator p { color: var(--muted-foreground); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+#chat-creator textarea { box-sizing: border-box; width: 100%; margin-block: 8px; resize: vertical; }
+#chat-creator summary { cursor: pointer; }
+#creator-results p { border-top: 1px solid var(--border); padding-block: 8px; color: var(--foreground); }
+#creator-results button { color: var(--primary); padding: 2px 6px; }
+.ct-private #chat-creator, .ct-private #open-chat-creator { display: none !important; }

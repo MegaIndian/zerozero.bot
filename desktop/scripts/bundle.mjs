@@ -1,10 +1,10 @@
 // Bundles the app's server (src/server.ts and friends) into one plain-JS file
-// for Electron, and copies the chat screen (public/) next to it.
+// for Electron, and prepares the chat screen (public/) next to it.
 // The server finds public/ at '../public/' from its own file, so the layout is:
 //   build/server/server.mjs
 //   build/public/...
 import { build } from 'esbuild';
-import { cp, rm } from 'node:fs/promises';
+import { cp, readdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -28,10 +28,21 @@ for (const name of ['server', 'mcp-stdio']) {
     platform: 'node',
     format: 'esm',
     target: 'node22',
+    minify: true,
     logLevel: 'warning',
     // Some bundled packages use require(); give ESM output a working one.
     banner: { js: "import { createRequire as __zzbRequire } from 'node:module'; const require = __zzbRequire(import.meta.url);" },
   });
 }
-await cp(root + 'public', out + 'public', { recursive: true });
+// Keep each script separate. The pages share globals and rely on script order.
+const assets = root + 'public/';
+const isCode = path => /\.(js|css)$/.test(path);
+await cp(assets, out + 'public', { recursive: true, filter: path => !isCode(path) });
+await build({
+  entryPoints: (await readdir(assets, { recursive: true })).filter(isCode).map(file => assets + file),
+  outbase: assets,
+  outdir: out + 'public',
+  minify: true,
+  charset: 'utf8',
+});
 console.log('Bundled the server into desktop/build/');

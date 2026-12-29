@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forbidden words · 00 Bot</title>
+  <link rel="stylesheet" href="/forbidden-overlay.css">
+  <script defer src="/forbidden-overlay.js"></script>
+</head>
+<body>
+  <main id="challenge" hidden>
+    <header>
+      <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" aria-hidden="true">
+        <path d="M10 5a4 4 0 0 1 8 1v8M10 10v3a4 4 0 0 0 6 3.5M5 12v1a9 9 0 0 0 15 6.7M23 12v1a10 10 0 0 1-.6 3.2M14 22v4M4 3l20 21"/>
+      </svg>
+      Forbidden phrase
+      <span id="event"></span>
+    </header>
+    <div id="box"><strong id="word" dir="auto"></strong></div>
+    <footer>
+      <span id="hits"></span>
+      <progress id="remaining" max="1" value="0" aria-label="Time remaining"></progress>
+      <span>Next in <b id="time"></b></span>
+    </footer>
+  </main>
+</body>
+</html>

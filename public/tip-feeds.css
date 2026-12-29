@@ -1,0 +1,7 @@
+#tip-feeds { margin-top: 1rem; border-top: 1px solid var(--line, #555); padding-top: .8rem; }
+#tip-feeds summary { cursor: pointer; font-weight: 600; }
+#tip-feeds [data-source] { margin-block: 1rem; }
+#tip-feeds .row { flex-wrap: wrap; align-items: center; }
+#tip-feeds [type=checkbox] { width: auto; }
+#tip-feeds [data-sample] { overflow-wrap: anywhere; }
+#tip-feeds [role=alert]:empty, .ct-private #tip-feeds { display: none; }

@@ -146,6 +146,7 @@
   const noteOnly = (row) => row.classList.contains('removed') || !!row.dataset.chat;
   const canModerate = (row) =>
     row &&
+    ['twitch', 'youtube'].includes(row.dataset.platform) &&
     row.classList.contains('msg') &&
     (!noteOnly(row) || strip.notesOn()) &&
     row.dataset.userId &&

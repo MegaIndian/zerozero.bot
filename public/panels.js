@@ -70,6 +70,20 @@
   sidebar.addEventListener('click', (e) => {
     const btn = e.target.closest('.nav-item');
     if (!btn || btn.tagName === 'A') return;
+    // Commands and Counters share an editor. Switch tabs in place so an
+    // unfinished form survives moving between the two sidebar shortcuts.
+    const editor = current?.id === 'commands' && ['open-commands', 'open-counters'].includes(btn.id);
+    const activity = current?.id === 'activity' && ['open-activity', 'open-moderation'].includes(btn.id);
+    if (editor || activity) {
+      const alternate = current.querySelector(editor ? '[data-tab="counters"].active' : '[data-group="mod"].active');
+      if (Boolean(alternate) !== ['open-counters', 'open-moderation'].includes(btn.id)) {
+        navFor(current)?.classList.remove('panel-open');
+        current.dataset.nav = btn.id;
+        btn.classList.add('panel-open');
+        store.set(btn.id);
+        return;
+      }
+    }
     if (current && navFor(current) === btn) {
       e.stopPropagation();
       e.preventDefault();

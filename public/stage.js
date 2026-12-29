@@ -41,6 +41,7 @@
 
   // ---------- sounds (made here, no files) ----------
   let audio;
+  const clips = new Set();
   function tone(freq, start, length, type = 'sine', gain = 0.25) {
     const t = audio.currentTime + start;
     const o = audio.createOscillator();
@@ -61,6 +62,13 @@
     fanfare: () => { [523.3, 659.3, 784, 1046.5].forEach((f, i) => tone(f, i * 0.13, i === 3 ? 0.9 : 0.25, 'sawtooth', 0.12)); },
   };
   function playSound(name) {
+    if (/^clip-[0-9a-f-]{36}$/.test(name)) {
+      const clip = new Audio('/api/studio/audio/' + name);
+      clips.add(clip);
+      clip.onended = clip.onerror = () => clips.delete(clip);
+      clip.play().catch(() => clips.delete(clip));
+      return;
+    }
     if (!SOUNDS[name]) return;
     try {
       audio ??= new AudioContext();
@@ -72,6 +80,7 @@
   // ---------- alerts, one at a time ----------
   const queue = [];
   let playing = false;
+  let alertTimer;
   const box = document.getElementById('alert');
   function next() {
     const a = queue.shift();
@@ -82,23 +91,48 @@
     box.querySelector('.text').textContent = a.text;
     box.className = `show ${a.animation}`;
     playSound(a.sound);
-    setTimeout(() => {
+    alertTimer = setTimeout(() => {
       box.className = 'hide';
-      setTimeout(next, 700);
+      alertTimer = setTimeout(next, 700);
     }, a.durationSeconds * 1000);
   }
 
-  const events = new EventSource('/onstream-events');
-  events.onmessage = (e) => {
-    let ev;
-    try { ev = JSON.parse(e.data); } catch { return; }
+  function receive(ev) {
+    if (ev.type === 'clear-alerts') {
+      clearTimeout(alertTimer);
+      queue.length = 0;
+      playing = false;
+      box.className = '';
+      for (const clip of clips) clip.pause();
+      clips.clear();
+      audio?.close().catch(()=>{});
+      audio = undefined;
+    }
+    if (ev.type === 'sound' && only !== 'text' && Date.now() - ev.time < 10000) playSound(ev.sound);
     if (ev.type === 'setup') { boxes = ev.textBoxes; renderBoxes(); }
     else if (ev.type === 'mic') document.getElementById('mic').hidden = !ev.show || params.get('mic') === '0';
     else if (ev.type === 'values') { values = ev.values; renderBoxes(); }
     else if (ev.type === 'alert' && only !== 'text' && Date.now() - ev.time < 60_000) {
-      queue.push(ev);
+      if (queue.length < 30) queue.push(ev);
       if (!playing) next();
     }
+  }
+  // A rehearsal never subscribes to the broadcast feed. Only its same-origin
+  // parent can send it samples. A real OBS source never installs this listener.
+  if (params.get('rehearsal') === '1') {
+    window.addEventListener('message', e => {
+      if (window === parent || e.source !== parent || e.origin !== location.origin || e.data?.type !== 'rehearsal') return;
+      const ev = e.data.sample;
+      if (ev?.type === 'alert') receive({ ...ev, sound: 'none' });
+      else if (ev?.type === 'setup' || ev?.type === 'values' || ev?.type === 'mic') receive(ev);
+    });
+    return;
+  }
+  const events = new EventSource('/onstream-events');
+  events.onmessage = e => {
+    let ev;
+    try { ev = JSON.parse(e.data); } catch { return; }
+    receive(ev);
   };
   setInterval(renderBoxes, 30_000); // keeps {time} current
 })();

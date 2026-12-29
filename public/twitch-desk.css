@@ -1,0 +1,14 @@
+.ct-private #open-twitch-desk, .ct-private #twitch-desk { display: none !important; }
+#twitch-desk p { margin: 4px 0 12px; line-height: 1.5; overflow-wrap: anywhere; }
+#twitch-desk :is(#td-account, #td-note, small, #td-access p) { color: var(--muted-foreground); font-size: 13px; }
+#twitch-desk :is(.td-tabs, .td-actions, article, label) { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#twitch-desk .td-tabs { border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 10px; }
+#twitch-desk .td-tabs [aria-pressed=true] { border-color: var(--primary); color: var(--primary); }
+#twitch-desk article { padding: 14px 0; border-bottom: 1px solid var(--border); }
+#twitch-desk article p { width: 100%; margin: 0; white-space: pre-wrap; }
+#twitch-desk article label { margin: 0; color: var(--foreground); font-size: 14px; }
+#twitch-desk article label:first-child { min-width: 135px; flex: 1; }
+#twitch-desk input { width: auto; margin: 0; accent-color: var(--primary); }
+#twitch-desk input[type=number] { width: 90px; }
+#twitch-desk .td-actions { margin-top: 15px; }
+#twitch-desk #td-code { margin-top: 12px; }

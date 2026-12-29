@@ -4,6 +4,8 @@
 // and bans without the reason come from chat (twitch.ts) and work with no sign-in.
 import { helix, hasScope, signedInUser } from './twitch-auth.ts';
 import { addActivity } from './activity.ts';
+import { startTwitchDesk } from './twitch-desk.ts';
+import { normalizeTwitchChannel } from './twitch.ts';
 import type { Emit } from './types.ts';
 
 const WS_URL = process.env.ZZB_TWITCH_EVENTSUB_URL || 'wss://eventsub.wss.twitch.tv/ws';
@@ -27,14 +29,36 @@ function setState(next: Omit<FeedState, 'type'>) {
 
 export const FEED_SCOPES = { follows: 'moderator:read:followers', bans: 'channel:moderate' };
 
+const REDEMPTION = 'channel.channel_points_custom_reward_redemption.add';
+type Reward = {
+  type: 'reward'; platform: 'twitch'; id: string; user: string; userId: string;
+  rewardId: string; title: string; value: string; amount: number;
+};
+
+// Text redemptions already arrive through chat, where screening applies.
+export function rewardFeed(owner: string, handle: (reward: Reward) => void) {
+  const recent = new Set<string>();
+  return (event: any) => {
+    if (!event?.id || event.broadcaster_user_id !== owner || event.user_input !== '' ||
+        !event.reward?.id || !event.reward.title || recent.has(event.id)) return;
+    recent.add(event.id);
+    if (recent.size > 500) recent.delete(recent.values().next().value!);
+    handle({ type: 'reward', platform: 'twitch', id: event.id, user: event.user_name || event.user_login,
+      userId: event.user_id, rewardId: event.reward.id, title: event.reward.title, value: event.reward.title,
+      amount: event.reward.cost });
+  };
+}
+
 let stopCurrent: (() => void) | null = null;
 
 /** (Re)starts the feed for a channel; call again when the channel or the sign-in changes. */
-export function startTwitchEvents(channel: string, emitter: Emit): void {
+export function startTwitchEvents(channel: string, emitter: Emit, deskProfile: string | null = null,
+  onReward?: (reward: Reward) => void): void {
   emit = emitter;
   stopCurrent?.();
   stopCurrent = null;
-  const login = channel.trim().toLowerCase();
+  const login = normalizeTwitchChannel(channel);
+  const desk = startTwitchDesk(deskProfile, login);
   if (!login) return setState({ status: 'off', detail: 'no Twitch channel set', follows: false, bans: false });
   const me = signedInUser();
   if (!me) {
@@ -42,7 +66,8 @@ export function startTwitchEvents(channel: string, emitter: Emit): void {
   }
   const wantFollows = hasScope(FEED_SCOPES.follows);
   const wantBans = hasScope(FEED_SCOPES.bans);
-  if (!wantFollows && !wantBans) {
+  const reward = onReward && me.login === login && hasScope('channel:read:redemptions') ? rewardFeed(me.userId, onReward) : null;
+  if (!wantFollows && !wantBans && !desk.wantsEvents && !reward) {
     return setState({ status: 'reconnect', detail: 'Reconnect Twitch once to allow follows and ban details', follows: false, bans: false });
   }
 
@@ -61,10 +86,12 @@ export function startTwitchEvents(channel: string, emitter: Emit): void {
 
   const subscribe = async (sessionId: string) => {
     const users = await helix('GET', `/users?login=${encodeURIComponent(login)}`);
+    if (stopped) return;
     const channelId = users?.data?.[0]?.id;
     if (!channelId) throw new Error(`Twitch has no channel called ${login}`);
     const transport = { method: 'websocket', session_id: sessionId };
     const tryOne = async (type: string, version: string, condition: Record<string, string>) => {
+      if (stopped) return 'Connection stopped';
       try {
         await helix('POST', '/eventsub/subscriptions', { type, version, condition, transport });
         return null;
@@ -73,6 +100,11 @@ export function startTwitchEvents(channel: string, emitter: Emit): void {
       }
     };
     const problems: string[] = [];
+    await desk.subscribe(channelId, tryOne);
+    if (reward && me.userId === channelId) {
+      const error = await tryOne(REDEMPTION, '1', { broadcaster_user_id: channelId });
+      if (error) problems.push('channel points: ' + error);
+    }
     let follows = false;
     let bans = false;
     if (wantFollows) {
@@ -87,7 +119,7 @@ export function startTwitchEvents(channel: string, emitter: Emit): void {
       if (e1 || e2) problems.push(`bans: ${e1 || e2}`);
     }
     if (stopped) return;
-    if (!follows && !bans) {
+    if (!follows && !bans && (wantFollows || wantBans)) {
       const notMine = me.login !== login ? ` (signed in as ${me.login}, which must be ${login} or one of its mods)` : '';
       return setState({ status: 'error', detail: `Twitch refused the event feed${notMine}: ${problems.join('; ')}`, follows, bans });
     }
@@ -110,6 +142,7 @@ export function startTwitchEvents(channel: string, emitter: Emit): void {
         return;
       }
       subscribe(msg.payload.session.id).catch((err) => {
+        desk.offline();
         if (!stopped) setState({ status: 'error', detail: (err as Error).message, follows: false, bans: false });
       });
     } else if (type === 'session_reconnect') {
@@ -117,11 +150,20 @@ export function startTwitchEvents(channel: string, emitter: Emit): void {
       if (next) open(next, true, socket);
     } else if (type === 'revocation') {
       const what = msg.payload?.subscription?.type ?? 'event feed';
+      desk.offline(what);
       setState({ ...state, status: 'error', detail: `Twitch stopped ${what} (${msg.payload?.subscription?.status}); reconnect Twitch` });
     } else if (type === 'notification') {
       const sub = msg.metadata.subscription_type;
       const e = msg.payload?.event ?? {};
       const msgId = msg.metadata.message_id;
+      if (sub === REDEMPTION) {
+        reward?.(e);
+        return;
+      }
+      if (sub === 'user.whisper.message' || sub === 'automod.message.hold' || sub === 'automod.message.update') {
+        desk.receive(sub, e);
+        return;
+      }
       if (sub === 'channel.follow') {
         addActivity({
           platform: 'twitch',
@@ -171,7 +213,7 @@ export function startTwitchEvents(channel: string, emitter: Emit): void {
     const socket = new WebSocket(url);
     ws = socket;
     socket.addEventListener('message', (ev) => {
-      if (ws !== socket) return;
+      if (stopped || ws !== socket) return;
       armWatchdog(socket);
       let msg: any;
       try {
@@ -183,6 +225,7 @@ export function startTwitchEvents(channel: string, emitter: Emit): void {
     });
     socket.addEventListener('close', () => {
       if (stopped || ws !== socket) return; // an old socket after a reconnect
+      desk.offline();
       clearTimeout(watchdog);
       setState({ ...state, status: 'connecting', detail: `lost connection, retrying in ${Math.round(retryDelay / 1000)} s` });
       retryTimer = setTimeout(() => open(WS_URL), retryDelay);

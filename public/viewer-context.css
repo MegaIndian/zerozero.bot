@@ -1,0 +1,13 @@
+#viewer-context {
+  padding: 4px 12px; border-bottom: 1px solid var(--desk-line);
+  background: color-mix(in srgb, var(--primary) 6%, var(--background));
+  flex: none; max-height: 115px; overflow: auto;
+}
+.ct-private #viewer-context, .chat-popped #viewer-context { display: none !important; }
+#viewer-context div, #viewer-context button:first-child { display: flex; align-items: center; gap: 8px; }
+#viewer-context button { border: 0; background: transparent; font-size: 12px; padding: 4px; }
+#viewer-context button:hover { background: var(--hover); }
+#viewer-context button:first-child { flex: 1; min-width: 0; text-align: left; }
+#viewer-context strong, #viewer-context span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#viewer-context strong { max-width: 50%; flex-shrink: 0; }
+#viewer-context span { color: var(--desk-secondary); }

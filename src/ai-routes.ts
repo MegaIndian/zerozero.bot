@@ -117,7 +117,7 @@ export async function handleAiRoutes(req: IncomingMessage, res: ServerResponse, 
         case '/api/ai/local-models': {
           const url = body.url === undefined ? aiSettings().localUrl : cleanLocalUrl(body.url);
           if (!url) throw new Error('Type the local server address, e.g. http://127.0.0.1:11434/v1');
-          h.sendJson(res, 200, { url, models: await listLocalModels(url) });
+          h.sendJson(res, 200, { url, models: await listLocalModels(url, body.approvedRemoteUrl) });
           return true;
         }
         case '/api/ai/key/remove':

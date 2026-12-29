@@ -8,7 +8,7 @@
 //     (or read from ANTHROPIC_API_KEY), never in a file in this project, and the chat
 //     screen never sees it. Only the question and the tool answers go to Anthropic.
 //   - A local model (Ollama, LM Studio or any OpenAI-style server), see local-llm.ts.
-//     No key, and nothing leaves your computer or network.
+//     Off-device addresses need explicit approval before chat or tool results are sent.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { featureOn, profileDataDir } from './settings.ts';
@@ -16,7 +16,7 @@ import { deleteSecret, loadSecret, saveSecret } from './secrets.ts';
 import { AI_TOOLS, runTool, type AiTool } from './ai-tools.ts';
 import { buildTools } from './ai-build.ts';
 import { obsTools } from './obs-tools.ts';
-import { askLocal, cleanLocalUrl, DEFAULT_LOCAL_URL } from './local-llm.ts';
+import { approvedEndpoint, askLocal, cleanLocalUrl, DEFAULT_LOCAL_URL, remoteModel } from './local-llm.ts';
 import { fmt, timeZone } from './stats.ts';
 import { sendState, sendTwitchChat } from './commands.ts';
 import type { ChatMessage, Emit } from './types.ts';
@@ -41,6 +41,9 @@ export interface AiSettings {
   chatBuilders: 'streamer' | 'mods' | 'nobody';
   /** Let MCP apps (Claude Desktop, Claude Code) build too. */
   mcpCanBuild: boolean;
+  mcpCanControlObs: boolean;
+  mcpPermissionsVersion: 1;
+  approvedRemoteUrl: string;
   /** Which AI answers: Claude (API key) or a model on your own computer/network. */
   provider: 'anthropic' | 'local';
   model: string;
@@ -61,7 +64,10 @@ const DEFAULTS: AiSettings = {
   replyInTwitchChat: true,
   saveChat: true,
   chatBuilders: 'mods',
-  mcpCanBuild: true,
+  mcpCanBuild: false,
+  mcpCanControlObs: false,
+  mcpPermissionsVersion: 1,
+  approvedRemoteUrl: '',
   provider: 'anthropic',
   model: DEFAULT_MODEL,
   localUrl: DEFAULT_LOCAL_URL,
@@ -77,6 +83,9 @@ function clean(raw: any): AiSettings {
     return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), min), max) : d;
   };
   const command = String(raw?.command ?? DEFAULTS.command).trim().split(/\s+/)[0].slice(0, 20);
+  const localUrl = cleanLocalUrl(raw?.localUrl) ?? DEFAULT_LOCAL_URL;
+  // Older profiles saved true even when the owner never selected it.
+  const mcpCanBuild = raw?.mcpPermissionsVersion === 1 && raw?.mcpCanBuild === true;
   return {
     chatCommand: raw?.chatCommand === true,
     command: /^[!#$%&*+.?~][\w-]+$/.test(command) ? command.toLowerCase() : DEFAULTS.command,
@@ -86,10 +95,13 @@ function clean(raw: any): AiSettings {
     replyInTwitchChat: raw?.replyInTwitchChat !== false,
     saveChat: raw?.saveChat !== false,
     chatBuilders: ['streamer', 'mods', 'nobody'].includes(raw?.chatBuilders) ? raw.chatBuilders : DEFAULTS.chatBuilders,
-    mcpCanBuild: raw?.mcpCanBuild !== false,
+    mcpCanBuild,
+    mcpCanControlObs: mcpCanBuild && raw?.mcpCanControlObs === true,
+    mcpPermissionsVersion: 1,
+    approvedRemoteUrl: remoteModel(localUrl) && raw?.approvedRemoteUrl === localUrl ? localUrl : '',
     provider: raw?.provider === 'local' ? 'local' : 'anthropic',
     model: /^[\w.-]{3,80}$/.test(String(raw?.model ?? '')) ? String(raw.model) : DEFAULT_MODEL,
-    localUrl: cleanLocalUrl(raw?.localUrl) ?? DEFAULT_LOCAL_URL,
+    localUrl,
     // Local names look like "qwen3:8b", "llama3.1:8b-instruct-q4_K_M" or "lmstudio-community/Qwen3-8B-GGUF".
     localModel: /^[\w.:/@+-]{1,160}$/.test(String(raw?.localModel ?? '').trim()) ? String(raw.localModel).trim() : '',
   };
@@ -108,8 +120,11 @@ export const aiSettings = () => settings;
 
 export async function saveAiSettings(raw: unknown): Promise<AiSettings> {
   const url = (raw as any)?.localUrl;
-  if (url !== undefined && !cleanLocalUrl(url)) throw new Error('The local server address should look like http://127.0.0.1:11434/v1');
-  settings = clean({ ...settings, ...(raw as object) });
+  if (url !== undefined && !cleanLocalUrl(url)) throw new Error('Enter an HTTP or HTTPS server address without credentials, a query or a fragment.');
+  const next = clean({ ...settings, ...(raw as object) });
+  if (url !== undefined || (raw as any)?.provider === 'local')
+    approvedEndpoint(next.localUrl, next.approvedRemoteUrl);
+  settings = next;
   await mkdir(profileDataDir(), { recursive: true });
   await writeFile(settingsFile(), JSON.stringify(settings, null, 2), 'utf8');
   return settings;
@@ -129,7 +144,8 @@ export async function initAi(emitter: Emit): Promise<void> {
 const apiKey = () => process.env.ANTHROPIC_API_KEY || savedKey;
 
 /** Can Ask AI answer right now? A key for Claude, or a model name for a local server. */
-const aiReady = () => (settings.provider === 'local' ? Boolean(settings.localModel) : Boolean(apiKey()));
+export const localApproved = () => !remoteModel(settings.localUrl) || settings.approvedRemoteUrl === settings.localUrl;
+const aiReady = () => (settings.provider === 'local' ? Boolean(settings.localModel) && localApproved() : Boolean(apiKey()));
 
 export function aiStatus() {
   return {
@@ -228,11 +244,11 @@ export interface AskResult {
 export async function ask(question: string, ctx: AskContext = {}): Promise<AskResult> {
   const q = question.trim().slice(0, 500);
   if (!q) throw new Error('Type a question.');
-  const fromChat = Boolean(ctx.asker);
+  const fromChat = ctx.asker !== undefined;
   const canBuild = fromChat ? Boolean(ctx.canBuild) : true;
   const changes: AskResult['changes'] = [];
   const available: AiTool[] = canBuild
-    ? [...AI_TOOLS, ...buildTools(() => ctx.by ?? 'you (Ask AI)'), ...(featureOn('obs') ? obsTools() : [])]
+    ? [...AI_TOOLS, ...buildTools(() => ctx.by ?? 'you (Ask AI)'), ...(!fromChat && featureOn('obs') ? obsTools() : [])]
     : AI_TOOLS;
   const who = fromChat
     ? `From chat: viewer "${ctx.asker}" on ${ctx.platform === 'youtube' ? 'YouTube' : 'Twitch'}. "I", "me" and "my" in the question mean this viewer only when they ask about their own chat activity; "your" or "the stream" means the streamer's.`
@@ -246,6 +262,7 @@ export async function ask(question: string, ctx: AskContext = {}): Promise<AskRe
   if (settings.provider === 'local') {
     const { text, stop } = await askLocal({
       url: settings.localUrl,
+      approvedRemoteUrl: settings.approvedRemoteUrl,
       model: settings.localModel,
       system: SYSTEM,
       user: userText,

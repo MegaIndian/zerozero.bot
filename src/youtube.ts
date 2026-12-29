@@ -282,6 +282,7 @@ export function startYouTube(input: string, emit: Emit, { chatOnly = false }: So
       id: r.id,
       user: simple(r.authorName).replace(/^@/, '') || 'YouTube',
       userId: typeof r.authorExternalChannelId === 'string' ? r.authorExternalChannelId : undefined,
+      avatarUrl: r.authorPhoto?.thumbnails?.at(-1)?.url,
       badges: badges(r),
       badgeIcons: badgeIcons(r),
       parts,

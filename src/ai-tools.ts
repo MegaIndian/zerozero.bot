@@ -91,7 +91,7 @@ export const AI_TOOLS: AiTool[] = [
       properties: {
         from: time('Start of the range (default: 24 hours before "to")'),
         to: time('End of the range (default: now)'),
-        platform,
+        platform: { ...platform, enum: ['total','twitch','youtube','kick','tiktok'], description: 'Select one chat platform or total for all chats.' },
         top: { type: 'integer', minimum: 1, maximum: 50, description: 'How many top chatters (default 10).' },
       },
       additionalProperties: false,

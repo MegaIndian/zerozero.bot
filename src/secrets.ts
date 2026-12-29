@@ -85,7 +85,10 @@ export async function loadSecret(account: string): Promise<string | null> {
   return (await loadCurrentSecret(account)) ?? (await loadOldSecret(account));
 }
 
-async function loadCurrentSecret(account: string): Promise<string | null> {
+// New credentials must never consult legacy plain files on Linux.
+export const loadProtectedSecret = (account: string) => loadCurrentSecret(account, false);
+
+async function loadCurrentSecret(account: string, legacy = true): Promise<string | null> {
   try {
     if (process.platform === 'darwin') {
       return (await run('security', ['find-generic-password', '-s', SERVICE, '-a', account, '-w'])).trim() || null;
@@ -97,7 +100,7 @@ async function loadCurrentSecret(account: string): Promise<string | null> {
     try {
       return (await run('secret-tool', ['lookup', 'service', SERVICE, 'account', account])).trim() || null;
     } catch {
-      return (await readFile(fileFor(account, 'json'), 'utf8')).trim() || null;
+      return legacy ? (await readFile(fileFor(account, 'json'), 'utf8')).trim() || null : null;
     }
   } catch {
     return null;

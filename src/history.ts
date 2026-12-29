@@ -5,7 +5,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dataDir } from './settings.ts';
 import { loadSamples, SAMPLE_MS, type Sample } from './viewer-history.ts';
-import { loadChat, type LoggedMessage } from './chat-log.ts';
+import { chatTimes, loadChat, type LoggedMessage } from './chat-log.ts';
 import { loadActivity, summarize, type Activity } from './activity.ts';
 import { loadTitles, type TitleEntry } from './stream-info-log.ts';
 import { sessions } from './stats.ts';
@@ -61,28 +61,18 @@ function titlesFor(titles: TitleEntry[], start: number, end: number) {
   return [...seen.values()].map((e) => ({ title: e.title, category: e.category, since: e.t }));
 }
 
-// ---------- chat counts without parsing every message ----------
-
-/** Message counts per local day between from and to (reads only each line's time). */
-async function chatCountsByDay(from: number, to: number): Promise<Map<string, number>> {
-  const counts = new Map<string, number>();
-  const dir = join(dataDir(), 'chat-history');
-  for (let d = Math.floor(from / DAY) * DAY; d <= to; d += DAY) {
-    let text: string;
-    try {
-      text = await readFile(join(dir, `${new Date(d).toISOString().slice(0, 10)}.jsonl`), 'utf8');
-    } catch {
-      continue;
+// Count an inclusive range in a sorted UTC file, even when the local day spans two files.
+function countTimes(times: Float64Array, start: number, end: number) {
+  function bound(t: number, inclusive: boolean) {
+    let lo = 0, hi = times.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (times[mid] < t || (inclusive && times[mid] === t)) lo = mid + 1;
+      else hi = mid;
     }
-    for (const line of text.split('\n')) {
-      // Lines start with {"t":1733...,
-      const t = line.startsWith('{"t":') ? parseInt(line.slice(5), 10) : NaN;
-      if (!Number.isFinite(t) || t < from || t > to) continue;
-      const k = localDay(t);
-      counts.set(k, (counts.get(k) ?? 0) + 1);
-    }
+    return lo;
   }
-  return counts;
+  return bound(end, true) - bound(start, false);
 }
 
 // ---------- month view ----------
@@ -97,9 +87,8 @@ export async function historyMonth(year: number, month: number) {
   const whole = await streamsDuring(from, to);
   const first = Math.min(from, whole[0]?.start ?? from);
   const last = Math.max(to, whole.at(-1)?.end ?? to);
-  const [samples, chatByDay, activity, titles] = await Promise.all([
-    loadSamples(from, to),
-    chatCountsByDay(from, to),
+  const samples = whole.flatMap((s) => s.samples.filter(([t]) => t >= from && t <= to));
+  const [activity, titles] = await Promise.all([
     loadActivity(first, last),
     loadTitles(first, last),
   ]);
@@ -115,7 +104,6 @@ export async function historyMonth(year: number, month: number) {
     d.liveMs += SAMPLE_MS;
     d.peak = Math.max(d.peak, total(s) ?? 0);
   }
-  for (const [k, n] of chatByDay) day(k).messages = n;
   for (const a of activity) {
     if (a.time < from || a.time > to) continue; // the rest of a stream that ran past the month
     const d = day(localDay(a.time));
@@ -134,17 +122,20 @@ export async function historyMonth(year: number, month: number) {
       messages: 0,
     };
   });
-  // Message counts per stream need the real times; only load chat for stream windows.
-  if (streams.length) {
-    const chat = await loadChat(streams[0].start, streams.at(-1)!.end);
-    let i = 0;
-    for (const s of streams) {
-      while (i < chat.length && chat[i].t < s.start) i++;
-      let n = 0;
-      let j = i;
-      while (j < chat.length && chat[j].t <= s.end) { n++; j++; }
-      s.messages = n;
+  // Full stream counts include spillover into adjacent months. Calendar days do not.
+  const dates = [];
+  for (let start = from; start <= to;) {
+    const next = new Date(start);
+    next.setDate(next.getDate() + 1);
+    dates.push({ start, end: next.getTime() - 1, key: localDay(start) });
+    start = next.getTime();
+  }
+  for await (const times of chatTimes(first, last)) {
+    for (const d of dates) {
+      const n = countTimes(times, d.start, d.end);
+      if (n) day(d.key).messages += n;
     }
+    for (const s of streams) s.messages += countTimes(times, s.start, s.end);
   }
 
   return {

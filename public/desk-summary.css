@@ -1,0 +1,54 @@
+#desk-activity, #desk-predictions, #desk-obs {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.desk-note, .desk-event time {
+  display: block;
+  color: color-mix(in srgb, var(--muted-foreground) 72%, var(--foreground));
+  font-size: 12px;
+}
+.desk-event {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+.desk-event + .desk-event { margin-top: 14px; }
+.desk-event strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desk-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  height: 32px;
+  color: var(--twitch);
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.desk-icon[data-group="follows"] { color: var(--success); }
+.desk-icon[data-group="money"] { color: var(--warning); }
+.desk-icon[data-group="mod"] { color: var(--destructive); }
+.desk-share {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  font-size: 13px;
+}
+.desk-share progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 6px;
+  border: none;
+  border-radius: 6px;
+  overflow: hidden;
+  accent-color: var(--twitch);
+}
+.desk-share:nth-of-type(even) progress { accent-color: var(--youtube); }
+.desk-scene::before {
+  content: '';
+  display: inline-block;
+  margin-right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+}

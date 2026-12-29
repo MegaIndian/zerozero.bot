@@ -17,7 +17,7 @@
     if (m < 60) return `${m} min`;
     return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
   };
-  const fmtBytes = (b) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
+  const fmtBytes = (b) => (b === 0 ? '0 B' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
   const time = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const dateLong = (t) => new Date(t).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   const dateShort = (t) => new Date(t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
@@ -54,8 +54,8 @@
 
   // ---------- window ----------
   let dlg, body, infoLine;
-  const now = new Date();
-  const view = { y: now.getFullYear(), m: now.getMonth() + 1 };
+  const opened = new Date();
+  const view = { y: opened.getFullYear(), m: opened.getMonth() + 1 };
 
   function buildWindow() {
     document.head.append(el('link', { rel: 'stylesheet', href: '/history.css' }));
@@ -192,6 +192,7 @@
     }
     const prev = el('button', { type: 'button', textContent: '‹', ariaLabel: 'Previous month' });
     const next = el('button', { type: 'button', textContent: '›', ariaLabel: 'Next month' });
+    const now = new Date();
     const thisMonth = view.y === now.getFullYear() && view.m === now.getMonth() + 1;
     next.disabled = thisMonth;
     prev.addEventListener('click', () => { if (--view.m < 1) { view.m = 12; view.y--; } showMonth(); });
@@ -491,7 +492,8 @@
     const all = d.chat.list;
     const node = el('div', { className: 'hist-chat-wrap' });
     const q = el('input', { type: 'search', placeholder: 'Search words or a name', autocomplete: 'off' });
-    const plat = el('select', {}, el('option', { value: '', textContent: 'Both' }), el('option', { value: 'twitch', textContent: 'Twitch' }), el('option', { value: 'youtube', textContent: 'YouTube' }));
+    const plat = el('select', {}, el('option', { value: '', textContent: 'All platforms' }),
+      ...['Twitch','YouTube','Kick','TikTok'].map(textContent => el('option', {value:textContent.toLowerCase(), textContent})));
     const count = el('span', { className: 'hint' });
     const list = el('div', { className: 'hist-chat' });
     node.append(el('div', { className: 'hist-chat-controls' }, q, plat, count), list);
@@ -503,7 +505,7 @@
     const line = (m) => {
       const div = el('div', { className: `hist-msg${m.h ? ' hl' : ''}` },
         el('span', { className: 'when', textContent: multiDay ? `${dateShort(m.t)} ${time(m.t)}` : time(m.t), title: new Date(m.t).toLocaleString() }),
-        el('span', { className: `src ${m.p}`, textContent: m.p === 'twitch' ? 'T' : 'Y', title: m.p === 'twitch' ? 'Twitch' : 'YouTube' }),
+        platformBadge(m.p),
         el('b', { textContent: m.u }),
         m.a ? el('span', { className: 'amt', textContent: m.a }) : null,
         el('span', { className: 'txt', textContent: m.m }));
@@ -570,7 +572,7 @@
   function buildTop(top) {
     if (!top.length) return el('p', { className: 'hint hist-empty', textContent: 'No chat saved for this time.' });
     return el('ol', { className: 'hist-top' }, ...top.map((c) => el('li', {},
-      el('span', { className: `src ${c.platform}`, textContent: c.platform === 'twitch' ? 'T' : 'Y' }),
+      platformBadge(c.platform),
       el('b', { textContent: c.user }), ` ${c.messages.toLocaleString()} message${c.messages === 1 ? '' : 's'}`)));
   }
 

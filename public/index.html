@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script src="/external-links.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>zerozero.bot · Chat</title>
   <link rel="stylesheet" href="/style.css">
@@ -10,6 +11,25 @@
   <link rel="stylesheet" href="/panels.css">
   <link rel="stylesheet" href="/chats.css">
   <link rel="stylesheet" href="/banned-words.css">
+  <link rel="stylesheet" href="/desk.css">
+  <link rel="stylesheet" href="/plugin-editor.css">
+  <link rel="stylesheet" href="/desk-summary.css">
+  <link rel="stylesheet" href="/extra-chat.css">
+  <link rel="stylesheet" href="/chat-tools.css">
+  <link rel="stylesheet" href="/chat-card.css">
+  <link rel="stylesheet" href="/chat-emotes.css">
+  <link rel="stylesheet" href="/chat-compose.css">
+  <link rel="stylesheet" href="/viewer-context.css">
+  <link rel="stylesheet" href="/automations.css">
+  <link rel="stylesheet" href="/chat-creator.css">
+  <link rel="stylesheet" href="/rehearsal.css">
+  <link rel="stylesheet" href="/forbidden.css">
+  <link rel="stylesheet" href="/studio-tools.css">
+  <link rel="stylesheet" href="/package-library.css">
+  <link rel="stylesheet" href="/twitch-desk.css">
+  <link rel="stylesheet" href="/kick-tools.css">
+  <link rel="stylesheet" href="/tip-feeds.css">
+  <link rel="stylesheet" href="/decks.css">
 </head>
 <body>
   <div id="shell">
@@ -31,6 +51,16 @@
       </div>
 
       <nav class="nav">
+        <button type="button" class="nav-item" id="open-automations" hidden>Automations</button>
+        <button type="button" class="nav-item" id="open-chat-creator" hidden>AI studio</button>
+        <button type="button" class="nav-item" id="open-decks" hidden>Decks</button>
+        <button type="button" class="nav-item" id="open-rehearsal" hidden>Rehearsal</button>
+        <button type="button" class="nav-item" id="open-forbidden" hidden>Forbidden words</button>
+        <button type="button" class="nav-item" id="open-studio-tools" hidden>Stream assistant</button>
+        <button type="button" class="nav-item" id="open-plugins" hidden>Plugins</button>
+        <button type="button" class="nav-item" id="open-counters" hidden>Counters</button>
+        <button type="button" class="nav-item" id="open-moderation" hidden>Moderation</button>
+        <button type="button" class="nav-item" id="open-popouts" hidden>Pop-outs</button>
         <button type="button" class="nav-item active" aria-current="page"><span class="ico" aria-hidden="true">#</span>Chat</button>
         <button id="open-predictions" type="button" class="nav-item"><span class="ico" aria-hidden="true">%</span>Predictions <span id="prediction-live" class="live-tag" hidden>LIVE</span></button>
         <button id="open-graph" type="button" class="nav-item"><span class="ico" aria-hidden="true">~</span>Viewer graph</button>
@@ -47,6 +77,7 @@
 
       <div class="sidebar-foot">
         <div id="update" class="update" hidden>
+          <div class="desk-desktop-label">Desktop</div>
           <button id="update-button" type="button" class="update-button"></button>
           <small id="update-note" class="update-note"></small>
           <div class="update-channel" role="group" aria-label="Which version of the app to get">
@@ -65,12 +96,42 @@
         <button type="button" id="add-chat" title="Read someone else’s chat next to yours">+ Add a chat</button>
       </header>
       <div id="chats" role="group" aria-label="Chats" hidden></div>
+      <div id="desk-filter" role="group" aria-label="Filter chat messages by platform" hidden>
+        <button data-platform="all" aria-pressed="true">All chat</button>
+        <button data-platform="twitch" aria-pressed="false">Twitch</button>
+        <button data-platform="youtube" aria-pressed="false">YouTube</button>
+        <button data-platform="kick" aria-pressed="false" hidden>Kick</button>
+        <button data-platform="tiktok" aria-pressed="false" hidden>TikTok</button>
+      </div>
       <div id="overlay-viewers" hidden></div>
       <main id="chat" aria-live="polite"></main>
+      <footer id="desk-foot" hidden>
+        <button id="desk-follow" title="Jump to the latest message">Following chat</button>
+      </footer>
     </section>
+    <aside id="desk" aria-label="Stream overview" hidden>
+      <section id="desk-connections"></section>
+      <section id="desk-activity-card">
+        <button data-open="open-activity">Activity</button>
+        <div id="desk-activity"></div>
+      </section>
+      <section id="desk-predictions-card">
+        <button data-open="open-predictions">Predictions</button>
+        <div id="desk-predictions"></div>
+      </section>
+      <section id="desk-obs-card">
+        <button data-open="open-obs">OBS scenes</button>
+        <div id="desk-obs"></div>
+      </section>
+    </aside>
   </div>
   <button id="resume" type="button" hidden>New messages ↓</button>
 
+  <dialog id="desk-popouts" class="wide" aria-labelledby="desk-popouts-title">
+    <div class="dlg-head"><h2 id="desk-popouts-title">Pop-outs</h2><button data-close aria-label="Close">✕</button></div>
+    <p class="hint">Open a separate window or bring it back here. Each window remembers its size and position.</p>
+    <div class="row"><button data-window="chat">Pop out chat</button><button data-window="activity">Pop out activity</button></div>
+  </dialog>
   <dialog id="settings" class="wide">
     <form method="dialog" id="settings-form">
       <div class="dlg-head">
@@ -89,6 +150,55 @@
         <button value="save" class="primary">Save and connect</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="forbidden" class="wide" aria-labelledby="fw-title">
+    <div class="dlg-head">
+      <h2 id="fw-title">Forbidden words</h2>
+      <button type="button" id="fw-close" data-close aria-label="Close">×</button>
+    </div>
+    <p>Chat sees a rotating phrase in OBS. Say it into your microphone to trigger an event in Zero Followers.</p>
+    <div class="fw-stats">
+      <strong id="fw-state" role="status">Checking…</strong>
+      <div>Phrases<b id="fw-count">—</b></div>
+      <div>Hits<b id="fw-hits">—</b></div>
+      <div>Next phrase<b id="fw-time">—</b></div>
+    </div>
+    <div id="fw-running" hidden>
+      <p class="hint">Your list is hidden. A hit changes the phrase immediately. Further hits pause for two seconds.</p>
+      <div class="fw-row">
+        <button type="button" id="fw-skip">Skip phrase</button>
+        <button type="button" class="danger" id="fw-stop">Stop challenge</button>
+      </div>
+    </div>
+    <div id="fw-editor" hidden>
+      <button type="button" id="fw-starter" hidden>Load 150 starter phrases</button>
+      <details id="fw-phrases">
+        <summary>Edit phrase list <span class="hint">· reveals your list</span></summary>
+        <label for="fw-list">One phrase per line</label>
+        <textarea id="fw-list" rows="6" placeholder="apple&#10;banana | fruit&#10;pear | fruit" spellcheck="false" autocomplete="off"></textarea>
+        <p class="hint">Use 2–5,000 different phrases, up to 120 characters each. Add <code>| fruit</code> to route a phrase to a custom event. Event names can use 1–32 letters, digits, hyphens or underscores and must start with a letter or digit.</p>
+      </details>
+      <div class="fw-row">
+        <label for="fw-seconds">Change every</label>
+        <input type="number" id="fw-seconds" min="5" max="3600" step="1" required>
+        <span>seconds</span>
+      </div>
+      <p class="hint">Choose 5–3,600 seconds. Turn on your microphone in Voice. In Zero Followers, open F8 → Voice rules and assign an action to <code>@forbidden</code> for ordinary phrases or <code>@fruit</code> for the custom event above.</p>
+      <div class="fw-row">
+        <button type="button" id="fw-save">Save changes</button>
+        <button type="button" class="primary" id="fw-start">Start challenge</button>
+      </div>
+      <p class="hint" id="fw-ready"></p>
+    </div>
+    <p id="fw-error" role="alert" hidden></p>
+    <p id="fw-notice" role="status" hidden></p>
+    <section class="fw-obs" aria-labelledby="fw-obs-title">
+      <h3 id="fw-obs-title">Viewer overlay</h3>
+      <p class="hint">Paste the address into an OBS Browser Source at 900 × 270. Hide your OBS preview if you want the phrase to stay a surprise. The overlay is transparent when stopped.</p>
+      <button type="button" id="fw-copy">Copy OBS address</button>
+      <input id="fw-url" aria-label="OBS address" type="text" readonly hidden>
+    </section>
   </dialog>
 
   <dialog id="overlays-dlg" class="wide overlays-dlg" aria-labelledby="overlays-title">
@@ -267,13 +377,29 @@
   </dialog>
 
   <script src="/panels.js"></script>
-  <script src="/profile.js"></script>
+  <script src="/plugins.js"></script>
   <script src="/chats.js"></script>
+  <script src="/desk-summary.js"></script>
+  <script src="/desk-avatars.js"></script>
+  <script src="/plugin-editor.js"></script>
+  <script src="/package-library.js"></script>
+  <script src="/extra-chat.js"></script>
+  <script src="/chat-tools.js"></script>
+  <script src="/chat-card.js"></script>
+  <script src="/chat-compose.js"></script>
+  <script src="/profile.js"></script>
+  <script src="/viewer-context.js"></script>
   <script src="/app.js"></script>
+  <script src="/automations.js"></script>
+  <script src="/chat-creator.js"></script>
+  <script src="/rehearsal.js"></script>
+  <script src="/decks.js"></script>
+  <script src="/chat-emotes.js"></script>
   <script src="/moderation.js"></script>
   <script src="/viewers.js"></script>
   <script src="/predictions.js"></script>
   <script src="/voice.js"></script>
+  <script src="/forbidden.js"></script>
   <script src="/auto-predictions.js"></script>
   <script src="/commands.js"></script>
   <script src="/people.js"></script>
@@ -287,5 +413,10 @@
   <script src="/update.js"></script>
   <script src="/obs.js"></script>
   <script src="/popout.js"></script>
+  <script src="/desk.js"></script>
+  <script src="/studio-tools.js"></script>
+  <script src="/twitch-desk.js"></script>
+  <script src="/kick-tools.js"></script>
+  <script src="/tip-feeds.js"></script>
 </body>
 </html>

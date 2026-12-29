@@ -33,6 +33,13 @@ const form = document.getElementById('settings-form');
 const MAX_MESSAGES = 500;
 
 let stickToBottom = true;
+let followPosition = null;
+function followLatest() {
+  chat.scrollTop = chat.scrollHeight;
+  followPosition = chat.scrollTop;
+  stickToBottom = true;
+  resume.hidden = true;
+}
 
 const prefs = (() => {
   try { return JSON.parse((localStorage.getItem('zzb-prefs') ?? localStorage.getItem('osb-prefs')) || '{}'); } catch { return {}; }
@@ -156,6 +163,7 @@ function roleIcon(role) {
   return span;
 }
 
+const chatTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 function renderMessage(msg) {
   const row = document.createElement('div');
   row.className = `msg ${msg.platform}${msg.kind === 'highlight' ? ' highlight' : ''}`;
@@ -174,7 +182,7 @@ function renderMessage(msg) {
 
   const time = document.createElement('span');
   time.className = 'time';
-  time.textContent = new Date(msg.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  time.textContent = Number.isFinite(msg.time) ? chatTime.format(msg.time) : '';
   head.appendChild(time);
 
   head.appendChild(platformBadge(msg.platform));
@@ -185,6 +193,8 @@ function renderMessage(msg) {
   for (const b of icons) {
     const img = document.createElement('img');
     img.className = 'badge-img';
+    if (!onStream) img.loading = 'lazy';
+    img.decoding = 'async';
     img.src = b.url;
     img.alt = b.title;
     img.title = b.title;
@@ -203,6 +213,10 @@ function renderMessage(msg) {
   user.textContent = msg.user;
   user.title = msg.user; // a long name is cut short with ...; the full name on hover
   user.style.color = nameColor(msg);
+  if (!overlay && !popout && !params.has('chat')) {
+    row.style.setProperty('--avatar-color', user.style.color);
+    window.showChatAvatar?.(row, msg);
+  }
   // The name and its colon move as one when the header has no room left for them.
   const who = document.createElement('span');
   who.className = 'who';
@@ -234,6 +248,8 @@ function renderMessage(msg) {
     if (part.type === 'emote') {
       const img = document.createElement('img');
       img.className = 'emote';
+      if (!onStream) img.loading = 'lazy';
+      img.decoding = 'async';
       img.src = part.url;
       img.alt = part.alt;
       img.title = part.alt;
@@ -255,7 +271,12 @@ function renderMessage(msg) {
 let measureCtx;
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
 const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+// The desktop layout hides the separator entirely. Measuring offscreen names
+// there would force the browser to lay out every virtualized message.
+const wideChat = matchMedia('(min-width: 721px)');
+const stackedNames = () => wideChat.matches && document.body.classList.contains('stream-desk') && !document.body.classList.contains('ct-compact');
 function namePull(user) {
+  if (stackedNames()) return null;
   const sep = user.nextElementSibling;
   if (!sep?.classList.contains('sep')) return null;
   // The exact width: clientWidth is rounded, which can count a letter that isn't drawn.
@@ -285,6 +306,7 @@ const setPull = (fit) => {
 const fitName = (user) => setPull(namePull(user));
 // Measure every row first, then move the colons, so the page is laid out once, not once per row.
 const fitNames = () => {
+  if (stackedNames()) return;
   const fits = Array.from(chat.querySelectorAll('.msg .head .user'), namePull);
   fits.forEach(setPull);
 };
@@ -331,6 +353,35 @@ function renderHidden(msg, from) {
   return row;
 }
 
+// Insert immediately for moderation and replies, but measure and scroll once per
+// frame. Bound the queue even when a hidden window stops receiving frames.
+const newRows = [];
+let layoutFrame = 0;
+function layoutMessages() {
+  layoutFrame = 0;
+  const rows = newRows.splice(0);
+  // Count per chat so a busy friend's chat never pushes yours out.
+  for (const id of new Set(rows.map(row => row.dataset.chat))) {
+    const same = chat.querySelectorAll(id ? `:scope > [data-chat="${CSS.escape(id)}"]` : ':scope > :not([data-chat])');
+    for (let i = 0; i < same.length - MAX_MESSAGES; i++) same[i].remove();
+  }
+  const fits = [];
+  const measure = !stackedNames();
+  let visible = false;
+  for (const row of rows) {
+    if (row.parentNode !== chat || getComputedStyle(row).display === 'none') continue;
+    visible = true;
+    if (!measure) break;
+    const user = row.querySelector('.head .user');
+    if (user) fits.push(namePull(user));
+  }
+  fits.forEach(setPull);
+  if (!visible) return;
+  // Keep the controls under the pointer while the moderator is choosing an action.
+  if (overlay || (stickToBottom && !window.chatScrollPaused && !chat.querySelector('#mod-tools:hover'))) followLatest();
+  else resume.hidden = false;
+}
+
 /** `from`: whose chat it is, when it isn't yours (chats.js). */
 function addMessage(msg, from = null) {
   if (msg.hidden && onStream) return;
@@ -339,15 +390,18 @@ function addMessage(msg, from = null) {
   else if (msg.hidden) row.dataset.chat = from.id;
   else from.mark(row);
   chat.appendChild(row);
-  const user = row.querySelector('.head .user');
-  if (user) fitName(user);
-  // Counted per chat, so a busy friend's chat never pushes yours out.
-  const same = chat.querySelectorAll(from ? `:scope > [data-chat="${from.id}"]` : ':scope > :not([data-chat])');
-  for (let i = 0; i < same.length - MAX_MESSAGES; i++) same[i].remove();
-  if (getComputedStyle(row).display === 'none') return; // in a tab that isn't shown
-  // While the pointer is on the buttons, chat holds still, so a click never lands on the next person.
-  if (overlay || (stickToBottom && !chat.querySelector('#mod-tools:hover'))) chat.scrollTop = chat.scrollHeight;
-  else resume.hidden = false;
+  if (!layoutFrame) layoutFrame = requestAnimationFrame(layoutMessages);
+  if (!overlay && !popout && !params.has('chat') && !msg.hidden) {
+    const detail = { row, msg, from };
+    window.chatRowData?.set(row, detail);
+    window.dispatchEvent(new CustomEvent('chat-row', { detail }));
+  }
+  if (!from && !msg.hidden) window.pluginChatRow?.(row, msg);
+  newRows.push(row);
+  if (newRows.length >= 256) {
+    cancelAnimationFrame(layoutFrame);
+    layoutMessages();
+  }
 }
 
 // A timeout, ban or deleted message (from this app, another mod or the site itself).
@@ -368,6 +422,7 @@ function applyModeration(ev, chatId = '') {
     if (onStream) { row.remove(); continue; }
     if (row.classList.contains('removed')) continue;
     row.classList.add('removed');
+    row.dataset.removal = ev.action;
     const tag = document.createElement('span');
     tag.className = 'removed-tag';
     tag.textContent = label;
@@ -376,6 +431,11 @@ function applyModeration(ev, chatId = '') {
 }
 
 function setStatus(ev) {
+  if (['kick', 'tiktok'].includes(ev.platform)) {
+    const filter = document.querySelector('#desk-filter [data-platform="' + ev.platform + '"]');
+    filter.hidden = ev.state === 'off';
+    if (filter.hidden && chat.dataset.platformFilter === ev.platform) document.querySelector('#desk-filter [data-platform="all"]').click();
+  }
   const pill = document.getElementById(`status-${ev.platform}`);
   if (!pill) return;
   pill.dataset.state = ev.state;
@@ -384,13 +444,17 @@ function setStatus(ev) {
 }
 
 chat.addEventListener('scroll', () => {
+  // The previous frame's programmatic scroll can arrive after more rows were
+  // appended. Only an actual change of position should disengage following.
+  const following = chat.scrollTop === followPosition;
+  followPosition = null;
+  if (following) return;
   stickToBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
   if (stickToBottom) resume.hidden = true;
 });
 resume.addEventListener('click', () => {
-  chat.scrollTop = chat.scrollHeight;
-  stickToBottom = true;
-  resume.hidden = true;
+  window.dispatchEvent(new Event('chat-resume'));
+  followLatest();
 });
 
 const viewers = { twitch: null, youtube: null };
@@ -424,6 +488,7 @@ function setViewers(ev) {
 
 function connect() {
   const events = new EventSource('/events');
+  events.onopen = () => window.dispatchEvent(new Event('chat-replay'));
   events.onmessage = (e) => {
     const ev = JSON.parse(e.data);
     if (ev.type === 'chat') addMessage(ev);
@@ -433,6 +498,7 @@ function connect() {
     window.dispatchEvent(new CustomEvent('zzb-event', { detail: ev }));
   };
   events.onerror = () => {
+    window.dispatchEvent(new Event('zzb-disconnected'));
     for (const p of ['twitch', 'youtube']) {
       setStatus({ platform: p, state: 'error', detail: 'app not running' });
     }
@@ -443,6 +509,8 @@ async function openSettings() {
   const s = await fetch('/api/settings').then((r) => r.json());
   form.twitchChannel.value = s.twitchChannel || '';
   form.youtubeChannel.value = s.youtubeChannel || '';
+  if (form.kickChannel) form.kickChannel.value = s.kickChannel || '';
+  if (form.tiktokChannel) form.tiktokChannel.checked = s.tiktokChannel === 'tikfinity';
   dialog.showModal();
 }
 
@@ -456,10 +524,13 @@ form.addEventListener('submit', async (e) => {
     body: JSON.stringify({
       twitchChannel: form.twitchChannel.value,
       youtubeChannel: form.youtubeChannel.value,
+      kickChannel: form.kickChannel?.value,
+      tiktokChannel: form.tiktokChannel?.checked ? 'tikfinity' : '',
     }),
   });
   for (const row of chat.querySelectorAll(':scope > :not([data-chat])')) row.remove();
   showEmpty();
+  window.dispatchEvent(new CustomEvent('chat-settings', { detail: await fetch('/api/settings').then(r => r.json()) }));
   dialog.close();
 });
 
@@ -475,9 +546,12 @@ if (params.has('demo')) {
     { platform: 'youtube', user: 'Marcus', badges: ['Member'], kind: 'highlight', amount: '$5.00', parts: text('get milk ready') },
   ].forEach((m, i) => addMessage({ type: 'chat', id: `demo${i}`, kind: 'message', time: now, ...m }));
 }
-connect();
+// Let all desk modules subscribe before the server replays its status and chat.
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', connect, { once: true });
+else connect();
 if (!overlay && !popout && !params.has('chat')) {
   fetch('/api/settings').then((r) => r.json()).then((s) => {
-    if (!s.twitchChannel && !s.youtubeChannel) openSettings();
+    window.dispatchEvent(new CustomEvent('chat-settings', { detail: s }));
+    if (!s.twitchChannel && !s.youtubeChannel && !s.kickChannel && !s.tiktokChannel) openSettings();
   });
 }

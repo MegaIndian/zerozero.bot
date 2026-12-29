@@ -91,10 +91,19 @@
   let hk = { hotkeys: [], status: { note: '', failed: [], last: null } };
   let pickedScene = null; // null = follow the live scene
 
-  function copyButton(text) {
+  function copyButton(target) {
     const b = el('button', { type: 'button', textContent: 'Copy' });
     b.onclick = async () => {
-      try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = 'Select it'; }
+      b.disabled = true;
+      try {
+        const { link } = await post('/api/obs/deck/link', target);
+        if (!dlg.open || !b.isConnected) return;
+        try {
+          await navigator.clipboard.writeText(link);
+          b.textContent = 'Copied';
+        } catch { flash('Allow clipboard access to copy a Stream Deck link.'); }
+      } catch (err) { flash(err.message); }
+      finally { b.disabled = false; }
       setTimeout(() => (b.textContent = 'Copy'), 1500);
     };
     return b;
@@ -197,16 +206,14 @@
     options($('[data-mic-input]'), micNames, s.micBox.input || audioNames.find((n) => /mic/i.test(n)) || audioNames[0], 'Connect OBS first');
 
     // Stream Deck links
-    const base = `${location.origin}/deck/${s.deckToken}`;
-    const enc = encodeURIComponent;
     const links = [
-      ...s.scenes.map((sc) => [`Switch to ${sc.name}`, `${base}/scene?name=${enc(sc.name)}`]),
-      ...s.audio.map((a) => [`Mute / unmute ${a.name}`, `${base}/mute?input=${enc(a.name)}`]),
-      ...(scene?.sources ?? []).map((src) => [`Show / hide ${src.name} (in ${scene.name})`, `${base}/source?scene=${enc(scene.name)}&name=${enc(src.name)}`]),
+      ...s.scenes.map((sc) => [`Switch to ${sc.name}`, { action:'scene', name:sc.name }]),
+      ...s.audio.map((a) => [`Mute / unmute ${a.name}`, { action:'mute', name:a.name }]),
+      ...(scene?.sources ?? []).map((src) => [`Show / hide ${src.name} (in ${scene.name})`, { action:'source', scene:scene.name, name:src.name }]),
     ];
     $('[data-deck]').replaceChildren(
       ...(links.length
-        ? links.map(([what, link]) => el('div', { className: 'deck-row' }, el('span', { className: 'what', textContent: what }), el('code', { textContent: link }), copyButton(link)))
+        ? links.map(([what, target]) => el('div', { className: 'deck-row' }, el('span', { className: 'what', textContent: what }), copyButton(target)))
         : [el('p', { className: 'hint', textContent: 'Connect OBS to get a link for each scene and audio source.' })]),
     );
   }

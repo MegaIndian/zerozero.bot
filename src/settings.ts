@@ -8,6 +8,8 @@ import { join } from 'node:path';
 export interface Settings {
   twitchChannel: string;
   youtubeChannel: string;
+  kickChannel?: string;
+  tiktokChannel?: string;
 }
 
 // Folder used before the app was called zerozero.bot; moved over once on start.
@@ -41,6 +43,8 @@ export async function loadSettings(): Promise<Settings> {
     return {
       twitchChannel: String(raw.twitchChannel ?? ''),
       youtubeChannel: String(raw.youtubeChannel ?? ''),
+      kickChannel: String(raw.kickChannel ?? ''),
+      tiktokChannel: raw.tiktokChannel === 'tikfinity' ? 'tikfinity' : '',
     };
   } catch {
     return { twitchChannel: '', youtubeChannel: '' };

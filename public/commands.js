@@ -497,7 +497,18 @@
     armedDelete = null;
   });
 
-  openBtn.addEventListener('click', async () => {
+  const shortcut = $('open-counters');
+  if (shortcut && !new URLSearchParams(location.search).has('chat') && !new URLSearchParams(location.search).has('popout')) {
+    shortcut.hidden = false;
+    shortcut.addEventListener('click', () => openEditor('counters'));
+  }
+  openBtn.addEventListener('click', () => openEditor('commands'));
+  async function openEditor(target) {
+    if (dlg.open) {
+      dlg.querySelector('[data-tab="' + target + '"]').click();
+      return;
+    }
+    if (target === 'counters' || tab === 'counters') tab = target;
     showError('');
     editing = null;
     editingTimer = null;
@@ -506,7 +517,7 @@
     await refresh().catch((e) => showError(e.message));
     await refreshTimers().catch((e) => showError(e.message));
     await refreshCounters().catch((e) => showError(e.message));
-  });
+  }
 
   // ---------- timed messages ----------
   const tform = $('tmr-form');

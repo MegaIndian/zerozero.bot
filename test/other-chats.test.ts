@@ -56,6 +56,14 @@ test('refuses your own chat, the same one twice, and too many', async () => {
   assert.equal(saved().length, CHATS_MAX);
 });
 
+test('Shared Chat partner messages and subscription notices retain their origin', async () => {
+  await addChat({channel:'friend',platform:'twitch'});
+  const ws = FakeSocket.all[0];
+  ws.line('@room-id=1;source-room-id=2;id=m1;display-name=Owl :owl!owl@x PRIVMSG #friend :hi');
+  ws.line('@room-id=1;source-room-id=2;id=m2;msg-id=sub;login=owl;system-msg=subscribed :tmi.twitch.tv USERNOTICE #friend');
+  assert.deepEqual(sent.filter(e=>e.type==='other-chat').map(e=>e.event.otherChannel),[true,true]);
+});
+
 test('their messages go to the window only: no Activity rows, no viewer count', async () => {
   const c = await addChat({ channel: 'friend', platform: 'twitch' });
   const ws = FakeSocket.all[0];

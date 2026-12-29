@@ -308,7 +308,7 @@ export async function chatStats(opts: { from?: unknown; to?: unknown; platform?:
   const { from, to } = range(opts.from, opts.to, DAY);
   const top = Math.min(Math.max(Number(opts.top) || 10, 1), 50);
   let chat = await loadChat(from, to);
-  if (opts.platform === 'twitch' || opts.platform === 'youtube') chat = chat.filter((m) => m.p === opts.platform);
+  if (['twitch','youtube','kick','tiktok'].includes(String(opts.platform))) chat = chat.filter((m) => m.p === opts.platform);
   const byUser = new Map<string, { user: string; platform: Platform; messages: number }>();
   for (const m of chat) {
     const k = `${m.p}:${m.u.toLowerCase()}`;
@@ -330,6 +330,8 @@ export async function chatStats(opts: { from?: unknown; to?: unknown; platform?:
     byPlatform: {
       twitch: chat.filter((m) => m.p === 'twitch').length,
       youtube: chat.filter((m) => m.p === 'youtube').length,
+      kick: chat.filter((m) => m.p === 'kick').length,
+      tiktok: chat.filter((m) => m.p === 'tiktok').length,
     },
     uniqueChatters: byUser.size,
     topChatters: [...byUser.values()].sort((a, b) => b.messages - a.messages).slice(0, top),

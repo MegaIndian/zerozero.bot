@@ -1,0 +1,14 @@
+#package-library { width: min(660px,95vw); max-height: 90vh; overflow: auto; overflow-wrap: anywhere; }
+#package-library .pkg-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:10px 0; }
+#package-library .pkg-actions span { flex:1; text-align:right; font-size:13px; }
+#package-library .pkg-choice { border-top:1px solid var(--input); padding:12px 0; }
+#package-library .pkg-choice label { display:flex; align-items:center; gap:9px; cursor:pointer; margin:0; }
+#package-library .pkg-choice input { width:16px; height:16px; flex:none; }
+#package-library .pkg-choice small { margin-left:auto; }
+#package-library .pkg-choice p, #package-library .pkg-choice details { margin:6px 0 0 25px; font-size:13px; }
+#package-library p, #package-library small { color:var(--desk-secondary, var(--muted-foreground)); }
+#package-library summary { cursor:pointer; }
+#package-library pre { white-space:pre-wrap; background:var(--background); padding:10px; border-radius:6px; }
+#package-library h3 { font-size:15px; margin:16px 0 6px; }
+#package-library button + button { margin-left:5px; }
+#package-library [role=status]:not(:empty) { color:var(--foreground); padding:10px; background:var(--active); border-radius:8px; }

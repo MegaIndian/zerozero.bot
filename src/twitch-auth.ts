@@ -153,9 +153,9 @@ class TwitchAccount {
   };
 
   /** Starts sign-in: returns the code to show; finishes in the background. */
-  startLogin = async (): Promise<AuthState> => {
+  startLogin = async (extraScopes: readonly string[] = []): Promise<AuthState> => {
     clearTimeout(this.pendingTimer);
-    const scopes = this.scopes.join(' ');
+    const scopes = [...this.scopes, ...extraScopes].join(' ');
     const { status, data } = await form('/oauth2/device', { client_id: CLIENT_ID, scopes });
     if (status !== 200) {
       this.setState({ status: 'signed-out', error: data.message || `Twitch answered ${status}` });
@@ -251,7 +251,19 @@ export const signedInUser = main.signedInUser;
 export const onAuthChange = main.onAuthChange;
 export const hasScope = main.hasScope;
 export const initAuth = main.init;
-export const startLogin = main.startLogin;
+export const startLogin = () => main.startLogin();
+// Private messages and review permissions are requested only from the explicit
+// Twitch desk connection, never during ordinary login or bot authorization.
+export const DESK_SCOPES = {
+  modes: 'moderator:manage:chat_settings',
+  review: 'moderator:manage:automod',
+  whispers: 'user:read:whispers',
+  clips: 'clips:edit',
+};
+export const startDeskLogin = (whispers: boolean, clips: boolean) => main.startLogin([
+  DESK_SCOPES.modes, DESK_SCOPES.review, ...(whispers ? [DESK_SCOPES.whispers] : []),
+  ...(clips ? [DESK_SCOPES.clips] : []),
+]);
 export const cancelLogin = main.cancelLogin;
 export const signOut = main.signOut;
 export const helix = main.helix;

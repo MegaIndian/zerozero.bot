@@ -1,0 +1,26 @@
+﻿#automation-editor { width: min(820px, 95vw); max-height: 90vh; overflow-wrap: anywhere; }
+#automation-editor .auto-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 10px; }
+#automation-editor > .auto-row { justify-content: space-between; align-items: center; }
+#automation-editor h2, #automation-editor label { margin: 0; }
+#automation-editor h3 { font-size: 14px; margin: 16px 0 8px; }
+#automation-editor .auto-grow, #automation-editor label { flex: 1 1 120px; min-width: 0; }
+#automation-editor .auto-step, #automation-editor .auto-preview:not(:empty) {
+  border-radius: 10px; background: var(--background); border: 1px solid var(--input); padding: 10px;
+}
+#automation-editor .auto-step label:first-child { max-width: 145px; }
+#automation-editor .auto-nested { margin: 0 0 12px 5px; border-left: 2px solid var(--primary); padding: 0 0 3px 12px; }
+#automation-editor .auto-nested > strong { display: block; font-size: 13px; margin: 0 0 6px; }
+#automation-editor .auto-step :is(select,input) { width: 100%; min-width: 0; }
+#automation-editor ol { padding-left: 24px; font: 13px/1.6 var(--font-mono); }
+#automation-editor small { display: block; margin: 4px 0; color: var(--muted-foreground); }
+#automation-editor .auto-item { padding-top: 10px; border-top: 1px solid var(--input); }
+#automation-editor details { margin: 14px 0; }
+#automation-editor summary { font-size: 14px; cursor: pointer; margin-bottom: 10px; }
+#automation-editor .error:not(:empty) { color: var(--destructive); padding: 10px 0; }
+#automation-notices { position: fixed; right: 18px; bottom: 18px; z-index: 90; max-width: min(380px, 90vw); pointer-events: none; }
+#automation-notices > div {
+  border: 1px solid var(--input); border-inline-start: 3px solid var(--primary); padding: 12px;
+  background: var(--card); color: var(--foreground); border-radius: 8px; overflow-wrap: anywhere;
+  margin-top: 6px; box-shadow: 0 6px 20px #0004;
+}
+.ct-private #automation-notices { display: none; }

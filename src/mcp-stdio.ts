@@ -45,6 +45,15 @@ async function answer(line: string) {
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n');
     return;
   }
+  // Desktop profiles can differ from the default profile loaded by stdio.
+  // Let the running app advertise its actual enabled tools when available.
+  if (message?.method === 'tools/list' && message.jsonrpc === '2.0') {
+    const current = await forward(message) as {result?: {tools?: unknown[]}};
+    if (Array.isArray(current.result?.tools)) {
+      process.stdout.write(JSON.stringify(current) + '\n');
+      return;
+    }
+  }
   const reply = await handleMcp(message, { forward });
   if (reply) process.stdout.write(JSON.stringify(reply) + '\n');
 }

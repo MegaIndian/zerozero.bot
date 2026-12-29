@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { profileDataDir } from './settings.ts';
+import { activeProfile } from './profiles.ts';
 import { loadSamples } from './viewer-history.ts';
 import { loadChat } from './chat-log.ts';
 import { screenName } from './banned-words.ts';
@@ -152,14 +153,16 @@ async function load() {
 
 /** Loads the text boxes and alerts of the profile in use (after a profile switch). */
 export async function reloadOnStream() {
+  paused = false;
+  broadcast({type:'clear-alerts'});
   await load();
-  broadcast({ type: 'setup', textBoxes, alerts });
+  broadcast(stageSetup());
 }
 
 async function save() {
   await mkdir(profileDataDir(), { recursive: true });
   await writeFile(file(), JSON.stringify({ version: 1, textBoxes, alerts }, null, 2), 'utf8');
-  broadcast({ type: 'setup', textBoxes, alerts });
+  broadcast(stageSetup());
 }
 
 export const listTextBoxes = () => textBoxes;
@@ -354,8 +357,20 @@ export function testAlert(id: string): Alert {
 // ---------- the stage page's event stream ----------
 
 const clients = new Set<ServerResponse>();
+let paused = false;
+function stageSetup() {
+  return { type:'setup', profile:activeProfile().id, paused, textBoxes, alerts };
+}
+export const alertsPaused = () => paused;
+export function controlAlerts(operation:string) {
+  if (!['pause','resume','clear'].includes(operation)) throw new Error('Unknown alert control.');
+  if (operation !== 'clear') paused = operation === 'pause';
+  if (operation !== 'resume') broadcast({type:'clear-alerts'});
+  broadcast({type:'alert-status',paused});
+}
 
 function broadcast(event: object) {
+  if (paused && 'type' in event && (event.type === 'alert' || event.type === 'sound')) return;
   const data = `data: ${JSON.stringify(event)}\n\n`;
   for (const res of clients) res.write(data);
 }
@@ -395,7 +410,7 @@ export async function handleOnStreamRoutes(
   if (path === '/onstream-events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     setViewerValues();
-    res.write(`data: ${JSON.stringify({ type: 'setup', textBoxes, alerts })}\n\n`);
+    res.write(`data: ${JSON.stringify(stageSetup())}\n\n`);
     res.write(`data: ${JSON.stringify(valuesEvent())}\n\n`);
     for (const current of stageStates) res.write(`data: ${JSON.stringify(current())}\n\n`);
     clients.add(res);
@@ -407,7 +422,7 @@ export async function handleOnStreamRoutes(
     return true;
   }
   if (path === '/api/onstream' && req.method === 'GET') {
-    h.sendJson(res, 200, { textBoxes, alerts, placeholders: PLACEHOLDERS, positions: POSITIONS, sounds: SOUNDS, events: EVENT_TYPES });
+    h.sendJson(res, 200, { profile:activeProfile().id, paused, textBoxes, alerts, placeholders: PLACEHOLDERS, positions: POSITIONS, sounds: SOUNDS, events: EVENT_TYPES });
     return true;
   }
   if (!path.startsWith('/api/onstream/')) return false;
@@ -417,6 +432,7 @@ export async function handleOnStreamRoutes(
   }
   const body = JSON.parse((await h.readBody()) || '{}');
   try {
+    if (body.profile !== undefined && body.profile !== activeProfile().id) throw new Error('The active profile changed. Reopen the editor.');
     switch (path) {
       case '/api/onstream/text/save':
         h.sendJson(res, 200, { textBox: await upsertTextBox(body) });

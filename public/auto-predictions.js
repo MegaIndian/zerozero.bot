@@ -104,10 +104,11 @@
         <option value="fast">Fastest: Claude Haiku 5.5, or your local model</option>
         <option value="same">Same as Ask AI</option>
         <option value="anthropic">Another Claude model</option>
-        <option value="local">Local model (free, private)</option>
+        <option value="local">Model server from Ask AI</option>
       </select></label>
       <label data-for="anthropic">Claude model<input name="claudeModel" maxlength="80"></label>
-      <label data-for="local">Local model<input name="localModel" maxlength="160" placeholder="qwen3:8b"></label>
+      <label data-for="local">Server model<input name="localModel" maxlength="160" placeholder="qwen3:8b"></label>
+      <p class="hint">Predictions send recent chat and speech transcripts to the selected provider. Check the server address in Ask AI before enabling predictions.</p>
       <p class="hint">Uses your Anthropic key from Ask AI, or the local model set there. Bigger Claude models are slower and cost more per question, so they are asked at most every 10 seconds; the fast ones about once a second while you talk. Nothing is asked while it's cooling down.</p>
       <p class="status" data-ai-status></p>
     </details>

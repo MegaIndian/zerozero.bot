@@ -1,5 +1,6 @@
 // Overlays page: change how the chat overlay looks, see it live, copy the link for OBS.
 // The look lives in the link itself, so OBS needs nothing else. Your last choices are kept in this browser.
+if (new URLSearchParams(location.search).has('embed')) document.body.classList.add('embedded');
 const $ = (id) => document.getElementById(id);
 
 const DEFAULTS = { bg: 'transparent', bgColor: '#000000', text: '#f5f5f5', size: 14, shadow: true, viewers: false, chat: '' };

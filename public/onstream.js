@@ -42,6 +42,7 @@
     <h3>Text boxes</h3>
     <div data-texts></div>
     <h3>Alerts</h3>
+    <div data-controls></div>
     <div data-alerts></div>
     <p class="hint">Alerts play for subs, resubs, gifted subs, bits and raids on Twitch, and Super Chats and new members on YouTube. Changes from Ask AI can be undone in Ask AI → What the AI built.</p>`;
   document.body.append(dlg);
@@ -69,7 +70,21 @@
     return b;
   }
 
-  function render({ textBoxes, alerts }) {
+  function render({ textBoxes, alerts, profile, paused }) {
+    const status = el('span', { role:'status', textContent:paused ? 'Alerts paused' : '' });
+    const controls = $('[data-controls]');
+    controls.replaceChildren(...['Pause','Resume','Clear'].map(label => {
+      const button = el('button', { type:'button', textContent:label+' alerts' });
+      button.onclick = async () => {
+        controls.inert = true;
+        try {
+          const state = await post('/api/studio/alerts',{profile,operation:label.toLowerCase()});
+          status.textContent = state.paused ? 'Alerts paused' : label === 'Clear' ? 'Alerts cleared' : 'Alerts on';
+        } catch (err) { status.textContent = err.message; }
+        finally { controls.inert = false; }
+      };
+      return button;
+    }),status);
     const texts = $('[data-texts]');
     texts.replaceChildren(
       ...(textBoxes.length
@@ -115,6 +130,7 @@
       try {
         const ev = JSON.parse(e.data);
         if (ev.type === 'setup') render(ev);
+        if (ev.type === 'alert-status') $('[data-controls] span').textContent = ev.paused ? 'Alerts paused' : 'Alerts on';
       } catch { /* ignore */ }
     };
   };

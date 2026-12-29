@@ -9,6 +9,8 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RELEASES, createUpdates } from './updates.mjs';
+import { installWorkspaces } from './workspaces.mjs';
+import { externalLinks, installPermissions } from './security.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -18,6 +20,7 @@ const PRELOAD = fileURLToPath(new URL('./preload.cjs', import.meta.url));
 const WEB_PREFS = { preload: PRELOAD, contextIsolation: true, sandbox: true, nodeIntegration: false };
 
 let win = null;
+let workspaceDirectory, workspaceKeys = () => [];
 let tray = null;
 let quitting = false;
 let outsideBot = false; // the bot was already running when the app opened
@@ -63,8 +66,7 @@ async function start() {
   // Every window, also the ones a page opens: links stay out of the app, and only the app's own
   // pages can use the microphone and the like.
   app.on('web-contents-created', (_event, contents) => guardLinks(contents));
-  session.defaultSession.setPermissionRequestHandler((contents, _permission, allow, details) => allow(isOurs(details.requestingUrl || contents?.getURL())));
-  session.defaultSession.setPermissionCheckHandler((contents, _permission, origin) => isOurs(origin || contents?.getURL()));
+  installPermissions(session.defaultSession, BASE, () => win?.webContents);
 
   const port = await probePort();
   if (port === 'other') {
@@ -94,16 +96,19 @@ async function start() {
     globalThis.zzbGlobalShortcut = globalShortcut;
     // Keys the app keeps for itself, so an OBS hotkey can't take them (and the other way round).
     // Only while it holds one, or you picked one: never used, the key is yours for OBS.
-    globalThis.zzbReservedHotkeys = () =>
-      overlayKey.accel || popoutState.overlayHotkey
+    globalThis.zzbReservedHotkeys = () => [
+      ...workspaceKeys(),
+      ...(overlayKey.accel || popoutState.overlayHotkey
         ? [{ id: 'game-overlay', combo: overlayCombo(), what: 'Game overlay on and off (Chat pop-out)' }]
-        : [];
-    await import('./build/server/server.mjs');
+        : []),
+    ];
+    ({ workspaceDirectory } = await import('./build/server/server.mjs'));
   }
   // The same thing straight from the window, for when the bot was already
   // running and its server has no hook. Only our own pages may ask.
   ipcMain.handle('zzb-update', async (event, action, channel) => {
-    if (!isOurs(event.senderFrame?.url)) throw new Error('Not allowed.');
+    if (event.sender !== win?.webContents || event.senderFrame !== event.sender.mainFrame ||
+        !isOurs(event.senderFrame?.url)) throw new Error('Not allowed.');
     if (action === 'check') await updateHook.check();
     else if (action === 'install') updateHook.install();
     else if (action === 'channel') await updateHook.setChannel(channel);
@@ -114,6 +119,12 @@ async function start() {
   makeTray();
   startUpdateChecks();
   setUpPopouts();
+  if (process.platform === 'win32' && workspaceDirectory) {
+    workspaceKeys = installWorkspaces({
+      scope: workspaceDirectory, main: () => win, home: BASE + '/', toAccelerator,
+      chat: { get: () => popouts.get('chat'), open: opts => openPopout('chat', opts) },
+    });
+  }
   // Started with the computer: stay in the tray until clicked.
   const atLogin = process.argv.includes('--hidden') || app.getLoginItemSettings().wasOpenedAsHidden;
   if (!atLogin) {
@@ -132,6 +143,34 @@ function isOurs(link) {
   }
 }
 
+// Only the main window can own the microphone. Let Chromium idle hidden
+// windows unless this one is capturing or starting speech recognition.
+function watchVoice(contents) {
+  contents.ipc.handle('desk:gpu', async event => {
+    if (event.senderFrame !== contents.mainFrame || !isOurs(event.senderFrame?.url)) return null;
+    const { sampleGpu } = await import('./gpu-metrics.mjs');
+    return sampleGpu();
+  });
+  contents.ipc.handle('desk:metrics', event => {
+    if (event.senderFrame !== contents.mainFrame || !isOurs(event.senderFrame?.url)) return null;
+    return app.getAppMetrics().map(({ type, cpu, memory }) => ({
+      type, cpu: cpu.percentCPUUsage, memory: memory.workingSetSize,
+    }));
+  });
+  let listening = false;
+  function setListening(active) {
+    if (listening === active) return;
+    listening = active;
+    contents.setBackgroundThrottling(!active);
+  }
+  contents.ipc.on('voice:active', (event, active) => {
+    if (event.senderFrame !== contents.mainFrame || !isOurs(event.senderFrame?.url) || typeof active !== 'boolean') return;
+    setListening(active);
+  });
+  // Reloading (including profile switches) disposes the old microphone owner.
+  contents.on('did-navigate', () => setListening(false));
+}
+
 function showWindow() {
   if (win) {
     if (win.isMinimized()) win.restore();
@@ -148,8 +187,8 @@ function showWindow() {
     backgroundColor: '#111116',
     autoHideMenuBar: true,
     icon: ICONS + 'icon.png',
-    // Voice listens in this window: it must not slow down behind a full-screen game.
-    webPreferences: { ...WEB_PREFS, backgroundThrottling: false },
+    webPreferences: { ...WEB_PREFS,
+      additionalArguments: process.platform === 'win32' && workspaceDirectory ? ['--zzb-workspaces'] : [] },
   });
 
   win.on('close', (event) => {
@@ -159,6 +198,7 @@ function showWindow() {
   });
   win.on('closed', () => { win = null; });
 
+  watchVoice(win.webContents);
   win.loadURL(BASE);
 
   // Smoke test (CI and local checks): ZZ_SNAPSHOT=out.png saves the window, then quits.
@@ -174,21 +214,33 @@ function showWindow() {
 
 // Links to Twitch, YouTube etc. open in the normal browser, not inside the app.
 // Pop out (/?popout=chat) opens a pop-out window of the app's own instead.
+const openExternal = externalLinks({
+  releases: RELEASES,
+  prompt: async options => (await dialog.showMessageBox(options)).response === 1,
+  launch: url => shell.openExternal(url),
+});
 function guardLinks(contents) {
   contents.setWindowOpenHandler(({ url }) => {
+    if (!isOurs(contents.getURL())) return { action: 'deny' };
     const panel = popoutPanel(url);
     if (panel) {
       openPopout(panel);
       return { action: 'deny' };
     }
-    if (isOurs(url)) return { action: 'allow' };
-    if (/^https?:/.test(url)) shell.openExternal(url);
+    if (isOurs(url)) return { action: 'allow', overrideBrowserWindowOptions: {
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    } };
+    void openExternal(url);
     return { action: 'deny' };
   });
-  contents.on('will-navigate', (event, url) => {
+  contents.on('will-navigate', (event, legacyUrl) => {
+    const url = event.url ?? legacyUrl;
     if (isOurs(url)) return;
     event.preventDefault();
-    if (/^https?:/.test(url)) shell.openExternal(url);
+    if (isOurs(contents.getURL())) void openExternal(url);
+  });
+  contents.on('will-redirect', (event, legacyUrl) => {
+    if (!isOurs(event.url ?? legacyUrl)) event.preventDefault();
   });
 }
 
@@ -581,7 +633,7 @@ const updates = createUpdates({
     writeFileSync(channelFile(), JSON.stringify({ channel }), 'utf8');
   },
   loadUpdater: async () => (await import('electron-updater')).default.autoUpdater,
-  openLink: (url) => shell.openExternal(url),
+  openLink: (url) => openExternal(url, true),
   testFeed: process.env.ZZB_UPDATE_FEED,
   onChange: () => rebuildTray(),
 });

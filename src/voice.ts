@@ -83,10 +83,11 @@ let ttsSince: (t: number) => boolean = () => false;
 let recent: { t: number; text: string }[] = [];
 /** The window that listens; a second open window can't add a second copy. */
 let listener: { id: string; at: number } | null = null;
-const handlers: ((line: VoiceLine) => void)[] = [];
+type VoiceHandler = (line: VoiceLine, timedMic: boolean) => void;
+const handlers: VoiceHandler[] = [];
 
 /** Calls `fn` with every version of every sentence while Voice is on. */
-export const onVoice = (fn: (line: VoiceLine) => void) => { handlers.push(fn); };
+export const onVoice = (fn: VoiceHandler) => { handlers.push(fn); };
 
 export const voiceOn = () => settings.on && allowed();
 export const listening = () => voiceOn() && Boolean(listener && Date.now() - listener.at < 30_000);
@@ -120,9 +121,14 @@ export function heard(raw: any): { accepted: boolean } {
     if (saving.save) saveLine(t, text, line.tts);
   }
   emit({ type: 'voice-line', t, text, stage, sentence: line.sentence });
+  // Timed challenges cannot accept a missing, inferred or clamped onset.
+  // Older voice actions keep accepting the original line as before.
+  const timedMic = was && raw.spokenAt === t && raw.clientId === id && typeof raw.text === 'string' &&
+    (typeof raw.sentence === 'string' || Number.isSafeInteger(raw.sentence)) &&
+    String(raw.sentence).length <= 40 && !raw.tts && !raw.replay;
   for (const fn of handlers) {
     try {
-      fn(line);
+      fn(line, timedMic);
     } catch (err) {
       console.error('Voice:', (err as Error).message);
     }

@@ -1,0 +1,16 @@
+#studio-tools { width:min(680px,95vw); max-height:88vh; overflow:auto; }
+#studio-tools nav, #studio-tools section > div { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+#studio-tools nav { padding:5px 0 10px; border-bottom:1px solid var(--desk-line); }
+#studio-tools [aria-pressed=true] { color:var(--foreground); box-shadow:inset 0 -3px var(--primary); }
+#studio-tools h3 { margin:18px 0 6px; font-size:15px; }
+#studio-tools p, #studio-tools pre, #rh-performance { font:inherit; white-space:pre-wrap; line-height:1.6; overflow-wrap:anywhere; }
+#studio-tools pre { background:var(--active); padding:12px; border-radius:8px; }
+#studio-tools button { white-space:normal; max-width:100%; overflow-wrap:anywhere; }
+#studio-tools [role=status] { color:var(--desk-secondary); }
+#studio-tools :is(input,select) { max-width:100%; }
+.stream-desk:is([data-resource-mode=lean],[data-resource-mode=game]) #chat .chat-avatar,
+.stream-desk[data-resource-mode=game] #chat :is(.badge-img,.role-icon) { display:none!important; }
+.stream-desk:is([data-resource-mode=lean],[data-resource-mode=game]) #chat .msg:not(.banned-row) { padding-left:16px; }
+.stream-desk:is([data-resource-mode=lean],[data-resource-mode=game]) #chat .msg::before,
+.stream-desk:is([data-resource-mode=lean],[data-resource-mode=game]) #chat .msg::after { display:none!important; }
+.stream-desk[data-resource-mode=game] #chat * { animation:none!important; transition:none!important; text-shadow:none!important; }

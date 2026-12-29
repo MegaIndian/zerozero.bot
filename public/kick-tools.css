@@ -1,0 +1,7 @@
+#kick-tools p { margin: 5px 0 12px; line-height: 1.5; overflow-wrap: anywhere; }
+#kick-tools code { display: block; overflow-wrap: anywhere; user-select: all; }
+#kick-tools label { margin-bottom: 10px; }
+#kick-tools input[type=checkbox] { width: auto; margin-right: 6px; }
+#kick-tools :is(small, p) { color: var(--muted-foreground); }
+#kick-tools .kick-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.ct-private #kick-tools, .ct-private #open-kick-tools { display: none !important; }

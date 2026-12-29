@@ -1,7 +1,7 @@
 // OBS tools for Ask AI and MCP: see the scenes, switch scene, show or hide a source and
 // toggle mute. Only the scenes and sources you made in OBS; nothing is created, renamed
 // or deleted there. Offered only when OBS is switched on in the profile, and only to
-// whoever may build (the streamer, MCP apps, allowed mods); never to viewers' !ask.
+// the streamer in the app or explicitly authorized MCP apps. Never via chat.
 import type { AiTool } from './ai-tools.ts';
 import { obsState, setMute, setSourceVisible, switchScene } from './obs.ts';
 

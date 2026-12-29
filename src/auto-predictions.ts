@@ -23,7 +23,7 @@ import { currentPrediction, endPrediction, LIMITS, startPrediction, type Predict
 import { aiSettings, anthropicClient, DEFAULT_MODEL, hasAnthropicKey } from './ask.ts';
 import type { VoiceLine } from './voice.ts';
 import { words } from './voice-core.ts';
-import { askLocalJson } from './local-llm.ts';
+import { askLocalJson, remoteModel } from './local-llm.ts';
 import { sendState, sendTwitchChat } from './commands.ts';
 import { addActivity } from './activity.ts';
 import { findBanned } from './banned-words.ts';
@@ -271,6 +271,7 @@ const pace = () => (isFast() ? PACE.fast : PACE.slow);
 function aiProblem(): string | null {
   if (providerNow() === 'local') {
     const model = followsAskAi() ? aiSettings().localModel : settings.localModel;
+    if (remoteModel(aiSettings().localUrl) && !aiSettings().approvedRemoteUrl) return 'Confirm the remote server in Ask AI first.';
     return model ? null : 'Pick a local model (here or in Ask AI → AI model).';
   }
   return hasAnthropicKey() ? null : 'Add your Anthropic API key in Ask AI → AI model, or pick a local model.';
@@ -336,6 +337,7 @@ async function askModel(prompt: string): Promise<unknown> {
     const ai = aiSettings();
     return askLocalJson({
       url: ai.localUrl,
+      approvedRemoteUrl: ai.approvedRemoteUrl,
       model: followsAskAi() ? ai.localModel : settings.localModel,
       system: SYSTEM,
       user: prompt,

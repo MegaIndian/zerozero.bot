@@ -68,6 +68,9 @@ const PERMISSIONS: Permission[] = ['everyone', 'subs', 'mods', 'streamer'];
 const RANK: Record<Permission, number> = { everyone: 0, subs: 1, mods: 2, streamer: 3 };
 
 let commands: Command[] = [];
+// Plugin commands belong to their plugin and never go into commands.json.
+let pluginCommands: () => Command[] = () => [];
+export const setPluginCommands = (get: () => Command[]) => { pluginCommands = get; };
 let emit: Emit = () => {};
 let twitchChannel = () => '';
 let counters: CounterHook = { values: () => ({}), run: () => null, using: () => undefined };
@@ -87,7 +90,7 @@ export function normalizeTrigger(input: string): string {
 }
 
 /** Checks and cleans a command sent from the Commands window. Throws a readable error. */
-export function cleanCommand(raw: any, existing?: Command): Command {
+export function cleanCommand(raw: any, existing?: Command, checkNative = true): Command {
   const trigger = normalizeTrigger(raw?.trigger);
   if (trigger.length < 2) throw new Error('Give the command a name, like !link.');
   const response = String(raw?.response ?? '').trim();
@@ -98,7 +101,7 @@ export function cleanCommand(raw: any, existing?: Command): Command {
     .filter((a: string) => a.length >= 2 && a !== trigger))]
     .slice(0, LIMITS.aliasesMax) as string[];
   const words = [trigger, ...aliases];
-  const clash = commands.find((c) => c.id !== existing?.id && [c.trigger, ...c.aliases].some((w) => words.includes(w)));
+  const clash = checkNative && commands.find((c) => c.id !== existing?.id && [c.trigger, ...c.aliases].some((w) => words.includes(w)));
   if (clash) throw new Error(`${words.find((w) => [clash.trigger, ...clash.aliases].includes(w))} is already used by ${clash.trigger}.`);
   const platforms = (Array.isArray(raw?.platforms) ? raw.platforms : ['twitch', 'youtube']).filter(
     (p: string): p is Platform => p === 'twitch' || p === 'youtube',
@@ -271,11 +274,19 @@ export function handleChat(msg: ChatMessage): void {
   for (const [reply, at] of recentReplies) if (now - at > 30_000) recentReplies.delete(reply);
   if (recentReplies.has(text)) return; // the bot's own reply echoing back
 
-  const [first, ...args] = text.split(/\s+/);
+  const words = text.split(/\s+/);
+  const [first, ...args] = words;
   const word = first.toLowerCase();
-  const cmd = commands.find((c) => c.enabled && (c.trigger === word || c.aliases.includes(word)));
-  if (!cmd) return handleCounter(msg, [first, ...args]);
-  if (!cmd.platforms.includes(msg.platform)) return;
+  const matches = (c: Command) => c.trigger === word || c.aliases.includes(word);
+  const native = commands.find(matches);
+  if (!native?.enabled) {
+    const done = counters.run(msg, words);
+    if (done) return handleCounter(msg, words, done);
+    // Turning off a native command or counter must not expose a plugin reply.
+    if (native || msg.otherChannel) return;
+  }
+  const cmd = native ?? pluginCommands().find((c) => c.enabled && matches(c));
+  if (!cmd || !cmd.platforms.includes(msg.platform) || (!native && counters.using([word]))) return;
 
   const report = (result: CommandEvent['result'], detail: string, reply = '') =>
     emit({ type: 'command', platform: msg.platform, user: msg.user, trigger: cmd.trigger, result, reply, detail, time: now } as CommandEvent);
@@ -288,7 +299,7 @@ export function handleChat(msg: ChatMessage): void {
   lastRun.set(cmd.id, now);
 
   cmd.uses += 1;
-  saveSoon();
+  if (native) saveSoon();
   const reply = fill(cmd.response, {
     user: msg.user,
     args,
@@ -313,9 +324,8 @@ function answer(platform: Platform, reply: string, report: (result: CommandEvent
     .catch((err) => report('error', (err as Error).message, reply));
 }
 
-function handleCounter(msg: ChatMessage, words: string[]): void {
-  const done = counters.run(msg, words);
-  if (!done || done.result === 'ignore') return;
+function handleCounter(msg: ChatMessage, words: string[], done: CounterAnswer): void {
+  if (done.result === 'ignore') return;
   // "now 13 this stream, 341 total" goes in front, so a reply that couldn't be posted never looks like a lost count.
   const report = (result: CommandEvent['result'], detail: string, reply = '') =>
     emit({ type: 'command', source: 'counter', platform: msg.platform, user: msg.user, trigger: done.trigger, result, reply, detail: [done.detail, detail].filter(Boolean).join('; '), time: Date.now() });

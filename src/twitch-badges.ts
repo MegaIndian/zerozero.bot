@@ -24,14 +24,36 @@ function add(set: BadgeSet, setId: string, version: string, title: string, url: 
   versions.set(version, { title, url });
 }
 
-async function gql(query: string, variables: Record<string, unknown> = {}): Promise<any> {
+export async function gql(query: string, variables: Record<string, unknown> = {}, signal?: AbortSignal): Promise<any> {
   const res = await fetch(GQL_URL, {
     method: 'POST',
+    signal,
     headers: { 'Client-Id': WEB_CLIENT_ID, 'Content-Type': 'application/json' },
     body: JSON.stringify({ query, variables }),
   });
   if (!res.ok) throw new Error(`Twitch answered ${res.status}`);
   return (await res.json())?.data;
+}
+
+// Like badges, chat photos must also work without a Twitch sign-in.
+export async function twitchAvatars(ids: string[]): Promise<Record<string, string>> {
+  const photos: Record<string, string> = {};
+  if (signedInUser()) {
+    try {
+      const users = await helix('GET', '/users?' + ids.map(id => 'id=' + id).join('&'));
+      for (const user of users.data) {
+        if (user.profile_image_url) photos[user.id] = user.profile_image_url;
+      }
+      return photos;
+    } catch {
+      // Fall through to the public lookup.
+    }
+  }
+  const data = await gql('query($ids: [ID!]!) { users(ids: $ids) { id profileImageURL(width: 70) } }', { ids });
+  for (const user of data?.users ?? []) {
+    if (user?.profileImageURL) photos[user.id] = user.profileImageURL;
+  }
+  return photos;
 }
 
 const GQL_BADGE = 'setID version title imageURL(size: DOUBLE)';

@@ -108,6 +108,22 @@ export function noticeEvent(tags: Record<string, string>): StreamEvent | undefin
   }
 }
 
+/** A sub notice gives the plan directly. A gift plan belongs to its recipient.
+ * Normal Twitch subscriber badge versions encode tier and months separately. */
+export function chatSubTier(tags: Record<string,string>): 1 | 2 | 3 | undefined {
+  if (tags['msg-id'] === 'sub' || tags['msg-id'] === 'resub') {
+    const plan = tags['msg-param-sub-plan'];
+    if (plan === 'Prime' || plan === '1000') return 1;
+    if (plan === '2000') return 2;
+    if (plan === '3000') return 3;
+  }
+  const version = tags.badges?.match(/(?:^|,)subscriber\/(\d{1,4})(?:,|$)/)?.[1];
+  if (!version) return;
+  if (version.length < 4 || version.startsWith('1')) return 1;
+  if (version.startsWith('2')) return 2;
+  if (version.startsWith('3')) return 3;
+}
+
 function badgeNames(raw: string | undefined): string[] {
   if (!raw) return [];
   const names: Record<string, string> = {
@@ -244,8 +260,15 @@ export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false
         id: tags.id || `${Date.now()}-${Math.random()}`,
         user: tags['display-name'] || nick,
         userId: tags['user-id'] || undefined,
+        firstMessage: tags['first-msg'] === '1' || undefined,
+        reply: tags['reply-parent-msg-id'] ? {
+          parent: tags['reply-parent-msg-id'],
+          root: tags['reply-thread-parent-msg-id'] || tags['reply-parent-msg-id'],
+          user: tags['reply-parent-display-name'] || tags['reply-parent-user-login'] || '',
+        } : undefined,
         color: tags.color || undefined,
         badges: badgeNames(tags.badges),
+        subTier: chatSubTier(tags),
         badgeIcons: twitchBadgeIcons(channel, tags.badges, tags['badge-info']),
         parts: buildParts(text, tags.emotes),
         time: Number(tags['tmi-sent-ts']) || Date.now(),
@@ -271,12 +294,14 @@ export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false
         userId: tags['user-id'] || undefined,
         color: tags.color || undefined,
         badges: badgeNames(tags.badges),
+        subTier: chatSubTier(tags),
         badgeIcons: twitchBadgeIcons(channel, tags.badges, tags['badge-info']),
         parts,
         time: Number(tags['tmi-sent-ts']) || Date.now(),
         kind: 'highlight',
         event: noticeEvent(tags),
         sourceId: tags['source-id'] || undefined,
+        otherChannel: fromOtherChannel(tags) || undefined,
       });
     } else if (command === 'CLEARCHAT') {
       // A timeout or ban (from this app, another mod, or Twitch itself), or /clear with no user.

@@ -449,6 +449,7 @@
   };
   /** Slower than this and reading half sentences only gets in the way of whole ones (ms). */
   const LIVE_MS = 500;
+  let challengeRunning = false;
 
   const mic = (() => {
     // Everything one start() made, so a stop (or a newer start) can clean up exactly that.
@@ -465,6 +466,11 @@
     }
 
     function cleanup(r) {
+      // A cancelled start can finish after a newer microphone has taken over.
+      if (cur === r) {
+        cur = null;
+        window.zzbDesktop?.setVoiceActive?.(false);
+      }
       clearInterval(r.beat);
       r.stream?.getTracks().forEach((t) => t.stop());
       r.ctx?.close().catch(() => {});
@@ -478,7 +484,6 @@
         if (cur.beat) post('/api/voice/heard', { clientId, bye: true }).catch(() => {});
         cleanup(cur);
       }
-      cur = null;
       now = null;
       $('[data-meter]').style.width = '0';
       $('[data-start]').hidden = true;
@@ -506,6 +511,7 @@
       let speech = 0;
       let quiet = 0;
       let startedAt = 0;
+      let beganInChallenge = false;
       let count = 0;
       let saidMore = true; // something was said after the last 'pause'
       const join = () => {
@@ -547,6 +553,7 @@
         if (!parts.length) {
           if (!talking) { before = [...before, f].slice(-3); return; }
           startedAt = Date.now() - 100;
+          beganInChallenge = challengeRunning;
           parts = before;
           before = [];
           speech = 0;
@@ -555,8 +562,10 @@
         }
         parts.push(f);
         if (talking) { speech++; quiet = 0; saidMore = true; } else quiet++;
-        // A long sentence ends at the first breath, so nothing waits for you to stop talking.
-        const over = quiet >= (parts.length > 40 ? 2 : 5) || parts.length >= 100;
+        // Keep two quiet frames after the pause preview during a challenge, so
+        // a brief break between words still belongs to the same sentence.
+        const endAfter = parts.length > 40 ? 2 : beganInChallenge && challengeRunning ? 4 : 5;
+        const over = quiet >= endAfter || parts.length >= 100;
         if (over) {
           if (speech >= 2) onSound(join(), 'final', startedAt, count, !saidMore);
           before = quiet ? parts.slice(-Math.min(quiet, 3)) : []; // quiet only: a word in both sentences would count twice
@@ -573,8 +582,9 @@
       const r = { id: ++runId };
       cur = r;
       const gone = () => r.id !== runId; // stopped, or a newer start took over
-      const quit = () => { cleanup(r); if (cur === r) cur = null; };
+      const quit = () => cleanup(r);
       try {
+        window.zzbDesktop?.setVoiceActive?.(true);
         // Made first, while a click still counts: browsers only start sound right after one.
         r.ctx = new AudioContext({ sampleRate: 16000 });
         r.ctx.resume().catch(() => {});
@@ -793,9 +803,15 @@
     else showError('AI auto-Predictions is switched off in this profile. Switch it on in Profile → Features….');
   };
 
+  window.addEventListener('zzb-disconnected', () => { challengeRunning = false; });
   window.addEventListener('zzb-event', (e) => {
     const ev = e.detail;
-    if (ev?.type === 'voice') {
+    if (ev?.type === 'forbidden-state') {
+      challengeRunning = ev.running === true;
+    } else if (ev?.type === 'profile') {
+      challengeRunning = false;
+    } else if (ev?.type === 'voice') {
+      if (!ev.listening) challengeRunning = false;
       state = ev;
       render();
     } else if (ev?.type === 'voice-line' && state) {

@@ -88,7 +88,7 @@
       <form class="provider">
         <div class="choice">
           <label class="check"><input type="radio" name="provider" value="anthropic"> Claude (your Anthropic API key)</label>
-          <label class="check"><input type="radio" name="provider" value="local"> Local model (Ollama, LM Studio…), free and private</label>
+          <label class="check"><input type="radio" name="provider" value="local"> Model server (Ollama, LM Studio or compatible)</label>
         </div>
         <div data-for="anthropic">
           <p class="hint">Uses Claude with your own key from <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. It is kept in your computer's password store, never in a file, and this page never sees it again.</p>
@@ -97,7 +97,8 @@
           <label>Claude model<input name="model" maxlength="80"></label>
         </div>
         <div data-for="local">
-          <p class="hint">Runs on your own computer, or another one on your network. No key, and your chat never leaves your network. Pick a model that can use tools (for example <code>qwen3:8b</code> or <code>llama3.1:8b</code> in Ollama); small models get more answers wrong than Claude.</p>
+          <p class="hint">Choose a model with tool support. Use a loopback address to keep requests on this computer. Only connect to servers you trust.</p>
+          <p data-server-warning role="status" hidden></p>
           <div class="grid">
             <label>App<select name="preset"><option value="ollama">Ollama</option><option value="lmstudio">LM Studio</option><option value="llamacpp">llama.cpp server</option><option value="jan">Jan</option><option value="other">Other (OpenAI-style)</option></select></label>
             <label class="wide-cell">Server address<input name="localUrl" maxlength="300" placeholder="http://127.0.0.1:11434/v1"></label>
@@ -111,7 +112,7 @@
       </form>
     </details>
     <details>
-      <summary>!ask in chat</summary>
+      <summary>!ask in chat and MCP permissions</summary>
       <form class="settings">
         <label class="check"><input type="checkbox" name="chatCommand"> Let viewers ask in chat</label>
         <div class="grid">
@@ -124,7 +125,9 @@
         <p class="status" data-twitch-status></p>
         <label class="check"><input type="checkbox" name="saveChat"> Save chat on this computer (needed for chat questions)</label>
         <label>Who can have it build commands from chat<select name="chatBuilders"><option value="streamer">Only me</option><option value="mods">Me and my mods</option><option value="nobody">Nobody (only in this window)</option></select></label>
-        <label class="check"><input type="checkbox" name="mcpCanBuild"> Let AI apps (MCP) build commands too</label>
+        <p class="hint">Chat questions cannot control OBS. MCP apps can read stream statistics and saved chat by default.</p>
+        <label class="check"><input type="checkbox" name="mcpCanBuild"> Let local MCP clients build commands, timers, overlays and automation drafts</label>
+        <label class="check"><input type="checkbox" name="mcpCanControlObs"> Also let MCP clients control OBS scenes, sources and mute</label>
         <p class="hint">Answers to YouTube questions show here and on the overlay; posting in YouTube chat isn't supported yet.</p>
         <div class="row"><button class="primary">Save settings</button></div>
         <p class="status" data-settings-status></p>
@@ -191,6 +194,37 @@
   const providerForm = $('.provider');
   let presets = {};
   const presetFor = (url) => Object.keys(presets).find((k) => presets[k] === url) ?? 'other';
+  function endpoint() {
+    const raw = providerForm.localUrl.value.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+    const parsed = new URL(raw);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password ||
+        parsed.href.includes('?') || parsed.href.includes('#'))
+      throw new Error('Enter an HTTP or HTTPS address without credentials, a query or a fragment.');
+    const url = parsed.href.replace(/\/+$/, '');
+    const remote = !['localhost','127.0.0.1','[::1]'].includes(parsed.hostname);
+    const warning = remote ? 'Remote server ' + parsed.origin + '. ' +
+      (parsed.protocol === 'http:' ? 'This HTTP connection is unencrypted. ' : '') +
+      'The server can receive chat, questions, stream history, tool results and prediction transcripts.' : '';
+    return {url, remote, warning};
+  }
+  function warnRemote() {
+    const p = $('[data-server-warning]');
+    try { p.textContent = endpoint().warning; } catch { p.textContent = ''; }
+    p.hidden = !p.textContent;
+  }
+  function approveServer(discover) {
+    const {url, remote, warning} = endpoint();
+    if (!remote) return {url, approvedRemoteUrl:''};
+    const action = discover ? 'Contact this address once to list models?' : 'Allow this profile to send requests to this address until you change it?';
+    if (!window.confirm(warning + '\n\n' + url + '\n\n' + action)) throw new Error('Remote connection cancelled.');
+    return {url, approvedRemoteUrl:url};
+  }
+  function syncMcp() {
+    const obs = settingsForm.mcpCanControlObs;
+    obs.disabled = !settingsForm.mcpCanBuild.checked;
+    if (obs.disabled) obs.checked = false;
+  }
+  settingsForm.mcpCanBuild.onchange = syncMcp;
   function showProvider() {
     const p = providerForm.provider.value;
     for (const d of providerForm.querySelectorAll('[data-for]')) d.hidden = d.dataset.for !== p;
@@ -199,16 +233,17 @@
   providerForm.preset.onchange = () => {
     const url = presets[providerForm.preset.value];
     if (url) providerForm.localUrl.value = url;
-    findModels();
+    warnRemote();
+    if (url) findModels();
   };
-  providerForm.localUrl.oninput = () => { providerForm.preset.value = presetFor(providerForm.localUrl.value.trim()); };
+  providerForm.localUrl.oninput = () => { warnRemote(); providerForm.preset.value = presetFor(providerForm.localUrl.value.trim()); };
 
   async function findModels() {
     const out = $('[data-local-status]');
     out.textContent = 'Looking for models…';
     out.className = 'status';
     try {
-      const { models } = await post('/api/ai/local-models', { url: providerForm.localUrl.value });
+      const { models } = await post('/api/ai/local-models', approveServer(true));
       $('#ask-local-models').replaceChildren(...models.map((m) => el('option', { value: m })));
       if (!models.length) {
         out.textContent = 'The server is running but has no models. In Ollama: ollama pull qwen3:8b';
@@ -237,9 +272,11 @@
     pf.localUrl.value = s.settings.localUrl;
     pf.localModel.value = s.settings.localModel;
     pf.preset.value = presetFor(s.settings.localUrl);
+    warnRemote();
     showProvider();
     const f = settingsForm;
-    for (const k of ['chatCommand', 'replyInTwitchChat', 'saveChat', 'mcpCanBuild']) f[k].checked = !!s.settings[k];
+    for (const k of ['chatCommand', 'replyInTwitchChat', 'saveChat', 'mcpCanBuild', 'mcpCanControlObs']) f[k].checked = !!s.settings[k];
+    syncMcp();
     for (const k of ['command', 'whoCanAsk', 'userCooldownSec', 'maxPerHour', 'chatBuilders']) f[k].value = s.settings[k];
     const tw = $('[data-twitch-status]');
     tw.textContent = s.twitchReply === 'ready' ? 'Twitch is ready to post answers.' : s.twitchReply;
@@ -264,14 +301,14 @@
     answer.hidden = false;
     if (status && !status.ready) {
       answer.className = 'answer error';
-      answer.textContent = status.settings.provider === 'local' ? 'Pick a local model under AI model first.' : 'Add your Anthropic API key under AI model first.';
+      answer.textContent = status.settings.provider === 'local' ? 'Choose a model and confirm its server under AI model first.' : 'Add your Anthropic API key under AI model first.';
       $('details[data-key]').open = true;
       return;
     }
     built.hidden = true;
     answer.className = 'answer thinking';
     answer.textContent = status?.settings.provider === 'local'
-      ? 'Looking through your stream history with your local model (the first answer can take a while)…'
+      ? 'Looking through your stream history with ' + status.settings.localUrl + '…'
       : 'Looking through your stream history…';
     askForm.querySelector('button').disabled = true;
     try {
@@ -308,13 +345,13 @@
     const pf = providerForm;
     const out = $('[data-provider-status]');
     try {
+      const endpoint = pf.provider.value === 'local' ? approveServer(false) : null;
       render({
         ...status,
         ...(await post('/api/ai/settings', {
           provider: pf.provider.value,
           model: pf.model.value,
-          localUrl: pf.localUrl.value,
-          localModel: pf.localModel.value,
+          ...(endpoint ? {localUrl:endpoint.url, approvedRemoteUrl:endpoint.approvedRemoteUrl, localModel:pf.localModel.value} : {}),
         })),
       });
       const s = status.settings;
@@ -340,6 +377,7 @@
           replyInTwitchChat: f.replyInTwitchChat.checked,
           saveChat: f.saveChat.checked,
           mcpCanBuild: f.mcpCanBuild.checked,
+          mcpCanControlObs: f.mcpCanControlObs.checked,
           chatBuilders: f.chatBuilders.value,
           command: f.command.value,
           whoCanAsk: f.whoCanAsk.value,

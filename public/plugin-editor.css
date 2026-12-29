@@ -1,0 +1,22 @@
+﻿#plugin-editor { width: min(680px, 95vw); max-height: 92vh; }
+#plugin-editor p, #plugin-editor small { color: var(--desk-secondary, var(--muted-foreground)); }
+#plugin-editor small { display: block; }
+#plugin-editor [role="alert"]:not(:empty) { margin-top: 10px; color: var(--destructive); overflow-wrap: anywhere; }
+.plugin-actions, .plugin-item { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.plugin-actions { padding-block: 8px; }
+.plugin-actions button:first-child { margin-right: auto; }
+.plugin-item { padding: 12px 0; border-top: 1px solid var(--input); }
+.plugin-item > div { flex: 1 1 135px; overflow-wrap: anywhere; }
+.plugin-fields:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 12px; }
+.plugin-fields label { margin: 0; color: var(--desk-secondary, var(--muted-foreground)); }
+.plugin-fields > :first-child, .plugin-fields strong { grid-column: 1 / -1; }
+.plugin-fields strong { font-size: 13px; padding-top: 10px; border-top: 1px solid var(--input); }
+#plugin-editor textarea, .plugin-review pre {
+  background: var(--background); color: var(--foreground); font: 13px/1.5 var(--font-mono);
+  border: 1px solid var(--input); border-radius: 8px; padding: 12px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+#plugin-editor textarea { width: 100%; height: 48vh; resize: vertical; }
+@media (max-width: 480px) {
+  .plugin-fields:not([hidden]) { grid-template-columns: 1fr; }
+}

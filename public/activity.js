@@ -172,12 +172,17 @@
       clearTimeout(typing);
       typing = setTimeout(() => { filter.q = e.target.value.trim(); load(); }, 250);
     });
-    openBtn.addEventListener('click', () => {
+    const moderation = document.getElementById('open-moderation');
+    function openActivity(moderating) {
+      if (moderating) chips.querySelector('[data-group="mod"]').click();
+      else if (filter.group === 'mod') chips.querySelector('[data-group="all"]').click();
       unseen = 0;
       updateBadge();
       load();
-      dlg.showModal();
-    });
+      if (!dlg.open) dlg.showModal();
+    }
+    moderation?.addEventListener('click', () => openActivity(true));
+    openBtn.addEventListener('click', () => openActivity(false));
     dlg.querySelector('#popout-activity').addEventListener('click', () => {
       dlg.close();
       window.zzbPopout?.open('activity');
@@ -300,6 +305,13 @@
   function onActivity(a) {
     addChatLine(a);
     if (overlay || !dlg) return;
+    // Pass the same labels as the full Activity window, without moderation details.
+    const kind = KINDS[a.kind];
+    if (kind && !a.offStream && !a.fromBomb) {
+      window.dispatchEvent(new CustomEvent('zzb-activity-preview', { detail: {
+        id: a.id, time: a.time, user: a.user, label: kindLabel(a), icon: kind.icon, group: kind.group,
+      } }));
+    }
     const i = items.findIndex((x) => x.id === a.id);
     if (i >= 0) items[i] = a;
     else items.unshift(a);

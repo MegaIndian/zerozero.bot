@@ -1,0 +1,150 @@
+actually | death
+basically | death
+literally | death
+probably | death
+seriously | death
+definitely | death
+honestly | death
+absolutely | death
+obviously | death
+apparently | death
+boss | death
+sword | death
+shield | death
+armor | death
+weapon | death
+potion | death
+dragon | death
+knight | death
+horse | death
+castle | death
+level | death
+health | death
+damage | death
+stamina | death
+magic | death
+checkpoint | death
+upgrade | death
+summon | death
+invasion | death
+treasure | death
+attack | death
+dodge | death
+block | death
+roll | death
+swing | death
+jump | death
+missed | death
+fell | death
+killed | death
+died | death
+chat | death
+stream | death
+viewer | death
+clip | death
+camera | death
+microphone | death
+volume | death
+keyboard | death
+controller | death
+screen | death
+perfect | death
+great | death
+terrible | death
+amazing | death
+unlucky | death
+ridiculous | death
+crazy | death
+impossible | death
+dangerous | death
+scary | death
+again | death
+almost | death
+close | death
+ready | death
+careful | death
+behind | death
+inside | death
+outside | death
+somewhere | death
+finally | death
+no way | death
+let me see | death
+i think | death
+what happened | death
+wait a second | death
+oh no | death
+there we go | death
+right here | death
+my bad | death
+come on | death
+one more time | death
+that was close | death
+here we go | death
+hold on | death
+what is that | death
+look at that | death
+i got it | death
+i don't know | death
+are you kidding me | death
+let's go | death
+runes | hurt
+grace | hurt
+flask | hurt
+bow | hurt
+arrow | hurt
+hammer | hurt
+axe | hurt
+spear | hurt
+cave | hurt
+bridge | hurt
+fast | hurt
+slow | hurt
+left | hurt
+right | hurt
+forward | hurt
+backwards | hurt
+higher | hurt
+lower | hurt
+easy | hurt
+hard | hurt
+run | hurt
+walk | hurt
+move | hurt
+watch | hurt
+turn | hurt
+stop | hurt
+please | hurt
+nice | hurt
+good | hurt
+bad | hurt
+how much | hurt
+over there | hurt
+this time | hurt
+not again | hurt
+i need | hurt
+pretty sure | hurt
+for real | hurt
+get up | hurt
+too late | hurt
+let's try | hurt
+frog | heal
+friend | heal
+team | heal
+lucky | heal
+beautiful | heal
+awesome | heal
+thanks | heal
+welcome | heal
+happy | heal
+alive | heal
+well done | heal
+good job | heal
+we did it | heal
+i love | heal
+thank you | heal
+nice one | heal
+good idea | heal
+worth it | heal
+we got this | heal
+much better | heal

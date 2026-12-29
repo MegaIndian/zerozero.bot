@@ -2,7 +2,7 @@
 // UTC day), never to the project folder, so you (or an AI you connect) can ask
 // "who chatted most last stream?" or "what did viewer_01 say about the boss fight?".
 // Turn it off in Ask AI → Settings; nothing is ever uploaded anywhere.
-import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dataDir } from './settings.ts';
 import { locked } from './retention.ts';
@@ -16,6 +16,7 @@ export interface LoggedMessage {
   p: Platform;
   /** display name */
   u: string;
+  uid?: string;
   /** message text (emotes as their names) */
   m: string;
   /** badges, e.g. ["Mod", "Sub"] */
@@ -38,6 +39,7 @@ const fileFor = (key: string) => join(chatDir(), `${key}.jsonl`);
 export function toLogged(msg: ChatMessage): LoggedMessage {
   const text = msg.parts.map((p) => (p.type === 'text' ? p.text : p.alt)).join('');
   const out: LoggedMessage = { t: msg.time, p: msg.platform, u: msg.user, m: text };
+  if (msg.userId) out.uid = msg.userId;
   if (msg.badges.length) out.b = msg.badges;
   if (msg.kind === 'highlight') out.h = 1;
   if (msg.amount) out.a = msg.amount;
@@ -50,16 +52,98 @@ export function toLogged(msg: ChatMessage): LoggedMessage {
 
 // Writes go through one queue so lines from the same moment never interleave.
 let queue: Promise<void> = Promise.resolve();
+let pending: { file: string; lines: string[] } | undefined;
 
 export function logChat(msg: ChatMessage): void {
   const line = JSON.stringify(toLogged(msg)) + '\n';
   const file = fileFor(dayKey(msg.time));
+  // Coalesce bursts without a timer. Seal each batch before starting I/O so
+  // messages arriving during an append always belong to the next write.
+  if (pending?.file === file && pending.lines.length < 256) {
+    pending.lines.push(line);
+    return;
+  }
+  const batch = pending = { file, lines: [line] };
   queue = queue
     .then(async () => {
+      if (pending === batch) pending = undefined;
       await mkdir(chatDir(), { recursive: true });
-      await locked(() => appendFile(file, line, 'utf8'));
+      await locked(() => appendFile(file, batch.lines.join(''), 'utf8'));
     })
     .catch((err) => console.error('Could not save chat history:', (err as Error).message));
+}
+
+// Only timestamps, never chat text. Keep at most 8 MiB across recent UTC files.
+const MAX_INDEX_BYTES = 8 * 1024 * 1024;
+const indexes = new Map<string, { version: string; times: Float64Array }>();
+let indexBytes = 0;
+
+/** Include pending writes and check for appends, retention rewrites and removals on every visit. */
+export async function* chatTimes(from: number, to: number) {
+  await queue;
+  for (let d = Math.floor(from / DAY) * DAY; d <= to; d += DAY) {
+    const file = fileFor(dayKey(d));
+    const info = await stat(file, { bigint: true }).catch(() => null);
+    const cached = indexes.get(file);
+    if (cached) {
+      indexes.delete(file);
+      indexBytes -= cached.times.byteLength;
+    }
+    if (!info) continue;
+    const version = [info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
+    let times;
+    if (cached?.version === version) times = cached.times;
+    else {
+      const text = await readFile(file, 'utf8').catch(() => null);
+      if (!text) continue;
+      const values: number[] = [];
+      for (const line of text.split('\n')) {
+        const m = parseMessage(line);
+        if (m) values.push(m.t);
+      }
+      times = new Float64Array(values).sort();
+    }
+    // Another request may have finished while this one was reading.
+    if (!indexes.has(file) && times.byteLength && times.byteLength <= MAX_INDEX_BYTES) {
+      indexes.set(file, { version, times });
+      indexBytes += times.byteLength;
+      while (indexBytes > MAX_INDEX_BYTES || indexes.size > 128) {
+        const [oldest, entry] = indexes.entries().next().value!;
+        indexes.delete(oldest);
+        indexBytes -= entry.times.byteLength;
+      }
+    }
+    yield times;
+  }
+}
+
+function parseMessage(line: string): LoggedMessage | undefined {
+  if (!line) return;
+  try {
+    const m = JSON.parse(line);
+    if (Number.isFinite(m?.t)) return m;
+  } catch {
+    // A half-written line after a crash.
+  }
+}
+
+/** Newer logs use platform IDs. Legacy matches by name are labeled in the card. */
+export async function recentByUser(platform: string, id: string, name: string, now = Date.now()) {
+  const results: LoggedMessage[] = [];
+  const start = now - 30 * DAY;
+  await queue;
+  const files = new Set(await readdir(chatDir()).catch(() => []));
+  for (let day = Math.floor(now / DAY) * DAY; day + DAY > start; day -= DAY) {
+    if (!files.has(dayKey(day) + '.jsonl')) continue;
+    const messages = await loadChat(Math.max(start, day), Math.min(now, day + DAY - 1));
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.p !== platform || (m.uid ? m.uid !== id : m.u !== name)) continue;
+      results.push(m);
+      if (results.length === 200) return results;
+    }
+  }
+  return results;
 }
 
 /** Messages with from <= time <= to, oldest first. */
@@ -74,13 +158,8 @@ export async function loadChat(from: number, to: number): Promise<LoggedMessage[
       continue; // no chat that day
     }
     for (const line of text.split('\n')) {
-      if (!line) continue;
-      try {
-        const m = JSON.parse(line) as LoggedMessage;
-        if (typeof m.t === 'number' && m.t >= from && m.t <= to) out.push(m);
-      } catch {
-        /* a half-written line after a crash; skip it */
-      }
+      const m = parseMessage(line);
+      if (m && m.t >= from && m.t <= to) out.push(m);
     }
   }
   return out.sort((a, b) => a.t - b.t);

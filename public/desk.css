@@ -1,0 +1,161 @@
+/* Main window only. OBS sources and detached windows keep their own layout. */
+.stream-desk {
+  --desk-line: color-mix(in srgb, var(--foreground) 9%, var(--background));
+  --desk-secondary: color-mix(in srgb, var(--muted-foreground) 70%, var(--foreground));
+}
+.stream-desk #sidebar { border-color: var(--desk-line); }
+.stream-desk .brand { padding-bottom: 9px; }
+.stream-desk .brand:has(.profile-badge:not([hidden])) .version { display: none; }
+.stream-desk .profile-badge { flex: 1; max-width: max-content; padding: 2px 4px; }
+.desk-desktop-label { display: none; }
+.stream-desk .desk-desktop-label { display: block; margin-bottom: 5px; font-weight: 600; }
+.stream-desk .brand-name { font-size: 18px; letter-spacing: -.6px; font-weight: 700; }
+.stream-desk .logo { font-size: 22px; }
+.stream-desk .pf-switch { padding-bottom: 5px; }
+.stream-desk #pf-button { background: var(--active); padding: 8px 11px; }
+.stream-desk #pf-current { text-align: right; }
+.stream-desk .pf-menu { top: 100%; max-height: min(65vh, 520px); overflow-y: auto; }
+.stream-desk #open-workspaces { padding: 9px; font-weight: 600; margin-bottom: 4px; }
+.stream-desk .nav-item { font-size: 14px; font-weight: 500; color: color-mix(in srgb, var(--foreground) 86%, var(--background)); gap: 10px; }
+.stream-desk .nav-item svg, .desk-toggle svg {
+  width: 17px; height: 17px; flex: none; stroke: var(--desk-secondary);
+  fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.stream-desk .nav-item:hover { background: var(--active); }
+.stream-desk .nav-item.panel-open, .stream-desk #shell:has(#dock[hidden]) .nav-item.active {
+  background: color-mix(in srgb, var(--primary) 21%, var(--sidebar));
+  color: color-mix(in srgb, var(--primary) 50%, var(--foreground));
+}
+.stream-desk .nav-item:is(.active,.panel-open) svg { stroke: currentColor; }
+.stream-desk #shell:has(#dock:not([hidden])) .nav-item.active { background: transparent; }
+.stream-desk #bar { min-height: 56px; height: auto; padding: 10px 18px; border-color: var(--desk-line); flex-wrap: wrap; }
+.stream-desk #bar h1 { font-size: 19px; letter-spacing: -.5px; margin-right: auto; }
+.stream-desk #bar .crumb { display: none; }
+#desk-viewers { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#desk-viewers::before { content: '●'; color: var(--success); margin-right: 7px; }
+.stream-desk #bar button { padding: 6px 10px; font-size: 13px; }
+.stream-desk #bar #add-chat { background: var(--active); margin-left: 0; }
+.stream-desk #bar #popout-chat { margin-left: 0; }
+.stream-desk #bar button:hover { border-color: var(--primary); }
+#desk-filter, #desk-foot {
+  flex: none; display: flex; align-items: center; gap: 20px; padding: 0 18px;
+  border-bottom: 1px solid var(--desk-line); min-height: 43px;
+}
+#desk-filter button, #desk-follow {
+  border: none; background: transparent; padding: 11px 0;
+  color: var(--desk-secondary); font-size: 13px; font-weight: 500; border-radius: 0;
+}
+#desk-filter button[aria-pressed=true] { box-shadow: inset 0 -3px var(--primary); color: var(--foreground); }
+#desk-filter button:hover, #desk-follow:hover { color: var(--foreground); }
+#desk-filter button:not(:first-child)::before, #desk-follow::before {
+  content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 2px; background: var(--twitch);
+}
+#desk-filter button[data-platform=youtube]::before { background: var(--youtube); }
+#desk-follow::before { border-radius: 50%; background: var(--success); }
+#desk-follow.paused::before { background: var(--warning); }
+#desk-foot { justify-content: space-between; border-bottom: none; border-top: 1px solid var(--desk-line); }
+#desk-foot .toggle { color: var(--desk-secondary); }
+.stream-desk #resume { position: absolute; bottom: 53px; left: 50%; }
+.stream-desk.chat-popped :is(#desk-filter,#desk-foot) { display: none; }
+#chat[data-platform-filter=twitch] > .youtube, #chat[data-platform-filter=youtube] > .twitch { display: none !important; }
+
+#desk {
+  width: clamp(268px, 26vw, 360px); flex: none; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 14px; padding: 14px;
+  background: var(--sidebar); border-left: 1px solid var(--desk-line);
+}
+#desk section {
+  flex: none; padding: 16px; border-radius: 14px; background: var(--card);
+  border: 1px solid var(--desk-line);
+}
+#desk button[data-open] {
+  display: flex; width: 100%; justify-content: space-between; align-items: center;
+  padding: 0 0 12px; margin-bottom: 14px; border: none; border-radius: 0;
+  background: transparent; font-size: 16px; font-weight: 600; letter-spacing: -.25px;
+  border-bottom: 1px solid var(--desk-line);
+}
+#desk button[data-open]::after { content: '↗'; color: var(--desk-secondary); }
+#desk button[data-open]:hover::after { color: var(--primary); }
+#desk #desk-connections { padding: 6px 10px; }
+#desk .pill { padding: 9px 6px; }
+#desk .pill small { color: var(--desk-secondary); }
+#desk .pill + .pill { border-top: 1px solid var(--desk-line); border-radius: 0; }
+#desk .viewers { font: 600 15px var(--font-sans); }
+#desk .viewers::before { display: none; }
+#desk .pname { font-weight: 600; }
+.stream-desk #dock { border-color: var(--desk-line); }
+.stream-desk #chat .empty { font-size: 14px; color: var(--desk-secondary); }
+.chat-avatar { display: none; }
+@media (min-width: 721px) {
+  .stream-desk #chat .msg .chat-avatar {
+    display: block; position: absolute; left: 16px; top: 12px; width: 36px; height: 36px;
+    border-radius: 50%; object-fit: cover; pointer-events: none;
+  }
+  .stream-desk #chat .msg.has-avatar::before,
+  .stream-desk #chat .msg.has-avatar::after { display: none; }
+  .stream-desk #sidebar { width: 222px; padding: 14px 11px; scrollbar-width: thin; }
+  .stream-desk #sidebar > :not(.desk-tools) { flex-shrink: 0; }
+  .desk-tools { min-height: 100px; overflow-y: auto; scrollbar-width: thin; flex: 1; }
+  .stream-desk .nav-item { min-height: 35px; padding: 5px 10px; }
+  .desk-toggle {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px;
+    font: inherit; font-size: 14px; font-weight: 600; color: var(--foreground);
+    padding: 6px 10px; background: transparent; border: 0; border-radius: 8px; cursor: pointer;
+  }
+  .desk-toggle:hover { background: var(--active); }
+  .desk-toggle::after {
+    content: ''; width: 6px; height: 6px; margin: 0 4px 0 auto;
+    border: solid var(--desk-secondary); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
+  }
+  .desk-toggle[aria-expanded=true]::after { transform: rotate(45deg); }
+  .desk-toggle[aria-expanded=false] + div { display: none; }
+  .desk-group:has(.panel-open) .desk-toggle { color: var(--primary); }
+  .desk-group.has-live .desk-toggle[aria-expanded=false] svg { stroke: var(--primary); }
+  .desk-group > div { margin: 0 0 6px 18px; padding-left: 6px; border-left: 1px solid var(--desk-line); }
+  .stream-desk .desk-group .nav-item { min-height: 30px; font-size: 13px; gap: 7px; padding: 4px 6px; }
+  .stream-desk .desk-group .nav-item svg { width: 15px; height: 15px; }
+  .stream-desk #open-settings { margin-top: 8px; }
+  .stream-desk .sidebar-foot:has(#update[hidden]) { display: none; }
+  .stream-desk #chat .msg { padding: 8px 18px; font-size: 15px; border-left: 0; }
+  .stream-desk #chat .msg:not(.banned-row) { padding-left: 64px; }
+  .stream-desk #chat .msg:not(.banned-row)::before,
+  .stream-desk #chat .msg:not(.banned-row)::after {
+    content: ''; position: absolute; left: 16px; top: 12px; width: 36px; height: 36px;
+    pointer-events: none; background: var(--avatar-color, var(--primary));
+  }
+  .stream-desk #chat .msg:not(.banned-row)::before { border-radius: 50%; opacity: .16; }
+  .stream-desk #chat .msg:not(.banned-row)::after {
+    clip-path: polygon(evenodd, 18% 38%,30% 38%,30% 24%,42% 24%,42% 33%,58% 33%,58% 24%,70% 24%,70% 38%,82% 38%,82% 70%,70% 70%,70% 78%,30% 78%,30% 70%,18% 70%,18% 38%,34% 47%,34% 59%,43% 59%,43% 47%,34% 47%,18% 38%,57% 47%,57% 59%,66% 59%,66% 47%,57% 47%,18% 38%);
+  }
+  .stream-desk #chat .msg .head { display: flex; gap: 6px; margin-bottom: 2px; font-size: 14px; }
+  .stream-desk #chat .msg .time { order: 1; color: var(--desk-secondary); }
+  .stream-desk #chat .msg .sep { display: none; }
+  .stream-desk #chat .msg .paid { margin-right: 6px; }
+}
+@media (min-width: 721px) and (max-height: 820px) {
+  .stream-desk #sidebar { padding-block: 9px; }
+  .stream-desk .nav { gap: 0; }
+}
+@media (max-width: 720px) {
+  .desk-tools { display: contents; }
+  .desk-group:not([hidden]), .desk-group > div { display: contents; }
+  .desk-toggle { display: none; }
+  .stream-desk #bar { display: flex; padding: 5px 10px; min-height: 38px; }
+  .stream-desk #bar h1 { font-size: 15px; }
+  .stream-desk .pf-switch { padding: 0; max-width: 48%; }
+  .stream-desk .pf-menu { position: fixed; inset: 56px 10px auto; }
+  .stream-desk #sidebar:has(.pf-menu:not([hidden])) { z-index: 5; }
+  .stream-desk .nav { scrollbar-width: thin; }
+  #desk-filter, #desk-foot { gap: 12px; padding: 0 10px; min-height: 32px; }
+  #desk-filter button, #desk-follow { padding: 7px 0; }
+}
+.stream-desk #chat .msg[style*="--plugin-accent"] {
+  box-shadow: inset 3px 0 var(--plugin-accent);
+  background-color: color-mix(in srgb, var(--plugin-accent) 10%, transparent);
+}
+.plugin-label {
+  color: var(--plugin-accent, var(--foreground)); font-size: .85em; font-weight: 600;
+  max-width: 12em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.plugin-card { overflow-wrap: anywhere; }
+.plugin-card div { margin-top: 8px; font-size: 18px; }

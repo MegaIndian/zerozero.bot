@@ -72,6 +72,68 @@ Your browser opens the chat screen. Click **Channels**, type your Twitch channel
 - **Viewer graph:** click **Viewer graph** to see your viewers over the last N minutes, hours, days, weeks or months (presets 1h, 24h, 7d, 30d, 90d, 1y), with a **rolling average** over any window you pick (say, the last 7 days). Tiles show the rolling average right now, the average while live, the peak and total time live; filter by Twitch, YouTube or both; hover for exact values, or open the table. Counts are saved every 30 seconds while you're live and the app is open, in the app-data folder (`viewer-history/`, one small file per month). Offline time is left out of every average.
 - Scroll up to read back; a **New messages** button takes you back down.
 
+### Advanced chat tools
+
+The desktop app limits microphone and notification access to the main desk. External links normally ask before opening. Check the destination and cancel if you do not recognize it. The Twitch activation page and the desktop updater's own release links can open directly.
+
+Choose **Test** or enable the features you want under **Profile → Features**. Click **Split** up to three times for four independent views. Pick a source, quick filter and search expression for each. Keep moderation on the original messages. Save a named arrangement under **Layouts**. Open **@** or type `/mentions` for mentions across loaded chats. `/layouts` opens the layout manager. The up and down arrows recall recently sent messages for the current sender and destination. Try **Ctrl+F** and `(from:Orion OR from:Phoenix) AND NOT has:link`, `in:kick`, `is:first` or `is:reply`. **End** jumps to live chat.
+
+- Click a name for recent messages and up to 200 saved messages from the past 30 days with History enabled. Older logs without an account ID match by name. Twitch's first-message flag drives First chat. Select a reply arrow to follow the loaded conversation.
+- Choose the sender and destination beside **Send**. Twitch supports native replies. YouTube uses @mentions. Type `@` to complete a name or `:` for emotes from 7TV, BetterTTV and FrankerFaceZ. Choose with the arrow keys and Tab.
+- Use the gear for highlights, optional desktop notifications without message content, sounds, shortcuts, hover pause, ignore rules, appearance, streamer mode and local OBS browser dock URLs. Sync dock appearance for the session. Check your capture separately. Preview links on demand.
+- Priority messages and returning viewer reminders start off. Add a private note like `Birthday: 02-14` for a reminder when that person chats.
+- **Twitch desk** offers chat modes, AutoMod review, whispers and clips. Enable **Twitch moderation and whispers** and grant the permissions you need.
+- In **Channels**, Kick polls recent messages about every ten seconds and can miss bursts. For sending and moderation, enable **Kick sending and moderation** and follow **Kick desk** setup. The default callback is `http://127.0.0.1:4777/kick/callback`. TikTok LIVE is read-only through a local TikFinity Desktop connection or a local chat bridge. Use one source per chat to avoid duplicates.
+
+### Automations, AI Studio and rehearsal
+
+Enable **Automations**. Choose a trigger, conditions and steps. Try a command trigger `!hello`, add one to `greetings`, then show the private notice `Hello {user}, greeting {greetings}`. Test with sample values, save disabled, then enable when ready. Variables can be shared across chats or scoped to individual viewers. Steps can prepare chat drafts, play sounds, show alerts or notify moderators. Chat drafts need a person to press Send.
+
+**AI Studio** drafts editable actions from a description. Use a configured local model, Claude API, signed-in Codex CLI or signed-in Claude Code, or paste a JSON draft. Review it and test before enabling. **Catch-up** and **Stream assistant** offer local review and optional AI analysis of up to 60 recent message texts. Chat may contain personal information. Check the selected provider before sharing. Review unanswered questions, mark moments, and save a wrap-up.
+
+**Stream rehearsal and health** shows connection and OBS metrics. Rehearse a message, event or burst privately. Simulated actions use temporary variables and muted previews. **Stream assistant and performance** adds performance readings, Low resource and Gaming modes. Use **Soundboard** with on-stream alerts for presets and up to 12 MP3, WAV or Ogg clips of 1 MiB each.
+
+**Tip feeds** with Automations supports StreamElements tips and merchandise and Streamlabs donations. Streamlabs merchandise needs a separate local forwarder. Keep provider tokens private. Use external event triggers such as `streamelements.tip` and `streamlabs.tip`.
+
+### Moderator decks
+
+Enable **Decks**. Save a template or choose buttons for each person. Grant only the controls they need, such as manual actions, counters, sounds, alerts, moderator notifications, signals or authorized Twitch controls. A counter can update its linked OBS text. Templates store control selections without invitation credentials.
+
+Local invitations work on this computer. For temporary internet access, install cloudflared on PATH or set `ZZB_CLOUDFLARED` to its executable and choose the temporary public URL option. The public relay forwards only the deck controller. Keep the main app port private. [Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) use a fresh address each session.
+
+Send the link and pairing code separately. Anyone holding both can pair once within ten minutes. Five wrong attempts invalidate the invite. Access lasts for the chosen duration of one to eight hours in the paired tab. Revoke individual access or stop sharing. Switching profiles or quitting closes the controller.
+
+### Local developer API
+
+With Automations enabled, GET `/api/v1/automations/schema` or `/api/v1/automations/list` on the local app port. POST JSON `{"draft":{...},"context":{...}}` to `/api/v1/automations/test`, `{"event":{...}}` to `/api/v1/automations/rehearse` with rehearsal enabled, or `{"draft":{...}}` to `/api/v1/automations/draft` to create a disabled action. MCP tools include `automation_schema`, `automation_list`, `automation_test`, `automation_rehearse` and `automation_draft`. Enable MCP building for drafts.
+
+Enable **Local event API and chat bridges** only for trusted programs. GET `/api/v1/events/schema` for the active profile and event names. Subscribe to server-sent events at `/api/v1/events?types=chat,activity`. POST JSON with `profile`, `name` and optional `message`, `user` and `amount` to `/api/v1/events` to trigger an external event. With Advanced chat tools, POST `profile`, `platform` (kick or tiktok), `user` and `message` to `/api/v1/events/chat`. Include an optional `eventId` to suppress retries within the last 2,000 bridge IDs in this session. These are real inputs that can run enabled actions.
+
+**Plugins → Community packages** shares selected plugins, automations, alert and text overlays, sounds and deck templates as local files. Inspect the contents and permissions before importing. Try the Orbit quiz starter with a chat source that supplies stable account IDs. Imports do not grant remote access.
+
+### Profile pictures and plugins
+
+The wide main chat shows Twitch and YouTube profile pictures. A colored icon stays in place while a photo loads or if it is unavailable. Twitch lookups use account IDs and work without signing in. YouTube supplies the picture with the message.
+
+Turn on **Plugins** in your profile's features, then open **Plugins → New plugin**. The starter highlights questions and counts them in the right sidebar. Choose **Save disabled**, then **Enable** to see it on existing messages. **Disable** removes its effects. Changes belong to this profile.
+
+Use the form or **Edit JSON**. To share a plugin, choose **Export** and send the JSON file. The recipient can **Import JSON**, review it and save it disabled. Review any replies before enabling them. Plugins describe built-in actions and cannot run scripts or install software.
+
+```json
+{
+  "version": 1,
+  "name": "Questions",
+  "match": { "contains": "?" },
+  "style": { "accent": "#4285ff", "label": "Question" },
+  "widget": { "title": "Questions in chat", "metric": "matches" },
+  "command": { "trigger": "!askhere", "response": "Hi {user}, put a question mark at the end so I can find it.", "cooldownSeconds": 30 }
+}
+```
+
+- Keep any combination of `style`, `widget` and `command`. Filters combine a case-insensitive phrase, a platform (`twitch`, `youtube`, `kick` or `tiktok`) and an exact badge name such as `Mod`. The first matching style wins.
+- Widgets show the number of matching messages (`matches`), the latest matching name (`latest`), total viewers (`viewers`) or current OBS scene (`obs`). Message widgets use the main chat's recent rows, excluding removed and hidden messages. The sidebar appears in wide windows.
+- Commands use their own trigger and ignore the style filters. Turn on **Chat commands** too. Permission can be `everyone`, `subs`, `mods` or `streamer`. Standard commands and counters have priority. Twitch replies require a connected account. YouTube replies appear in the app only. Plugin usage counts reset on reload.
+
 ### Moderate from the chat screen
 
 Hover any message (or Tab to it) and buttons appear on the right, so you never open another tab to deal with someone:
@@ -114,6 +176,17 @@ Streaming with a friend? Read their chat in the same window. (A new feature: on 
 - **Reading only.** Commands, text to speech, alerts, Activity, stats and Ask AI ignore their chat, it isn't saved, and it stays off your stream unless you pick it for the overlay. There's no Time out or Ban on their messages, because those work on your own channel; your private [notes](#notes-on-people-and-your-own-buttons) do work.
 
 **On your stream:** the overlay shows only your chat. To show a friend's chat or a combined one, open **Overlays**, pick it under **Whose chat**, and put the new link in OBS. When that chat is closed, the overlay goes back to yours. What a friend's mods remove leaves your stream too, but you can't remove their messages yourself, so pick people whose chat you trust.
+
+### Stream Workspaces (Windows desktop)
+
+Open **Get Ready to Stream** in the sidebar. Use Test or turn on **Stream Workspaces** in your profile’s features. Start the Windows desktop app with its built-in server. A browser, OBS dock or separately started server cannot run a workspace.
+
+1. Name a workspace for each setup. Use **Choose app** to pick a trusted local `.exe` such as OBS, T3 Code or Logitech G HUB. Add **Chat pop-out** for this app’s chat.
+2. Arrange one main window per app, then choose **Capture layout**. Positions and sizes scale with the display work area. A missing screen falls back to the primary display.
+3. Choose **Get Ready to Stream** to open missing apps and reuse running ones. **Restore only** skips closed apps. Choose **Launch only** to leave a window alone or **Minimize** to tuck it away. Each delay runs before that app during preparation.
+4. For Stream Deck, save a hotkey such as `Ctrl+Shift+F12` and assign it to a Hotkey button. It prepares the selected workspace while the desktop app is running.
+
+Workspaces stay in the profile folder on this computer. The app never sends start or stop streaming commands. After the stream, **Close started apps** asks for confirmation and requests a normal close only for apps it can still identify as its own launches. OBS and Chat stay open. Tray-only apps, elevated windows and launchers that hand off to another executable may need manual attention.
 
 ### Pop-outs and Game overlay
 
@@ -180,6 +253,26 @@ Good to know:
 **Transcript.** Off by default: what you say stays in memory for 5 minutes and is never written down. Switch on **Save what I say** to keep it, for as many minutes, hours or days as you like, or forever. Older lines are deleted for good while the app is open. Download or delete any day. Deleting a stream or day in **History** deletes its transcript too.
 
 Speech to text uses [Moonshine](https://huggingface.co/onnx-community/moonshine-base-ONNX) for English and Whisper for other languages. The library and engine (from jsDelivr, checked against fixed fingerprints before they run) and the model (about 30 to 250 MB, from Hugging Face) download once. It works in the desktop app and in Chrome or Edge with `npm start` (not Firefox); on a Mac, allow the microphone when asked. Only one window listens at a time.
+
+### Forbidden words for Zero Followers
+
+Give viewers a phrase to try to make you say. 00 Bot listens for it through your microphone. Each hit sends a named event to Zero Followers, where you choose what happens in the game.
+
+1. In **Profile → Features…**, enable **Voice** and **Forbidden words challenge**. Open **Voice** and switch on **Listen to my microphone**.
+2. Open **AI & voice → Forbidden words**. Expand **Edit phrase list** and enter one phrase per line. Choose a rotation interval of 5–3,600 seconds and click **Save changes**. You can save a draft. Starting requires 2–5,000 distinct phrases of up to 120 characters each.
+3. Connect Zero Followers to 00 Bot. In the game's **F8 → Voice rules**, assign an action to `@forbidden`. To run a different action for some phrases, give those lines an event name after a vertical bar and map that name in F8.
+4. Click **Copy OBS address** and paste it into an OBS **Browser Source** at 900 × 270. Hide the OBS preview to avoid seeing the phrase yourself. The overlay is transparent while stopped.
+5. Click **Start challenge**. Your panel shows the timer, phrase count and hits. The OBS source shows the phrase and event. **Skip phrase** draws another one. **Stop challenge** lets you edit again.
+
+For example, these three lines send `@forbidden` for “apple” and `@fruit` for either of the other two phrases.
+
+```text
+apple
+banana | fruit
+green pear | fruit
+```
+
+Event names can have up to 32 letters, digits, underscores or hyphens. Start with a letter or digit and leave the `@` out of the list. Each hit draws the next phrase immediately and pauses further hits for two seconds. Stopping the microphone ends the challenge. The profile keeps your list and interval for next time.
 
 ### AI auto-Predictions
 
@@ -269,7 +362,7 @@ Three ways to ask, all reading the same files:
    - **Claude:** run `npm install` once and paste your [Anthropic API key](https://console.anthropic.com/settings/keys). The key goes in your computer's password store (or set `ANTHROPIC_API_KEY`), never in a file here.
    - **Your own local model:** free, no key, and nothing leaves your computer. Start [Ollama](https://ollama.com) (`ollama pull qwen3:8b`), [LM Studio](https://lmstudio.ai) (Developer → Start Server), a llama.cpp server, Jan, or anything with an OpenAI-style API; choose it from the list (or type its address, even one on another computer on your network), click **Find models**, pick one and **Use this model**. Ask AI and `!ask` then use it, with the same tools as Claude. Pick a model that supports tool calling (Qwen 3, Llama 3.1+, Mistral Small); small models get more answers wrong.
 2. **`!ask` in chat.** Turn it on under Ask AI → *!ask in chat*. Viewers type `!ask what's the peak today?` and the answer appears in the chat window and the overlay. On Twitch it's also posted in chat, by the same account that answers chat commands. You choose who can ask (everyone, subs and up, or mods), a wait per viewer, and a limit per hour so the API bill stays predictable. Viewers can only ask about the stream; they can't change anything.
-3. **Any AI app, over MCP.** Claude Desktop, Claude Code or any MCP client gets the same tools, including building (below), with no API key needed in this app:
+3. **Any AI app, over MCP.** Claude Desktop, Claude Code and other local MCP clients can read stream statistics and saved chat by default. Building needs your permission. No AI key is needed in zerozero.bot for this connection.
    - While the app runs: `claude mcp add --transport http zerozero-bot http://127.0.0.1:4777/mcp`
    - Even when it's closed (reads the files directly): `node src/mcp-stdio.ts` as the server command. Ask AI → *Connect AI apps* shows the exact Claude Desktop config for your computer.
    - Apps that chat with a local model can connect the same way: in LM Studio, Program → Install → Edit `mcp.json` and add `{"mcpServers": {"zerozero-bot": {"url": "http://127.0.0.1:4777/mcp"}}}`; Jan, Msty, Open WebUI and other MCP apps take the same address or the `node src/mcp-stdio.ts` command. *Connect AI apps* shows the block to paste.
@@ -286,7 +379,11 @@ Ask in plain words and it makes the chat command, timed message, on-stream text 
 
 Links to your own Twitch and YouTube come from your Channels settings. For any other link it uses only the URL you give it, and asks if you didn't give one; it never makes one up. Every change is listed under Ask AI → *What the AI built*, each with an **Undo** button.
 
-Who can have it build: you in the Ask AI window, AI apps over MCP (you can turn this off), and in chat through `!ask` only you and your mods (or only you, or nobody; your choice). Regular viewers can't. Over MCP while the app is closed, building waits until the app is running, so the app and the AI never edit the same files at once.
+In **Ask AI**, you can build directly. Choose who may build commands through `!ask` in chat. Regular viewers cannot build. Chat requests never get OBS controls, even from the streamer or a moderator.
+
+**MCP permissions** start off for building and OBS control. Earlier versions saved building as enabled by default, so existing profiles also need a fresh choice. In Ask AI settings, enable **Let local MCP clients build** only for a computer with trusted local clients. To grant OBS control, also enable **Also let MCP clients control OBS**. These permissions apply to all local MCP clients for that profile. Building requires the app to be running.
+
+**Remote model servers** can receive questions, chat text, tool results and prediction transcripts. Check the address before approving a server outside this computer. **Find models** asks for one lookup. **Use this model** saves approval for that specific address. An existing remote server needs fresh approval. Use HTTPS for remote connections.
 
 Scripts can use the plain HTTP version: `GET /api/stats` lists the tools, and `GET /api/stats/get_viewer_stats?from=this%20hour` runs one.
 
@@ -364,8 +461,8 @@ Click **OBS** in the sidebar. It works with the scenes and sources you made in O
   - **Keys OBS already uses:** the app reads OBS's own hotkeys (the scene collection and profile in use) and warns you, for example *Ctrl+Alt+1 is taken: OBS: Switch to scene Starting Soon*. Tick **Use it anyway** to save it regardless; then both OBS and the app react to it.
   - Hotkeys are saved per profile (`hotkeys.json` in the profile's folder).
 - **MIC MUTED on stream:** switch it on and pick your mic. While it's muted, the On stream Browser Source (`stage.html`) shows a big red **MIC MUTED** box. Off by default, saved per profile. `stage.html?mic=0` never shows it.
-- **Stream Deck:** every scene, audio source and source has a link with a **Copy** button, for example `http://127.0.0.1:4777/deck/<secret>/scene?name=2%20Gameplay`, `…/mute?input=Mic` (flips mute) and `…/source?scene=…&name=…` (flips it; add `&visible=show` or `hide`). In the Stream Deck app, use the **Website** action and tick **GET request in background**. Each link holds a secret saved in the app folder (`streamdeck.json`); **make new links** if one gets out. Links are refused when a web page in a browser sends them.
-- **Ask AI and MCP** can do the same (`get_obs_state`, `switch_obs_scene`, `set_obs_source_visible`, `toggle_obs_mute`) when OBS is switched on in the profile, and only for whoever may build things. Viewers using `!ask` never can.
+- **Stream Deck** links control scenes, mute and source visibility. In **OBS → Stream Deck**, copy a link into a **Website** action and tick **GET request in background**. Keep the link private. Choose **Make new links** if a link gets out. At startup, the bot moves an existing secret into protected operating-system storage, verifies it and replaces the local file contents with a reference. Existing links keep working after migration. If migration fails, the original file stays intact and the links stay unavailable until protected storage works.
+- **Ask AI and MCP** can control scenes, sources and mute when OBS is enabled. Use the in-app Ask AI window or explicitly grant both MCP building and OBS control. Chat cannot control OBS through `!ask`.
 - The connection (address and port) is the same in every profile (`obs.json` in the app folder).
 
 ### Profiles

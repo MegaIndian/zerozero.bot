@@ -18,13 +18,31 @@ const INSTRUCTIONS =
   'viewer counts every 30 seconds while live, and every chat message. ' +
   `Times are in the streamer's time zone (${timeZone()}). Call get_live_now first for the current time. ` +
   'Data exists only for times the zerozero.bot app was running. ' +
-  'Unless the streamer turned it off, it can also build chat commands (e.g. !youtube with their channel link), timed messages, on-stream text and alerts; ' +
+  'If the streamer opts in, it can also build chat commands (e.g. !youtube with their channel link), timed messages, on-stream text and alerts; ' +
   'every change is logged and can be undone in the app\'s Ask AI window. Use get_channel_info for the streamer\'s links and never invent a URL. ' +
-  'When OBS is switched on in the app, it can also switch the streamer\'s OBS scenes, show or hide sources and toggle mute (get_obs_state first); it never creates, renames or deletes anything in OBS.';
+  'OBS requires separate MCP permission. Only use tools currently listed.';
 
+let automationApi: (op:string, input:any) => Promise<unknown> = async () => { throw new Error('Start the bot first.'); };
+export function setAutomationApi(fn:typeof automationApi) { automationApi = fn; }
+const automationTools: AiTool[] = ['schema','list','test','draft','rehearse'].map(op => ({
+  name:'automation_'+op,
+  description:({
+    schema:'Read supported triggers, steps and examples before drafting.',
+    list:'List automation names, IDs, triggers and enabled states.',
+    test:'Simulate a draft against sample context without applying changes.',
+    rehearse:'Simulate enabled automations for a sample event without running any live effects. Requires Rehearsal.',
+    draft:'Create a disabled automation draft for the streamer to review and enable.',
+  } as Record<string,string>)[op],
+  inputSchema:{type:'object',additionalProperties:false,
+    properties:op === 'test' ? {draft:{type:'object'},context:{type:'object'}} : op === 'draft' ? {draft:{type:'object'}} :
+      op === 'rehearse' ? {event:{type:'object'}} : {},
+    required:['test','draft'].includes(op) ? ['draft'] : op === 'rehearse' ? ['event'] : []},
+  run:args => automationApi(op,args),
+}));
 function tools(): AiTool[] {
   if (!aiSettings().mcpCanBuild) return AI_TOOLS;
-  return [...AI_TOOLS, ...buildTools(() => 'an AI app (MCP)'), ...(featureOn('obs') ? obsTools() : [])];
+  return [...AI_TOOLS, ...buildTools(() => 'an AI app (MCP)'), ...(aiSettings().mcpCanControlObs && featureOn('obs') ? obsTools() : []),
+    ...(featureOn('automations') ? automationTools : [])];
 }
 
 export interface McpOptions {
@@ -63,14 +81,14 @@ async function handleOne(req: Request, opts: McpOptions): Promise<object | null>
           name: t.name,
           description: t.description,
           inputSchema: t.inputSchema,
-          annotations: CHANGING_TOOLS.has(t.name)
+          annotations: CHANGING_TOOLS.has(t.name) || t.name === 'automation_draft'
             ? { readOnlyHint: false, destructiveHint: t.name.startsWith('delete_'), openWorldHint: false }
             : { readOnlyHint: true, openWorldHint: false },
         })),
       });
     case 'tools/call': {
       const name = String(req.params?.name ?? '');
-      if (APP_ONLY_TOOLS.has(name) && opts.forward) return opts.forward(req);
+      if ((APP_ONLY_TOOLS.has(name) || automationTools.some(t => t.name === name)) && opts.forward) return opts.forward(req);
       const { ok: success, text } = await runTool(name, req.params?.arguments ?? {}, tools());
       if (!success && text.startsWith('Unknown tool')) return fail(req.id, -32602, text);
       return ok(req.id, { content: [{ type: 'text', text }], isError: !success });

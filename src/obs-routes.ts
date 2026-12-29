@@ -16,10 +16,11 @@
 // POSTs need a same-origin JSON request (server.ts). The /deck links need the secret
 // token in the address, and are refused when a web page in a browser sends them.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { baseDir } from './profiles.ts';
+import { deleteSecret, loadProtectedSecret, saveSecret } from './secrets.ts';
 import { connectObs, disconnectObs, obsState, setMute, setSourceVisible, switchScene } from './obs.ts';
 import { checkCombo, deleteHotkey, hotkeyStatus, listHotkeys, upsertHotkey } from './hotkeys.ts';
 import { micBox, setMicBox } from './obs-stage.ts';
@@ -32,25 +33,62 @@ interface Helpers {
 
 // ---------- Stream Deck token ----------
 
-const tokenFile = () => join(baseDir(), 'streamdeck.json');
-let token = '';
+const storageError = 'Stream Deck links unavailable. Unlock protected storage and try again.';
+const valid = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{32,}$/.test(value);
 
-async function deckToken(): Promise<string> {
-  if (token) return token;
-  try {
-    const t = String(JSON.parse(await readFile(tokenFile(), 'utf8')).token ?? '');
-    if (/^[a-f0-9]{32,}$/.test(t)) return (token = t);
-  } catch {
-    /* none yet */
+export function streamDeckStore(dir: string, vault = { saveSecret, loadProtectedSecret, deleteSecret }) {
+  const path = join(dir, 'streamdeck.json');
+  let cached = '';
+  let queue = Promise.resolve();
+  async function resolve(mode: 'migrate' | 'use' | 'copy' | 'rotate') {
+    if (cached && mode !== 'rotate') return cached;
+    let record;
+    try { record = JSON.parse(await readFile(path, 'utf8')); }
+    catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      if (mode === 'migrate' || mode === 'use') return '';
+    }
+    const old = record?.account;
+    const legacy = record?.token;
+    if (record !== undefined && !valid(legacy) && (typeof old !== 'string' || !/^streamdeck-[a-f0-9]{32}$/.test(old))) throw new Error(storageError);
+    if (old && !valid(legacy)) {
+      if (mode === 'migrate') return '';
+      if (mode !== 'rotate') {
+        const token = await vault.loadProtectedSecret(old);
+        if (!valid(token)) throw new Error(storageError);
+        return cached = token;
+      }
+    }
+    // Stage under a fresh account. A failed write, verification or rename
+    // must leave both existing links and the previous credential intact.
+    const token = mode !== 'rotate' && valid(legacy) ? legacy : randomBytes(32).toString('hex');
+    const account = 'streamdeck-' + randomBytes(16).toString('hex');
+    await mkdir(dir, {recursive:true});
+    try {
+      await vault.saveSecret(account, token);
+      if (await vault.loadProtectedSecret(account) !== token) throw new Error(storageError);
+      const tmp = path + '.' + account + '.tmp';
+      await writeFile(tmp, JSON.stringify({account}), {mode:0o600, flag:'wx'});
+      await rename(tmp, path);
+    } catch (err) {
+      await vault.deleteSecret(account).catch(() => {});
+      throw err;
+    }
+    cached = token;
+    if (old && !valid(legacy)) await vault.deleteSecret(old).catch(() => {});
+    return token;
   }
-  return newDeckToken();
+  return (mode: Parameters<typeof resolve>[0]) => {
+    const result = queue.then(() => resolve(mode)).catch(() => { throw new Error(storageError); });
+    queue = result.then(() => {}, () => {});
+    return result;
+  };
 }
 
-async function newDeckToken(): Promise<string> {
-  token = randomBytes(16).toString('hex');
-  await mkdir(baseDir(), { recursive: true });
-  await writeFile(tokenFile(), JSON.stringify({ token }, null, 2), { encoding: 'utf8', mode: 0o600 });
-  return token;
+const deckToken = streamDeckStore(baseDir());
+export async function migrateStreamDeck() {
+  try { await deckToken('migrate'); }
+  catch { console.warn('Stream Deck migration incomplete. Original file retained. Unlock protected storage and restart.'); }
 }
 
 const sameToken = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -68,7 +106,10 @@ async function deck(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return sendText(res, 403, 'Not allowed from a web page.');
   if (req.method !== 'GET' && req.method !== 'POST') return sendText(res, 405, 'Use GET.');
   const [, , given = '', action = ''] = url.pathname.split('/');
-  if (!sameToken(given, await deckToken())) return sendText(res, 403, 'Wrong link. Copy it again from zerozero.bot: OBS → Stream Deck.');
+  let expected;
+  try { expected = await deckToken('use'); }
+  catch { return sendText(res, 503, storageError); }
+  if (!expected || !sameToken(given, expected)) return sendText(res, 403, 'Wrong link. Copy it again from zerozero.bot: OBS → Stream Deck.');
   const q = url.searchParams;
   try {
     switch (action) {
@@ -94,7 +135,7 @@ async function deck(req: IncomingMessage, res: ServerResponse, url: URL) {
 // ---------- the OBS window's API ----------
 
 async function apiState() {
-  return { ...obsState(), hotkeys: listHotkeys(), hotkeyStatus: hotkeyStatus(), micBox: micBox(), deckToken: await deckToken(), platform: process.platform };
+  return { ...obsState(), hotkeys: listHotkeys(), hotkeyStatus: hotkeyStatus(), micBox: micBox(), platform: process.platform };
 }
 
 /** Returns true when it handled the request. */
@@ -105,6 +146,7 @@ export async function handleObsRoutes(req: IncomingMessage, res: ServerResponse,
     return true;
   }
   if (path !== '/api/obs' && !path.startsWith('/api/obs/')) return false;
+  res.setHeader('Cache-Control', 'no-store');
   if (path === '/api/obs' && req.method === 'GET') {
     h.sendJson(res, 200, await apiState());
     return true;
@@ -155,8 +197,19 @@ export async function handleObsRoutes(req: IncomingMessage, res: ServerResponse,
       case '/api/obs/stage':
         h.sendJson(res, 200, { micBox: await setMicBox(body) });
         return true;
+      case '/api/obs/deck/link': {
+        if (req.headers.origin !== 'http://' + req.headers.host) throw new Error('Copy links from the OBS window.');
+        if (!['scene','mute','source'].includes(body.action) || typeof body.name !== 'string' || !body.name ||
+            (body.action === 'source' && (typeof body.scene !== 'string' || !body.scene))) throw new Error('Choose an OBS button.');
+        const params = new URLSearchParams({[body.action === 'mute' ? 'input' : 'name']:body.name});
+        if (body.action === 'source') params.set('scene',body.scene);
+        const link = req.headers.origin + '/deck/' + await deckToken('copy') + '/' + body.action + '?' + params;
+        h.sendJson(res, 200, {link});
+        return true;
+      }
       case '/api/obs/deck/new-link':
-        await newDeckToken();
+        if (req.headers.origin !== 'http://' + req.headers.host) throw new Error('Make new links from the OBS window.');
+        await deckToken('rotate');
         h.sendJson(res, 200, await apiState());
         return true;
     }

@@ -1,0 +1,4 @@
+.stream-desk #chat .msg img.chat-emote {
+  max-width: min(8em, 100%);
+  object-fit: contain;
+}

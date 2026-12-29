@@ -64,9 +64,7 @@
     showRows();
     render();
     fitNames(); // app.js: names in a hidden tab couldn't be measured
-    list.scrollTop = list.scrollHeight;
-    stickToBottom = true;
-    resume.hidden = true;
+    followLatest();
   }
   const open = (id) => { tab = id; changeView(); };
 

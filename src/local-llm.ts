@@ -1,6 +1,6 @@
 // Ask AI with a model running on your own computer (or another one on your network)
 // instead of Claude: Ollama, LM Studio, llama.cpp, Jan, vLLM or anything else that
-// speaks the OpenAI-style chat API with tool calls. No API key, nothing leaves your network.
+// speaks the OpenAI-style chat API with tool calls. Remote servers require explicit approval.
 // Same tools as Claude and MCP (ai-tools.ts / ai-build.ts), so answers come from the same files.
 // No dependencies: plain fetch to <server>/chat/completions.
 import { runTool, type AiTool } from './ai-tools.ts';
@@ -22,11 +22,25 @@ export function cleanLocalUrl(raw: unknown): string | null {
   try {
     const u = new URL(s);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    if (u.username || u.password) return null; // no passwords in a settings file
+    if (u.username || u.password || u.href.includes('?') || u.href.includes('#')) return null;
     return u.toString().replace(/\/+$/, '');
   } catch {
     return null;
   }
+}
+
+export function remoteModel(url: string): boolean {
+  const host = new URL(url).hostname;
+  return host !== '127.0.0.1' && host !== '[::1]' && host !== 'localhost';
+}
+
+/** Consent belongs to one normalized endpoint, never to all servers. */
+export function approvedEndpoint(url: string, approval?: unknown): string {
+  const endpoint = cleanLocalUrl(url);
+  if (!endpoint) throw new Error('Enter an HTTP or HTTPS server address without credentials, a query or a fragment.');
+  if (remoteModel(endpoint) && endpoint !== approval)
+    throw new Error('Confirm this remote server in Ask AI before sending requests.');
+  return endpoint;
 }
 
 /** Small local models can be slow, especially the first answer while the model loads. */
@@ -37,6 +51,7 @@ async function call(url: string, path: string, init: RequestInit = {}, timeout =
   try {
     res = await fetch(`${url}${path}`, {
       ...init,
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}) },
       signal: AbortSignal.timeout(timeout),
     });
@@ -54,8 +69,8 @@ async function call(url: string, path: string, init: RequestInit = {}, timeout =
 }
 
 /** Model names the local server offers, for the settings dropdown and the Test button. */
-export async function listLocalModels(url: string): Promise<string[]> {
-  const body = await call(url, '/models', { method: 'GET' }, 8000);
+export async function listLocalModels(url: string, approval?: unknown): Promise<string[]> {
+  const body = await call(approvedEndpoint(url, approval), '/models', { method: 'GET' }, 8000);
   const names = (Array.isArray(body?.data) ? body.data : Array.isArray(body?.models) ? body.models : [])
     .map((m: any) => String(m?.id ?? m?.name ?? ''))
     .filter(Boolean);
@@ -66,6 +81,7 @@ export async function listLocalModels(url: string): Promise<string[]> {
 const stripThinking = (s: string) => s.replace(/<think>[\s\S]*?(<\/think>|$)/gi, '').trim();
 
 export interface LocalAskOptions {
+  approvedRemoteUrl?: string;
   url: string;
   model: string;
   system: string;
@@ -81,10 +97,10 @@ export interface LocalAskOptions {
  * (Ollama, LM Studio and llama.cpp support json_schema); servers that ignore it still
  * usually send JSON because the prompt asks for it, and the caller checks it anyway.
  */
-export async function askLocalJson(o: { url: string; model: string; system: string; user: string; schema: object; timeoutMs?: number }): Promise<unknown> {
+export async function askLocalJson(o: { url: string; approvedRemoteUrl?: string; model: string; system: string; user: string; schema: object; timeoutMs?: number }): Promise<unknown> {
   if (!o.model) throw new Error('Pick a local model first.');
   const body = await call(
-    o.url,
+    approvedEndpoint(o.url, o.approvedRemoteUrl),
     '/chat/completions',
     {
       method: 'POST',
@@ -123,7 +139,7 @@ export async function askLocal(o: LocalAskOptions): Promise<{ text: string; stop
   ];
   const max = o.maxIterations ?? 8;
   for (let i = 0; i < max; i++) {
-    const body = await call(o.url, '/chat/completions', {
+    const body = await call(approvedEndpoint(o.url, o.approvedRemoteUrl), '/chat/completions', {
       method: 'POST',
       body: JSON.stringify({ model: o.model, messages, tools, stream: false, temperature: 0.2 }),
     });

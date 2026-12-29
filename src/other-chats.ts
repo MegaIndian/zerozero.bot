@@ -61,6 +61,7 @@ let mine = (): Settings => ({ twitchChannel: '', youtubeChannel: '' });
 const order = new WeakMap<BotEvent, number>();
 let count = 0;
 export const stamp = (event: BotEvent) => void order.set(event, ++count);
+export const sequenceOf = (event: BotEvent) => order.get(event);
 
 /** Works out the platform and channel from a name or link. Throws a readable error. */
 export function cleanChat(raw: any): Omit<OtherChat, 'id'> {

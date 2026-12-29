@@ -56,6 +56,11 @@ export function profileDir(id: string): string {
 export const PROFILE_FILES = [
   'settings.json',
   'features.json',
+  'stream-workspaces.json',
+  'plugins.json',
+  'automations.json',
+  'deck-templates.json',
+  'sounds.json',
   'commands.json',
   'timers.json',
   'ai-settings.json',
@@ -70,6 +75,7 @@ export const PROFILE_FILES = [
   'other-chats.json',
   'banned-words.json',
   'voice.json',
+  'forbidden.json',
   'voice-actions.json',
   'minecraft.json',
 ];
@@ -281,6 +287,17 @@ export interface Feature {
 }
 
 export const FEATURES = {
+  automations: { label: 'Automations', stage: 'new' },
+  twitchDesk: { label: 'Twitch moderation and whispers', stage: 'new' },
+  kickTools: { label: 'Kick sending and moderation', stage: 'new' },
+  tipFeeds: { label: 'Tip feeds', stage: 'new' },
+  studioTools: { label: 'Stream assistant and performance', stage: 'new' },
+  developerEvents: { label: 'Local event API and chat bridges', stage: 'new' },
+  rehearsal: { label: 'Stream rehearsal and health', stage: 'new' },
+  decks: { label: 'Decks', stage: 'new' },
+  chatTools: { label: 'Advanced chat tools', stage: 'new' },
+  plugins: { label: 'Plugins', stage: 'new' },
+  workspaces: { label: 'Stream Workspaces (Windows desktop)', stage: 'new' },
   controls: { label: 'Stream window (titles and polls)', stage: 'ready' },
   predictions: { label: 'Twitch Predictions', stage: 'ready' },
   commands: { label: 'Chat commands and timed messages', stage: 'ready' },
@@ -292,6 +309,7 @@ export const FEATURES = {
   obs: { label: 'OBS scenes and hotkeys', stage: 'new' },
   counters: { label: 'Counters chat can change', stage: 'new' },
   voice: { label: 'Voice (live text, transcript and voice actions)', stage: 'new' },
+  forbidden: { label: 'Forbidden words challenge', stage: 'new' },
   autoPredictions: { label: 'AI auto-Predictions', stage: 'new' },
   people: { label: 'Notes on people and your own chat buttons', stage: 'new' },
   chats: { label: 'Other people’s chats next to yours', stage: 'new' },

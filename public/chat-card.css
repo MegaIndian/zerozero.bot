@@ -1,0 +1,39 @@
+#chat-person {
+  width: min(540px, 94vw);
+  max-height: 88vh;
+}
+#chat-person[open] { display: flex; flex-direction: column; }
+#chat-person header, #chat-person .person-actions, #chat-person .person-search {
+  display: flex; align-items: center; gap: 10px;
+}
+#chat-person .identity { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#chat-person h2 { font-size: 18px; margin-bottom: 3px; }
+#chat-person small, #chat-person time, #chat-person .person-status {
+  color: var(--desk-secondary, var(--muted-foreground)); font-size: 12px;
+}
+#chat-person .picture {
+  width: 52px; height: 52px; flex: none; position: relative;
+  background: var(--active); color: var(--foreground); font-size: 22px;
+  display: grid; place-items: center; border-radius: 50%; overflow: hidden;
+}
+#chat-person .picture img.chat-avatar {
+  display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+#chat-person .roles { font-size: 12px; font-weight: 600; margin-top: 3px; }
+#chat-person .person-actions { gap: 6px; flex-wrap: wrap; margin: 16px 0; }
+#chat-person .person-actions a { font-size: 13px; margin-left: auto; color: var(--foreground); }
+#chat-person .person-search strong { white-space: nowrap; font-size: 14px; }
+#chat-person .person-search input { margin: 0; min-width: 0; }
+#chat-person .person-status { margin: 9px 0; }
+#chat-person ol { list-style: none; margin: 0; padding: 0; overflow-y: auto; max-height: 45vh; }
+#chat-person li {
+  display: grid; gap: 5px 12px; grid-template-columns: 112px minmax(0, 1fr);
+  border-top: 1px solid var(--border); padding: 9px 4px;
+}
+#chat-person li span { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px; }
+#chat-person li small { grid-column: 2; }
+@media (max-width: 440px) {
+  #chat-person li { grid-template-columns: 1fr; }
+  #chat-person li small { grid-column: 1; }
+  #chat-person .picture { width: 34px; height: 34px; }
+}

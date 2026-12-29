@@ -195,6 +195,7 @@
     card.hidden = false;
     cardForm.text.focus();
   }
+  window.showPersonNotes = openCard;
   function closeCard() {
     card.hidden = true;
     shown = null;

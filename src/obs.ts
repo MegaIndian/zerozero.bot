@@ -504,6 +504,14 @@ export async function setMute(inputName: unknown, muted?: boolean): Promise<{ in
 }
 
 /** False while OBS is closed, and from the moment a profile with OBS switched off is chosen. */
+export async function obsHealth() {
+  if (status !== 'connected' || !allowed()) return null;
+  const [stats,out] = await Promise.all([request('GetStats'),request('GetStreamStatus')]);
+  return { fps:stats.activeFps, renderMs:stats.averageFrameRenderTime, renderLag:stats.renderSkippedFrames,
+    encodeLag:stats.outputSkippedFrames, dropped:out.outputSkippedFrames, frames:out.outputTotalFrames,
+    bytes:out.outputBytes, duration:out.outputDuration, congestion:out.outputCongestion, streaming:out.outputActive };
+}
+
 export const canWriteObs = () => status === 'connected' && allowed();
 
 /**

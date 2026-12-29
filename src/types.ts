@@ -1,4 +1,4 @@
-export type Platform = 'twitch' | 'youtube';
+export type Platform = 'twitch' | 'youtube' | 'kick' | 'tiktok';
 
 export type MessagePart =
   | { type: 'text'; text: string }
@@ -20,11 +20,16 @@ export interface ChatMessage {
   user: string;
   /** Account ID for moderation: Twitch user ID, or YouTube channel ID (UC…). */
   userId?: string;
+  avatarUrl?: string;
+  firstMessage?: boolean;
+  reply?: { parent: string; root: string; user: string };
   color?: string;
   /** Role names used for permissions, e.g. ["Mod", "Sub"]. */
   badges: string[];
   /** Badge pictures to show, in the platform's own order. */
   badgeIcons?: BadgeIcon[];
+  /** Optional Twitch display metadata for search only. Never use for permissions. */
+  subTier?: 1 | 2 | 3;
   parts: MessagePart[];
   time: number;
   /** 'message' for normal chat, 'highlight' for Super Chats, memberships, cheers and similar */
@@ -71,7 +76,7 @@ export interface ViewersEvent {
 
 /** Twitch sign-in, prediction, chat-command, Ask AI, activity, TTS and OBS updates (shapes in twitch-auth.ts, predictions.ts, commands.ts, ask.ts, activity.ts, twitch-eventsub.ts, tts.ts, obs.ts, hotkeys.ts, counters.ts, auto-predictions.ts, people.ts, other-chats.ts, banned-words.ts, voice.ts, voice-actions.ts). */
 export interface OtherEvent {
-  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'tts' | 'tts-log' | 'obs' | 'obs-hotkeys' | 'counters' | 'autopredict' | 'voice' | 'voice-line' | 'voice-actions' | 'people' | 'other-chat' | 'other-chats' | 'banned-words';
+  type: 'auth' | 'bot-auth' | 'prediction' | 'command' | 'youtube-auth' | 'poll' | 'ask' | 'activity' | 'activity-feed' | 'profile' | 'plugins' | 'tts' | 'tts-log' | 'obs' | 'obs-hotkeys' | 'counters' | 'autopredict' | 'voice' | 'voice-line' | 'voice-actions' | 'people' | 'other-chat' | 'other-chats' | 'banned-words';
   [key: string]: unknown;
 }
 

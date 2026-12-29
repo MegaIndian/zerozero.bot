@@ -5,6 +5,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const overlayMode = new URLSearchParams(location.search).has('overlay');
+  const mainDesk = !['overlay', 'popout', 'chat'].some(key => new URLSearchParams(location.search).has(key));
   const button = $('pf-button');
   const menu = $('pf-menu');
   let state = null;
@@ -22,31 +23,48 @@
   // Where each feature shows in the sidebar; hidden with a style rule so buttons that other
   // scripts add later are hidden too.
   const FEATURE_SELECTORS = {
+    workspaces: '#open-workspaces',
     controls: '#open-controls',
-    predictions: '#open-predictions, #open-auto-predictions',
-    commands: '#open-commands',
+    predictions: '#open-predictions, #open-auto-predictions, #desk-predictions-card',
+    commands: '#open-commands, #open-counters',
+    counters: '#open-counters',
     people: '#open-people',
     chats: '#add-chat, #chats',
     viewerGraph: '#open-graph',
     ai: '#open-ask',
     onstream: '#open-onstream',
-    activity: '#open-activity,#popout-activity',
+    activity: '#open-activity,#popout-activity,#desk-activity-card,#open-moderation,#desk-popouts [data-window="activity"]',
     tts: '#open-tts',
-    obs: '#open-obs',
+    obs: '#open-obs, #desk-obs-card',
     voice: '#open-voice',
     autoPredictions: '#open-auto-predictions',
-    popouts: '#popout-chat,#popout-activity,.go-setting',
+    popouts: '#popout-chat,#popout-activity,.go-setting,#open-popouts',
     bannedWords: '#open-banned',
     history: '#open-history',
   };
 
   function apply(s) {
     state = s;
+    window.setPluginsEnabled?.(s.features.some(f => f.id === 'plugins' && f.on));
+    if ($('open-studio-tools')) $('open-studio-tools').hidden = !mainDesk || !s.features.some(f => f.id === 'studioTools' && f.on);
+    window.chatToolsEnabled = s.features.some(f => f.id === 'chatTools' && f.on);
+    window.chatProfile = s.active;
+    const enabled = id => mainDesk && s.features.some(f => f.id === id && f.on);
+    for (const [buttonId, feature] of [['automations', 'automations'], ['chat-creator', 'ai'], ['decks', 'decks'], ['rehearsal', 'rehearsal'], ['forbidden', 'forbidden']]) {
+      const control = $('open-' + buttonId);
+      if (control) control.hidden = !enabled(feature);
+    }
+    if (!enabled('forbidden') && $('forbidden')?.open) $('forbidden').close();
+    if (typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('chat-tools', { detail: { enabled: window.chatToolsEnabled, profile: s.active } }));
+      window.dispatchEvent(new CustomEvent('rehearsal-enabled', { detail: { enabled: enabled('rehearsal') } }));
+    }
     document.body.dataset.profile = s.isDefault ? 'stream' : 'other';
     const off = s.features.filter((f) => !f.on && FEATURE_SELECTORS[f.id]).map((f) => FEATURE_SELECTORS[f.id]);
     let style = $('zzb-feature-style');
     if (!style) document.head.append((style = el('style', { id: 'zzb-feature-style' })));
     style.textContent = off.length ? `${off.join(',')}{display:none!important}` : '';
+    if (s.features.some((f) => f.id === 'popouts' && !f.on)) $('desk-popouts')?.close();
     $('pf-current').textContent = s.label;
     const badge = $('profile-badge');
     if (badge) {
@@ -235,7 +253,8 @@
       return r;
     };
     $('pf-features').replaceChildren(
-      ...state.features.map((f) => row(f.on, f.label, (on) => call('/api/profiles/feature', { feature: f.id, on }), f.stage === 'new')),
+      ...state.features.filter(f => f.id !== 'workspaces' || $('open-workspaces'))
+        .map((f) => row(f.on, f.label, (on) => call('/api/profiles/feature', { profile: state.active, feature: f.id, on }), f.stage === 'new')),
       el('hr'),
       row(state.newFeaturesOn, 'Turn on new features as they arrive', (on) => call('/api/profiles/update', { id: state.active, newFeaturesOn: on })),
     );
