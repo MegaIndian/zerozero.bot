@@ -692,10 +692,8 @@
           next();
         };
 
-        const code = `registerProcessor('zzb-tap', class extends AudioWorkletProcessor {
-          process(inputs) { const c = inputs[0] && inputs[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; }
-        });`;
-        await r.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+        // Use a same-origin module so Voice works with script-src 'self'.
+        await r.ctx.audioWorklet.addModule('/voice-worklet.js');
         if (gone()) return quit();
         let src;
         try {
