@@ -1,0 +1,65 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Stream Workspaces · zerozero.bot</title>
+  <link rel="stylesheet" href="workspace.css">
+  <script defer src="workspace.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Stream Workspaces</h1>
+      <p>Open your apps and arrange your windows. You control when you go live.</p>
+    </header>
+    <fieldset id="controls" disabled>
+      <div class="row">
+        <select id="spaces" aria-label="Active workspace"></select>
+        <button id="create">New</button>
+        <button id="rename">Rename</button>
+        <button id="delete">Delete</button>
+      </div>
+      <div class="actions row">
+        <button class="primary" id="prepare">Get Ready to Stream</button>
+        <button id="restore" title="Arrange open windows without starting any apps">Restore only</button>
+        <button id="capture">Capture layout</button>
+      </div>
+      <div role="status" id="note"></div>
+      <section>
+        <div class="row">
+          <h2>Apps &amp; windows</h2>
+          <button id="pick">+ Choose app</button>
+          <button id="chat">+ Chat pop-out</button>
+        </div>
+        <p>Choose trusted apps like OBS, T3 Code or Logitech G HUB. Arrange one window per app, then capture the layout. Delays run in order before each app starts or moves.</p>
+        <div id="items"></div>
+      </section>
+      <section>
+        <h2>Stream Deck &amp; keyboard</h2>
+        <p>Assign the same hotkey on Stream Deck to prepare the selected workspace while zerozero.bot is running.</p>
+        <div class="row">
+          <input id="combo" placeholder="Ctrl+Shift+F12" aria-label="Hotkey" maxlength="35">
+          <button id="shortcut">Save hotkey</button>
+          <button id="clear">Clear</button>
+        </div>
+        <div id="key-note"></div>
+      </section>
+      <footer>
+        <button id="cleanup">Close started apps…</button>
+        <p>Only apps started here this session. OBS and Chat stay open.</p>
+      </footer>
+    </fieldset>
+  </main>
+  <dialog id="edit">
+    <form method="dialog">
+      <h2 id="question"></h2>
+      <input id="name" aria-label="Workspace name" maxlength="50" required>
+      <div class="row">
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button class="primary" value="ok" id="confirm">Save</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

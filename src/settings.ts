@@ -55,12 +55,21 @@ export async function saveSettings(settings: Settings): Promise<void> {
 // Which features are on in the profile in use. Only switches you changed are saved;
 // the rest follow the feature's stage (see profiles.ts).
 const featuresFile = () => join(profileDataDir(), 'features.json');
+export const chatRates = [30, 60, 90, 120, 180, 240];
+export let chatRate = 60;
+export async function setChatRate(rate: number) {
+  if (!chatRates.includes(rate)) throw new Error('Choose a chat speed from the list.');
+  chatRate = rate;
+  await saveChoices();
+}
 let featureChoices: Partial<Record<FeatureId, boolean>> = {};
 
 export async function loadFeatureChoices(): Promise<void> {
   featureChoices = {};
+  chatRate = 60;
   try {
     const raw = JSON.parse(await readFile(featuresFile(), 'utf8'));
+    if (chatRates.includes(raw.chatRate)) chatRate = raw.chatRate;
     for (const id of Object.keys(FEATURES) as FeatureId[]) {
       if (typeof raw[id] === 'boolean') featureChoices[id] = raw[id];
     }
@@ -78,6 +87,10 @@ export function featureOn(id: FeatureId): boolean {
 
 export async function setFeature(id: FeatureId, on: boolean): Promise<void> {
   featureChoices[id] = on;
+  await saveChoices();
+}
+
+async function saveChoices() {
   await mkdir(profileDataDir(), { recursive: true });
-  await writeFile(featuresFile(), JSON.stringify(featureChoices, null, 2), 'utf8');
+  await writeFile(featuresFile(), JSON.stringify({ ...featureChoices, chatRate }, null, 2), 'utf8');
 }

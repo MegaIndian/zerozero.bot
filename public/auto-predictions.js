@@ -157,7 +157,8 @@
     for (const d of dlg.querySelectorAll('[data-for]')) d.hidden = d.dataset.for !== s.provider;
     $('[data-check]').disabled = !s.enabled || state.busy;
     $('[data-status]').textContent = state.busy ? 'Thinking…' : s.enabled ? state.status : 'Off. Nothing goes to the AI.';
-    $('[data-ai-status]').textContent = state.aiProblem || `Ready (${state.provider === 'local' ? 'local model' : 'Claude'}).`;
+    field('provider').disabled = state.provider === 'codex';
+    $('[data-ai-status]').textContent = state.aiProblem || `Ready (${state.provider === 'codex' ? 'ChatGPT via Codex, overrides model selection' : state.provider === 'local' ? 'local model' : 'Claude'}).`;
     $('[data-ai-status]').className = `status${state.aiProblem ? '' : ' good'}`;
     $('[data-suggest-hint]').textContent = `Viewers type “${s.suggestCommand} will I beat this level?”. The AI picks good ones and thanks the viewer in chat. Mods and you skip the wait.`;
 

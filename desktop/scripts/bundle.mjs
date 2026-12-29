@@ -28,6 +28,8 @@ for (const name of ['server', 'mcp-stdio']) {
     platform: 'node',
     format: 'esm',
     target: 'node22',
+    minifyWhitespace: true,
+    minifySyntax: true,
     logLevel: 'warning',
     // Some bundled packages use require(); give ESM output a working one.
     banner: { js: "import { createRequire as __zzbRequire } from 'node:module'; const require = __zzbRequire(import.meta.url);" },

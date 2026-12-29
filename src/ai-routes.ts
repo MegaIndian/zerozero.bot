@@ -16,7 +16,9 @@ import { fileURLToPath } from 'node:url';
 import { AI_TOOLS, runTool } from './ai-tools.ts';
 import { handleMcp } from './mcp.ts';
 import { listChanges, undoChange } from './ai-build.ts';
-import { aiSettings, aiStatus, ask, removeApiKey, saveAiSettings, saveApiKey } from './ask.ts';
+import { featureOn } from './settings.ts';
+import { codex } from './codex.ts';
+import { askSpeech, aiSettings, aiStatus, ask, removeApiKey, restoreCodex, saveAiSettings, saveApiKey } from './ask.ts';
 import { cleanLocalUrl, listLocalModels, LOCAL_PRESETS } from './local-llm.ts';
 
 interface Helpers {
@@ -100,6 +102,20 @@ export async function handleAiRoutes(req: IncomingMessage, res: ServerResponse, 
     const body = JSON.parse((await h.readBody()) || '{}');
     try {
       switch (path) {
+        case '/api/ai/transcript':
+          h.sendJson(res, 200, { answer: await askSpeech(String(body.question ?? '').trim()) });
+          return true;
+        case '/api/ai/codex': {
+          if (!featureOn('codex') && body.action !== 'logout') throw new Error('Enable ChatGPT through Codex in Features first.');
+          res.setHeader('Cache-Control', 'no-store');
+          let authUrl = null;
+          if (body.action === 'login') authUrl = await codex.login();
+          else if (body.action === 'logout') await codex.logout();
+          else if (body.action === 'status') await codex.status();
+          else throw new Error('Unknown sign-in action.');
+          h.sendJson(res, 200, { ...aiStatus(), authUrl });
+          return true;
+        }
         case '/api/ai/ask':
           h.sendJson(res, 200, await ask(String(body.question ?? '')));
           return true;
@@ -108,6 +124,7 @@ export async function handleAiRoutes(req: IncomingMessage, res: ServerResponse, 
           return true;
         case '/api/ai/settings':
           await saveAiSettings(body);
+          if (body.provider === 'codex' && !codex.ready) await restoreCodex();
           h.sendJson(res, 200, aiStatus());
           return true;
         case '/api/ai/key':

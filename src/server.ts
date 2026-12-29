@@ -1,7 +1,10 @@
+import { superviseListener } from './listener-supervisor.ts';
 // Local server: serves the chat screen and streams chat to it.
 // Listens on 127.0.0.1 only, so nothing outside this computer can reach it.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
@@ -10,11 +13,13 @@ import {
   loadSettings,
   saveSettings,
   dataDir,
+  profileDataDir,
   moveOldDataDir,
   loadFeatureChoices,
   featureOn,
   onBeta,
   setFeature,
+  chatRate, chatRates, setChatRate,
   type Settings,
 } from './settings.ts';
 import {
@@ -32,14 +37,15 @@ import {
   type FeatureId,
 } from './profiles.ts';
 import { resetChangeLog } from './ai-build.ts';
-import { normalizeTwitchChannel, startTwitch } from './twitch.ts';
+import { liveStream, normalizeTwitchChannel, startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
 import { authState, bot, cancelLogin, hasScope, initAuth, onAuthChange, signedInUser, signOut, startLogin } from './twitch-auth.ts';
 import { handleAiRoutes } from './ai-routes.ts';
-import { aiSettings, initAi, loadAiSettings, onChat } from './ask.ts';
+import { aiSettings, speechScope, initAi, loadAiSettings, restoreCodex, onChat } from './ask.ts';
 import { logChat } from './chat-log.ts';
 import { setLiveSource, liveNow } from './stats.ts';
+import { clearSpotlight, resetSpotlight, spotlightOn, trackSpotlight } from './spotlight.ts';
 import { handleOnStreamRoutes, initOnStream, onChatForStage, reloadOnStream } from './onstream.ts';
 import {
   currentPrediction,
@@ -101,8 +107,11 @@ import {
   undoChange,
   upsertCounter,
 } from './counters.ts';
-import { initVoice, onVoice, reloadVoice, voiceState, voiceSwitched } from './voice.ts';
-import { actionsState, hearForActions, initVoiceActions, reloadVoiceActions, voiceActionsSwitched } from './voice-actions.ts';
+import { setSpeechChannels } from './speech-source.ts';
+import { streamGate, watchOutput } from './stream-gate.ts';
+import { codex } from './codex.ts';
+import { restrictVoice, voiceArmed, listenerSettings, confirmSpeech, setSpeechScope, initVoice, onVoice, speechHidden, reloadVoice, voiceState, voiceSwitched } from './voice.ts';
+import { stopAttempt, actionsState, hearForActions, initVoiceActions, reloadVoiceActions, voiceActionsSwitched } from './voice-actions.ts';
 import { initMinecraft, reloadMinecraft } from './minecraft.ts';
 import { handleVoiceRoutes } from './voice-routes.ts';
 import {
@@ -120,7 +129,7 @@ import {
   tick as autoCheckNow,
 } from './auto-predictions.ts';
 import { addChat, chatsState, initChats, inOrder, reloadChats, removeChat, removeGroup, saveGroup, stamp } from './other-chats.ts';
-import { PEOPLE_LIMITS, addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
+import { PEOPLE_LIMITS, buttonAudio, addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
 import { BANNED_LIMITS, activityBanned, bannedSettings, handleListCommand, initBanned, maskText, reloadBanned, saveBanned, screen, tryText } from './banned-words.ts';
 import { historyCsv, historyInfo, historyMonth, historyRange, type ExportKind } from './history.ts';
 import { startTitleRecorder } from './stream-info-log.ts';
@@ -161,6 +170,11 @@ function sendToPages(event: BotEvent) {
 let changingProfile = false;
 let loadedProfile: string | null = activeProfile().id;
 
+// Read directly by Electron's main process. No HTTP endpoint for workspace data or actions.
+export function workspaceDirectory() {
+  return !changingProfile && loadedProfile && featureOn('workspaces') ? profileDataDir() : null;
+}
+
 function emit(event: BotEvent) {
   if (event.type === 'chat' && !loadedProfile) return;
   // Banned words (banned-words.ts): saved chat keeps the original; everything shown, read out
@@ -172,7 +186,7 @@ function emit(event: BotEvent) {
     const screened = screen(event);
     event = screened.message;
     quiet = screened.quiet;
-    if (!quiet && featureOn('ai')) onChat(event);
+    if (!quiet && !changingProfile && featureOn('ai')) onChat(event);
     if (!event.hidden) onChatForStage(event);
     if (!quiet && autoOn()) onChatForAuto(event);
   } else if (event.type === 'ask') {
@@ -184,6 +198,7 @@ function emit(event: BotEvent) {
   } else if (event.type === 'activity' && activityBanned(event as any)) {
     event = { ...event, offStream: true } as BotEvent; // the app still shows who it was
   }
+  if (event.type === 'chat' || event.type === 'moderation') trackSpotlight(event);
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
   else if (event.type === 'prediction') lastPredictionEvent = event;
@@ -201,6 +216,7 @@ function emit(event: BotEvent) {
     event.type === 'obs-hotkeys' ||
     event.type === 'counters' ||
     event.type === 'autopredict' ||
+    (event.type === 'ask' && event.speech) || // Never replay quoted speech to a reconnecting overlay.
     event.type === 'voice' ||
     event.type === 'voice-line' ||
     event.type === 'voice-actions' ||
@@ -224,7 +240,10 @@ function emit(event: BotEvent) {
 function restartSources() {
   for (const s of sources) s.stop();
   for (const p of ['twitch', 'youtube'] as const) emit({ type: 'viewers', platform: p, count: null });
-  sources = [startTwitch(settings.twitchChannel, emit), startYouTube(settings.youtubeChannel, emit)];
+  // A delayed message from the previous channel must not query the new one.
+  const current = settings;
+  const fromSource = (event: BotEvent) => { if (current === settings) emit(event); };
+  sources = [startTwitch(settings.twitchChannel, fromSource, {}, confirmSpeech), startYouTube(settings.youtubeChannel, fromSource)];
   startTwitchEvents(settings.twitchChannel, emit);
 }
 initActivity(emit);
@@ -244,11 +263,53 @@ await initAi(emit);
 const autoOn = () => featureOn('autoPredictions') && featureOn('predictions');
 await initAutoPredictions(emit, autoOn);
 // Voice (voice.ts): live text of what you say. Voice actions and, when on, the AI listen to it.
+setSpeechChannels(() => changingProfile || !loadedProfile ? null : settings);
+
+const streamOnly = process.env.ZZB_STREAM_VOICE === '1';
+const listenerKey = crypto.randomUUID();
+function launchListener() {
+  const exe = process.env.ZZB_LISTENER_EXE;
+  if (!exe) return;
+  const env: NodeJS.ProcessEnv = { ...process.env, ZZB_LISTENER_KEY: listenerKey, PORT: String(PORT) };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const script = fileURLToPath(new URL('../desktop/stream-listener.mjs', import.meta.url));
+  const stop = superviseListener(() => spawn(exe, [script], { windowsHide: true, stdio: 'ignore', env }));
+  server.once('close', stop);
+  process.once('exit', stop);
+}
+const voiceClients = new Set<ServerResponse>();
+function sendPermission(res: ServerResponse) {
+  res.write(JSON.stringify({ key: listenerKey, ...listenerSettings(), at: Date.now() }) + '\n');
+}
+function refreshPermission() {
+  voiceSwitched();
+  for (const res of voiceClients) sendPermission(res);
+}
+const gate = streamGate(refreshPermission);
+if (streamOnly) {
+  const eligible = () => !changingProfile && loadedProfile === 'stream' && voiceArmed();
+  restrictVoice(() => eligible() && gate.open());
+  const connect = () => {
+    watchOutput(active => {
+      void gate.update(active && eligible() ? settings : null);
+      if (active === null) setTimeout(connect, 5000).unref();
+    }).catch(() => setTimeout(connect, 5000).unref());
+  };
+  connect();
+  setInterval(() => {
+    for (const res of voiceClients) sendPermission(res);
+  }, 500).unref();
+}
 await initVoice(emit, () => featureOn('voice'), spokeSince);
+setSpeechScope(t => {
+  const scope = loadedProfile && !changingProfile && speechScope();
+  const stream = scope && liveStream(scope.channel, t);
+  return scope && stream ? { ...scope, stream } : undefined;
+});
 await initMinecraft();
 await initVoiceActions(emit, featureOn);
 onVoice(hearForActions);
-onVoice(onVoiceForAuto);
+onVoice(line => { if (!speechHidden()) onVoiceForAuto(line); });
 setLiveSource(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
 // On-stream text and alerts (onstream.ts), shown at /stage.html.
 await initOnStream(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
@@ -312,6 +373,7 @@ function profileState() {
     label: me.label,
     newFeaturesOn: me.newFeaturesOn,
     beta: onBeta(),
+    chatRate, chatRates,
     isDefault: me.id === DEFAULT_PROFILE,
     profiles: listProfiles().map((p) => ({ ...p, isDefault: p.id === DEFAULT_PROFILE })),
     features: (Object.keys(FEATURES) as FeatureId[]).map((id) => ({
@@ -330,11 +392,15 @@ function switchProfile(target: string | (() => string)): Promise<void> {
   const attempt = switching.then(async () => {
     if (loadedProfile === target && activeProfile().id === target) return;
     changingProfile = true;
+    stopAttempt();
+    gate.reset();
     try {
       await flushTimers();
       await flushCommands();
       const id = typeof target === 'string' ? target : target();
+      resetSpotlight();
       setActive(id);
+      codex.close();
       loadedProfile = null; // A partial reload must remain retryable, even for the same ID.
       settings = await loadSettings();
       await loadFeatureChoices();
@@ -388,10 +454,17 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         break;
       case '/api/profiles/delete':
         return sendJson(res, 200, { keptAt: deleteProfile(String(body.id ?? '')), ...profileState() });
+      case '/api/profiles/chat-rate':
+        await setChatRate(body.rate);
+        break;
       case '/api/profiles/feature': {
         const f = String(body.feature ?? '');
         if (!isFeatureId(f) || typeof body.on !== 'boolean') throw new Error('Unknown feature.');
         await setFeature(f, body.on);
+        if (f === 'codex' || f === 'ai') {
+          if (body.on) await restoreCodex();
+          else codex.close();
+        }
         if (f === 'tts' && !body.on) ttsStopAll();
         if (f === 'counters' || f === 'commands') countersSwitched();
         if (f === 'autoPredictions' || f === 'predictions') {
@@ -399,7 +472,9 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
           else if (autoOn()) autoSwitchedOn();
         }
         if (f === 'chats') await reloadChats();
+        if (f === 'triggers') voiceActionsSwitched();
         if (f === 'voice') {
+          if (!body.on) gate.reset();
           voiceSwitched();
           voiceActionsSwitched();
         }
@@ -413,6 +488,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
       default:
         return sendJson(res, 404, { error: 'Unknown request.' });
     }
+    if (!spotlightOn()) clearSpotlight();
     const state = profileState();
     if (path !== '/api/profiles/switch' && path !== '/api/profiles/create') emit({ type: 'profile', ...state, quiet: true });
     return sendJson(res, 200, state);
@@ -467,6 +543,13 @@ const server = createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/') && req.headers['sec-fetch-site'] === 'cross-site') {
       return sendJson(res, 403, { error: 'Not allowed.' });
     }
+    if (streamOnly && url.pathname === '/api/voice/permission' && req.method === 'GET' && req.headers['x-voice-client'] === 'desktop') {
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+      voiceClients.add(res);
+      sendPermission(res);
+      req.on('close', () => voiceClients.delete(res));
+      return;
+    }
     if (url.pathname === '/events') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -488,6 +571,7 @@ const server = createServer(async (req, res) => {
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
       res.write(`data: ${JSON.stringify(chatsState())}\n\n`);
       for (const e of inOrder(history)) res.write(`data: ${JSON.stringify(e)}\n\n`);
+      res.write('event: live\ndata: {}\n\n');
       clients.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
       req.on('close', () => {
@@ -647,7 +731,16 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
-    if (await handleVoiceRoutes(req, res, url, { allowedChange: allowedChange(req), readBody: () => readBody(req), sendJson })) return;
+    if (url.pathname.startsWith('/api/voice')) {
+      const profile = activeProfile().id;
+      if (changingProfile) return sendJson(res, 409, { error: 'Switching profiles.' });
+      const readVoiceBody = async () => {
+        const body = await readBody(req, url.pathname === '/api/voice/triggers' ? 256000 : 10000);
+        if (changingProfile || activeProfile().id !== profile || !featureOn('voice')) throw new Error('Profile changed.');
+        return body;
+      };
+      if (await handleVoiceRoutes(req, res, url, { allowedChange: allowedChange(req), readBody: readVoiceBody, sendJson })) return;
+    }
 
     // AI auto-Predictions: the window's settings and buttons.
     if (url.pathname.startsWith('/api/autopredict')) {
@@ -711,6 +804,20 @@ const server = createServer(async (req, res) => {
 
     if (url.pathname.startsWith('/api/people')) {
       if (req.method === 'GET' && url.pathname === '/api/people') return sendJson(res, 200, peopleState());
+      if (req.method === 'GET' && url.pathname === '/api/people/sound') {
+        const audio = spotlightOn() && buttonAudio(url.searchParams.get('id') ?? '');
+        if (!audio) return res.writeHead(404).end();
+        const { size } = await stat(audio.path);
+        const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+        const start = !range ? 0 : range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+        const end = range?.[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1;
+        if (start > end) return res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end();
+        if (range) res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+        res.writeHead(range ? 206 : 200, { 'Content-Type': audio.type, 'Content-Length': end - start + 1,
+          'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+        await pipeline(createReadStream(audio.path, { start, end }), res);
+        return;
+      }
       if (req.method === 'GET' && url.pathname === '/api/people/past') {
         try {
           return sendJson(res, 200, await pastRemovals(Object.fromEntries(url.searchParams)));
@@ -718,12 +825,16 @@ const server = createServer(async (req, res) => {
           return sendJson(res, 400, { error: (err as Error).message });
         }
       }
-      if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
-      // Allow JSON escapes (six characters per code unit) plus fields and IDs.
-      const buttonMax = PEOPLE_LIMITS.steps * (6 * PEOPLE_LIMITS.textMax + 1024);
-      const body = JSON.parse((await readBody(req, url.pathname === '/api/people/button' ? buttonMax : undefined)) || '{}');
+      // Binary uploads require a same-origin POST and a custom header. A cross-origin
+      // form cannot supply that header. Keep the JSON size guard for all other requests.
+      const metadata = req.headers['x-chat-button'];
+      const upload = url.pathname === '/api/people/button' && req.method === 'POST' && sameOrigin(req) &&
+        req.headers['content-type'] === 'application/octet-stream' && typeof metadata === 'string';
+      if (!upload && !allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
       let done = {};
       try {
+        const buttonMax = PEOPLE_LIMITS.steps * (6 * PEOPLE_LIMITS.textMax + 1024);
+        const body = JSON.parse(upload ? decodeURIComponent(metadata) : (await readBody(req, url.pathname === '/api/people/button' ? buttonMax : undefined)) || '{}');
         switch (url.pathname) {
           case '/api/people/note':
             await addNote(body);
@@ -731,11 +842,14 @@ const server = createServer(async (req, res) => {
           case '/api/people/note/remove':
             await removeNote(body);
             break;
+          case '/api/people/clear-spotlight':
+            clearSpotlight();
+            break;
           case '/api/people/press':
             done = await pressButton(body);
             break;
           case '/api/people/button':
-            await upsertButton(body);
+            await upsertButton(body, upload ? req : undefined);
             break;
           case '/api/people/button/delete':
             await deleteButton(String(body.id ?? ''));
@@ -937,7 +1051,9 @@ const server = createServer(async (req, res) => {
           twitchChannel: String(body.twitchChannel ?? '').trim().slice(0, 200),
           youtubeChannel: String(body.youtubeChannel ?? '').trim().slice(0, 300),
         };
+        gate.reset();
         await saveSettings(settings);
+        resetSpotlight();
         history.length = 0;
         restartSources();
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -994,6 +1110,7 @@ server.listen(PORT, HOST, () => {
   console.log(`OBS overlay version: ${link}/?overlay=1`);
   console.log(`Overlay studio (previews, colours, copy links): ${link}/overlays.html`);
   console.log(`Settings are saved in: ${dataDir().replace(homedir(), '~')} (outside the project, never committed)`);
+  if (streamOnly) launchListener();
   restartSources();
   initPredictions(emit);
   initStreamControls(emit);

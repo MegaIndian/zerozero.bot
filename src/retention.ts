@@ -13,6 +13,10 @@ export const KEEP_OPTIONS: Keep[] = ['1d', '1w', '1m', '1y', 'forever'];
 // ---------- one lock for every history write ----------
 // Appends and prune rewrites go through this so a rewrite never drops a line that
 // was being added at the same moment.
+let transcriptChanges = 0;
+export const transcriptRevision = () => transcriptChanges;
+export function invalidateTranscript() { transcriptChanges++; }
+
 let lock: Promise<unknown> = Promise.resolve();
 export function locked<T>(fn: () => Promise<T>): Promise<T> {
   const run = lock.then(fn, fn);
@@ -245,6 +249,7 @@ export async function removeRange(from: number, to: number, dryRun = false) {
         const lines = text.split('\n').filter(Boolean);
         const gone = lines.filter((l) => inRange(l, folder));
         if (!gone.length) return 0;
+        if (!dryRun && folder.name === 'transcript') invalidateTranscript();
         if (!dryRun) await replaceLines(path, lines.filter((l) => !inRange(l, folder)));
         for (const l of gone) out.bytes += Buffer.byteLength(l) + 1;
         return gone.length;

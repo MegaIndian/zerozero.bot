@@ -3,6 +3,21 @@
 // because that server can't see the app's updater. See public/update.js.
 const { contextBridge, ipcRenderer } = require('electron');
 
+if (process.argv.includes('--zzb-workspaces')) {
+  window.addEventListener('DOMContentLoaded', async () => {
+    if (!await ipcRenderer.invoke('workspace:available')) return;
+    const button = document.createElement('button');
+    button.id = 'open-workspaces';
+    button.className = 'primary';
+    button.textContent = 'Get Ready to Stream';
+    button.title = 'Open Stream Workspaces';
+    button.addEventListener('click', event => {
+      if (event.isTrusted) ipcRenderer.send('workspace:open');
+    });
+    document.querySelector('#sidebar .pf-switch')?.after(button);
+  });
+}
+
 contextBridge.exposeInMainWorld('zzbDesktopUpdate', {
   status: () => ipcRenderer.invoke('zzb-update', 'status'),
   check: () => ipcRenderer.invoke('zzb-update', 'check'),

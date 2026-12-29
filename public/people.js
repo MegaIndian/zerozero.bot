@@ -28,11 +28,15 @@
   const personOf = (row) => ({ platform: row.dataset.platform, userId: row.dataset.userId, user: row.dataset.user });
   const when = (t) => (t ? new Date(t).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : '');
 
-  async function post(path, body) {
+  async function post(path, body, file) {
+    const headers = file ? {
+      'Content-Type': 'application/octet-stream',
+      'X-Chat-Button': encodeURIComponent(JSON.stringify(body)),
+    } : { 'Content-Type': 'application/json' };
     const r = await fetch(`/api/people/${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      headers,
+      body: file ?? JSON.stringify(body),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'That did not work.');
@@ -70,6 +74,7 @@
     // Someone already removed can still get a note, like why you banned them.
     if (!strip.noteOnly(row)) {
       for (const b of state.buttons) {
+        if (stepsOf(b).some(s => s.action === 'spotlight') && (!state.spotlight || row.classList.contains('banned-row'))) continue;
         const x = button(b.label, () => press(b, row), 'own');
         x.title = `${row.dataset.user} — ${describe(b)}`;
         if (row.dataset.platform === 'youtube' && stepsOf(b).some((s) => ['say', 'command'].includes(s.action))) {
@@ -88,7 +93,7 @@
 
   async function press(b, row) {
     try {
-      const done = await post('press', { id: b.id, ...personOf(row) });
+      const done = await post('press', { id: b.id, messageId: row.dataset.id, ...personOf(row) });
       strip.showResult(done.result, { actions: done.undo ? [['Undo', () => strip.act(row, 'unban')]] : [] });
     } catch (e) {
       strip.showProblem(e.message);
@@ -108,6 +113,7 @@
       const cmd = state.commands.find((c) => c.id === b.commandId);
       return cmd ? `Posts the ${cmd.trigger} reply for this viewer` : 'Choose an enabled Twitch command';
     }
+    if (b.action === 'spotlight') return `Show on stream · ${b.sound}${b.seconds ? ' · ' + b.seconds + 's' : ''}`;
     if (b.action === 'say') return `Says in Twitch chat: ${b.text}`;
     if (b.action === 'timeout') return `Times them out for ${lengthOf(b.seconds).text}${b.text ? `, reason: ${b.text}` : ''}`;
     if (b.action === 'note') return `Adds a note to them: ${b.text}`;
@@ -244,7 +250,8 @@
     <section id="ppl-buttons">
       <p class="hint">Your own buttons, next to Time out and Ban when you hover a chat message. Run up to five actions in order. Put a timeout last. Undo only reverses the timeout.</p>
       <div id="btn-list" class="cmd-list"></div>
-      <div class="row"><button type="button" class="primary" id="btn-new">+ New button</button></div>
+      <div class="row"><button type="button" class="primary" id="btn-new">+ New button</button>
+        <button type="button" id="clear-spotlight">Clear message from stream</button></div>
     </section>
     <form id="btn-form" hidden>
       <label>Name on the button <input name="label" maxlength="20" placeholder="Welcome" autocomplete="off" required></label>
@@ -260,11 +267,24 @@
           <option value="command">Post a saved command reply in Twitch chat</option>
           <option value="timeout">Time them out</option>
           <option value="note">Add a note to them</option>
+          <option value="spotlight">Show on stream</option>
           <option value="counter">Change a counter</option>
         </select>
       </label>
       <label data-for="command">Command <select name="commandId"></select></label>
       <p class="hint" data-for="command">Enable a Twitch reply in Commands to use it here. Both {user} and {target} mean the selected viewer.</p>
+      <div data-for="spotlight">
+        <label>Sound <select name="sound"><option value="whoosh">Whoosh</option><option value="pop">Pop</option><option value="chime">Chime</option><option value="custom">Custom sound</option><option value="none">None</option></select></label>
+        <div class="custom-sound" hidden>
+          <label>Choose an audio file <span data-sound-limit></span>
+            <input type="file" name="clip" accept="audio/*">
+          </label>
+          <audio class="sound-preview" aria-label="Preview sound" controls preload="none" hidden></audio>
+        </div>
+        <label>Seconds on screen (0 keeps it until replaced) <input type="number" name="duration" min="0" value="0" required></label>
+        <label>OBS Browser Source <input name="sourceUrl" readonly></label>
+        <button type="button" class="copy-spotlight">Copy link</button>
+      </div>
       <div class="tmr-grid" data-for="timeout">
         <label>How long <input name="howLong" type="number" min="1" max="1209600" step="1" value="10"></label>
         <label>Unit <select name="unit"><option value="1">seconds</option><option value="60" selected>minutes</option><option value="3600">hours</option><option value="86400">days</option></select></label>
@@ -300,7 +320,13 @@
     $('ppl-error').hidden = !msg;
   };
 
+  $('clear-spotlight').onclick = async () => {
+    try { await post('clear-spotlight', {}); strip.showResult('Message cleared.'); }
+    catch (err) { showError(err.message); }
+  };
+
   function renderButtons() {
+    $('clear-spotlight').hidden = !state.spotlight;
     const list = $('btn-list');
     list.replaceChildren();
     for (const b of state.buttons) {
@@ -342,7 +368,7 @@
     form.hidden = tab !== 'buttons' || !editing;
     $('ppl-notes').hidden = tab !== 'notes';
     if (!$('ppl-buttons').hidden) renderButtons();
-    if (tab === 'notes') renderNotes();
+    if (tab === 'notes') { for (const audio of steps.querySelectorAll('audio')) audio.pause(); renderNotes(); }
   }
 
   const TEXT = {
@@ -355,10 +381,42 @@
     [...steps.children].forEach((box, i) => {
       const timeout = box.elements.action.querySelector('[value="timeout"]');
       timeout.disabled = box !== steps.lastElementChild;
+      box.elements.action.querySelector('[value="spotlight"]').disabled = !state.spotlight ||
+        [...steps.children].some(other => other !== box && other.elements.action.value === 'spotlight');
       box.querySelector('legend').textContent = `Action ${i + 1}`;
       box.querySelector('.remove-step').hidden = steps.children.length === 1;
     });
     $('btn-add').disabled = steps.children.length >= state.limits.steps;
+  }
+  function stopPreview(container = steps) {
+    for (const preview of container.querySelectorAll('audio')) {
+      preview.pause();
+      if (preview.src.startsWith('blob:')) URL.revokeObjectURL(preview.src);
+      preview.removeAttribute('src');
+      preview.hidden = true;
+    }
+  }
+
+  const soundLimit = () => `${state.limits.soundBytes / 1048576} MiB`;
+  const soundSizeError = () => `Choose a sound file up to ${soundLimit()}.`;
+
+  // Let the media element check the format without decoding the whole track into RAM.
+  async function checkAudio(file) {
+    if (file.size > state.limits.soundBytes) throw new Error(soundSizeError());
+    const player = new Audio();
+    const url = URL.createObjectURL(file);
+    try {
+      await new Promise((resolve, reject) => {
+        player.preload = 'metadata';
+        player.onloadedmetadata = resolve;
+        player.onerror = () => reject(new Error('This file couldn’t be played. Try an MP3 or WAV file.'));
+        player.src = url;
+      });
+    } finally {
+      player.removeAttribute('src');
+      player.load();
+      URL.revokeObjectURL(url);
+    }
   }
 
   function addStep(step = {}) {
@@ -375,9 +433,42 @@
     const len = lengthOf(step.seconds || 600);
     f.howLong.value = len.n;
     f.unit.value = String(len.size);
+    box.querySelector('[data-sound-limit]').textContent = `(up to ${soundLimit()})`;
+    f.sourceUrl.value = location.origin + '/stage.html?only=message';
+    const copy = box.querySelector('.copy-spotlight');
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(f.sourceUrl.value);
+        copy.textContent = 'Copied';
+        setTimeout(() => { copy.textContent = 'Copy link'; }, 1500);
+      } catch { f.sourceUrl.select(); }
+    };
+    if (step.action === 'spotlight') {
+      f.duration.value = step.seconds;
+      f.sound.value = step.sound;
+    }
+    function updatePreview() {
+      stopPreview(box);
+      if ($('ppl-error').textContent === soundSizeError()) showError('');
+      if (box.querySelector('.custom-sound').hidden) return;
+      const preview = box.querySelector('audio');
+      const file = f.clip.files[0];
+      const saved = stepsOf(editing).find(s => s.soundId);
+      if (file && file.size > state.limits.soundBytes) {
+        showError(soundSizeError());
+        return;
+      }
+      if (file) preview.src = URL.createObjectURL(file);
+      else if (saved) preview.src = '/api/people/sound?id=' + encodeURIComponent(saved.soundId);
+      else return;
+      preview.hidden = false;
+    }
     function sync() {
       const action = f.action.value;
       for (const n of box.querySelectorAll('[data-for]')) n.hidden = !n.dataset.for.split(' ').includes(action);
+      f.duration.disabled = action !== 'spotlight';
+      box.querySelector('.custom-sound').hidden = action !== 'spotlight' || f.sound.value !== 'custom';
+      updatePreview();
       f.commandId.required = action === 'command';
       f.howLong.disabled = action !== 'timeout';
       box.querySelector('[data-empty]').hidden = action !== 'counter' || state.counters.length > 0;
@@ -386,10 +477,13 @@
         f.text.placeholder = TEXT[action][1];
       }
     }
+    f.clip.onchange = updatePreview;
+    f.sound.onchange = sync;
     f.action.onchange = () => {
       // A private note must never become a public reply by changing the action.
       f.text.value = '';
       sync();
+      numberSteps();
     };
     for (const [token, what] of [...VARS, ...state.counters.map((c) => [`{${c.name}}`, `the counter ${c.name}`])]) {
       const chip = button(token, () => {
@@ -399,7 +493,7 @@
       chip.title = `Insert ${what}`;
       box.querySelector('[data-vars]').append(chip);
     }
-    box.querySelector('.remove-step').onclick = () => { box.remove(); numberSteps(); };
+    box.querySelector('.remove-step').onclick = () => { stopPreview(box); box.remove(); numberSteps(); };
     const last = steps.lastElementChild;
     if (last?.elements.action.value === 'timeout') last.before(box);
     else steps.append(box);
@@ -412,31 +506,48 @@
     editing = b;
     showError('');
     form.label.value = b.label || '';
+    stopPreview();
     steps.replaceChildren();
     stepsOf(b).forEach(addStep);
     render();
     form.label.focus();
   }
+  dlg.addEventListener('close', () => { editing = null; stopPreview(); });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const current = editing;
+    const save = form.querySelector('.primary');
+    if (save.disabled || !current) return;
+    const spot = [...steps.children].find(box => box.elements.action.value === 'spotlight');
+    const file = spot?.elements.sound.value === 'custom' ? spot.elements.clip.files[0] : undefined;
     const [first, ...more] = [...steps.children].map(({ elements: f }) => ({
       action: f.action.value,
       text: f.text.value,
-      seconds: Number(f.howLong.value) * Number(f.unit.value),
+      sound: f.sound.value,
+      audioType: f.action.value === 'spotlight' ? file?.type : undefined,
+      seconds: f.action.value === 'spotlight' ? Number(f.duration.value) : Number(f.howLong.value) * Number(f.unit.value),
       counterId: f.counterId.value,
       commandId: f.commandId.value,
       by: Number(f.by.value),
     }));
+    const body = { id: current.id, label: form.label.value, ...first, more };
+    save.disabled = true;
     try {
-      await post('button', { id: editing.id, label: form.label.value, ...first, more });
+      if (file) await checkAudio(file);
+      if (editing !== current || (file && (!steps.contains(spot) || file !== spot.elements.clip.files[0]))) return;
+      await post('button', body, file);
+      if (editing !== current) return;
+      stopPreview();
       editing = null;
       showError('');
       render();
     } catch (err) {
       showError(err.message);
+    } finally {
+      save.disabled = false;
     }
   });
-  $('btn-cancel').onclick = () => { editing = null; showError(''); render(); };
+  $('btn-cancel').onclick = () => { stopPreview(); editing = null; showError(''); render(); };
   $('btn-new').onclick = () => openForm({});
   $('ppl-find').oninput = renderNotes;
   for (const b of dlg.querySelectorAll('.cmd-tabs button')) b.onclick = () => { tab = b.dataset.tab; showError(''); render(); };

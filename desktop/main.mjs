@@ -9,6 +9,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RELEASES, createUpdates } from './updates.mjs';
+import { installWorkspaces } from './workspaces.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
@@ -18,6 +19,7 @@ const PRELOAD = fileURLToPath(new URL('./preload.cjs', import.meta.url));
 const WEB_PREFS = { preload: PRELOAD, contextIsolation: true, sandbox: true, nodeIntegration: false };
 
 let win = null;
+let workspaceDirectory, workspaceKeys = () => [];
 let tray = null;
 let quitting = false;
 let outsideBot = false; // the bot was already running when the app opened
@@ -94,11 +96,13 @@ async function start() {
     globalThis.zzbGlobalShortcut = globalShortcut;
     // Keys the app keeps for itself, so an OBS hotkey can't take them (and the other way round).
     // Only while it holds one, or you picked one: never used, the key is yours for OBS.
-    globalThis.zzbReservedHotkeys = () =>
-      overlayKey.accel || popoutState.overlayHotkey
+    globalThis.zzbReservedHotkeys = () => [
+      ...workspaceKeys(),
+      ...(overlayKey.accel || popoutState.overlayHotkey
         ? [{ id: 'game-overlay', combo: overlayCombo(), what: 'Game overlay on and off (Chat pop-out)' }]
-        : [];
-    await import('./build/server/server.mjs');
+        : []),
+    ];
+    ({ workspaceDirectory } = await import('./build/server/server.mjs'));
   }
   // The same thing straight from the window, for when the bot was already
   // running and its server has no hook. Only our own pages may ask.
@@ -114,6 +118,12 @@ async function start() {
   makeTray();
   startUpdateChecks();
   setUpPopouts();
+  if (process.platform === 'win32' && workspaceDirectory) {
+    workspaceKeys = installWorkspaces({
+      scope: workspaceDirectory, main: () => win, home: BASE + '/', toAccelerator,
+      chat: { get: () => popouts.get('chat'), open: opts => openPopout('chat', opts) },
+    });
+  }
   // Started with the computer: stay in the tray until clicked.
   const atLogin = process.argv.includes('--hidden') || app.getLoginItemSettings().wasOpenedAsHidden;
   if (!atLogin) {
@@ -149,7 +159,8 @@ function showWindow() {
     autoHideMenuBar: true,
     icon: ICONS + 'icon.png',
     // Voice listens in this window: it must not slow down behind a full-screen game.
-    webPreferences: { ...WEB_PREFS, backgroundThrottling: false },
+    webPreferences: { ...WEB_PREFS, backgroundThrottling: false,
+      additionalArguments: process.platform === 'win32' && workspaceDirectory ? ['--zzb-workspaces'] : [] },
   });
 
   win.on('close', (event) => {

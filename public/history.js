@@ -17,7 +17,7 @@
     if (m < 60) return `${m} min`;
     return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
   };
-  const fmtBytes = (b) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
+  const fmtBytes = (b) => (b === 0 ? '0 B' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
   const time = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const dateLong = (t) => new Date(t).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   const dateShort = (t) => new Date(t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
@@ -54,8 +54,8 @@
 
   // ---------- window ----------
   let dlg, body, infoLine;
-  const now = new Date();
-  const view = { y: now.getFullYear(), m: now.getMonth() + 1 };
+  const opened = new Date();
+  const view = { y: opened.getFullYear(), m: opened.getMonth() + 1 };
 
   function buildWindow() {
     document.head.append(el('link', { rel: 'stylesheet', href: '/history.css' }));
@@ -192,6 +192,7 @@
     }
     const prev = el('button', { type: 'button', textContent: '‹', ariaLabel: 'Previous month' });
     const next = el('button', { type: 'button', textContent: '›', ariaLabel: 'Next month' });
+    const now = new Date();
     const thisMonth = view.y === now.getFullYear() && view.m === now.getMonth() + 1;
     next.disabled = thisMonth;
     prev.addEventListener('click', () => { if (--view.m < 1) { view.m = 12; view.y--; } showMonth(); });

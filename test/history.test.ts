@@ -1,7 +1,7 @@
 // History: what a past stream shows, how long things are kept, and that deleting takes only what was asked.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { baseDir } from '../src/profiles.ts';
 import { historyCsv, historyMonth, historyRange } from '../src/history.ts';
@@ -47,6 +47,44 @@ test('a month lists its streams with viewers, chat, follows and title', async ()
   assert.equal(first.titles[0].title, 'Boss rush');
   assert.equal(m.streams[0].titles.length, 0);
   await assert.rejects(historyMonth(2026, 13), /Pick a month/);
+});
+
+test('month and range agree for reordered, duplicate, out-of-order and interrupted chat lines', async () => {
+  const file = path('chat-history', dayFile(A));
+  const row = (t: number) => ({ u: 'Example', m: 'hi', p: 'twitch', t });
+  put('chat-history', dayFile(A), [row(A + 10 * MIN), row(A), row(A), row(A - 1)]);
+  appendFileSync(file, '{"t":' + A + ',');
+  const month = await historyMonth(2026, 6);
+  assert.equal(month.days.find(d => d.date === '2026-06-10')?.messages, 4);
+  assert.equal(month.streams[1].messages, 3);
+  assert.equal((await historyRange(A, A + 10 * MIN)).chat.messages, 3);
+});
+
+test('repeat month visits track append, retention rewrite and removal', async () => {
+  const count = async () => (await historyMonth(2026, 6)).streams.at(-1)?.messages;
+  assert.deepEqual(await Promise.all([count(), count()]), [2, 2]);
+  appendFileSync(path('chat-history', dayFile(A)), JSON.stringify({ t: A + 3 * MIN }) + '\n');
+  assert.equal(await count(), 3);
+  await removeRange(A + MIN, A + 2 * MIN);
+  assert.equal(await count(), 1);
+  await removeRange(A + 3 * MIN, A + 4 * MIN);
+  assert.equal(await count(), 0);
+});
+
+test('a stream crossing local midnight belongs to both months with separate daily totals', async () => {
+  const midnight = new Date(2026, 6, 1).getTime();
+  for (const t of [midnight - 30_000, midnight]) {
+    const key = dayFile(t);
+    const file = path('viewer-history', key.slice(0, 7) + '.jsonl');
+    appendFileSync(file, JSON.stringify([t, 5, null]) + '\n');
+    appendFileSync(path('chat-history', key), JSON.stringify({ t }) + '\n');
+  }
+  const june = await historyMonth(2026, 6);
+  const july = await historyMonth(2026, 7);
+  assert.equal(june.streams[0].messages, 2);
+  assert.equal(july.streams[0].messages, 2);
+  assert.equal(june.days.at(-1)?.messages, 1);
+  assert.equal(july.days[0].messages, 1);
 });
 
 test('one stream shows its own chat only, and the spreadsheet cannot run formulas', async () => {

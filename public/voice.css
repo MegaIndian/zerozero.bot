@@ -44,3 +44,13 @@
   border-radius: var(--radius); padding: 10px 12px; margin: 0 0 10px; font-size: 13px;
 }
 .vo-confirm p { margin: 0 0 8px; }
+
+#voice.vo-blind [data-text], #voice.vo-blind [data-legacy] { display: none; }
+#voice [data-triggers] .vo-item { flex-wrap: wrap; }
+#voice [data-triggers] .vo-item span { min-width: 100px; }
+#voice [data-triggers] textarea { width: 100%; resize: vertical; }
+#voice .vo-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+#voice .vo-tools label { flex: 1; min-width: 100px; }
+#voice .vo-tools input[type=checkbox] { display: inline; width: auto; margin-left: 8px; }
+#voice .vo-stop { color: var(--destructive); border-color: currentColor; }
+#voice [data-triggers] .error:empty { display: none; }

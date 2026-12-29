@@ -1,0 +1,54 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { streamGate } from '../src/stream-gate.ts';
+import { heard, initVoice, reloadVoice, restrictVoice, saveSaving, saveVoice, transcriptText, voiceState, voiceSwitched } from '../src/voice.ts';
+import { streamDay } from '../src/voice-core.ts';
+
+const channels = { twitchChannel: 'example', youtubeChannel: '@example' };
+test('Stream Voice needs fresh output and channel evidence, saves only live speech', async () => {
+  let live = false;
+  const gate = streamGate(voiceSwitched, async () => live);
+  restrictVoice(gate.open);
+  await initVoice(() => {}, () => true, () => false);
+  await saveVoice({ on: true });
+  await saveSaving({ save: true, keepMin: 0 });
+  await reloadVoice();
+  assert.equal(voiceState().armed, true);
+  assert.equal(voiceState().settings.on, false);
+  const say = (text: string) => heard({ clientId: 'test', stage: 'final', text }).accepted;
+  assert.equal(say('before'), false);
+  await gate.update(channels);
+  assert.equal(say('unconfirmed'), false);
+  live = true;
+  await gate.update(channels);
+  assert.equal(say('synthetic live sentence'), true);
+  assert.equal(voiceState().listening, true);
+  await gate.update(null);
+  assert.equal(voiceState().listening, false);
+  assert.equal(say('after'), false);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const text = await transcriptText(streamDay(Date.now()));
+  assert.match(text, /synthetic live sentence/);
+  assert.doesNotMatch(text, /before|unconfirmed|after/);
+});
+test('a late live response cannot reopen after OBS stops', async () => {
+  const pending = Promise.withResolvers<boolean>();
+  const gate = streamGate(() => {}, () => pending.promise);
+  const check = gate.update(channels);
+  await gate.update(null);
+  pending.resolve(true);
+  await check;
+  assert.equal(gate.open(), false);
+});
+test('stale OBS and failed platform checks close the gate', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10000 });
+  let fail = false;
+  const gate = streamGate(() => {}, async () => { if (fail) throw Error(); return true; });
+  await gate.update(channels);
+  assert.equal(gate.open(), true);
+  t.mock.timers.tick(3300);
+  assert.equal(gate.open(), false);
+  fail = true;
+  await gate.update(channels);
+  assert.equal(gate.open(), false);
+});

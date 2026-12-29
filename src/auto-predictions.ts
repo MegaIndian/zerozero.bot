@@ -20,7 +20,8 @@ import { join } from 'node:path';
 import { dataDir, profileDataDir } from './settings.ts';
 import { signedInUser } from './twitch-auth.ts';
 import { currentPrediction, endPrediction, LIMITS, startPrediction, type Prediction } from './predictions.ts';
-import { aiSettings, anthropicClient, DEFAULT_MODEL, hasAnthropicKey } from './ask.ts';
+import { codex } from './codex.ts';
+import { codexReady, aiSettings, anthropicClient, DEFAULT_MODEL, hasAnthropicKey } from './ask.ts';
 import type { VoiceLine } from './voice.ts';
 import { words } from './voice-core.ts';
 import { askLocalJson } from './local-llm.ts';
@@ -262,13 +263,14 @@ function note(kind: LogEntry['kind'], text: string, activity = false, heard = ''
 // ---------- the AI ----------
 
 const followsAskAi = () => settings.provider === 'same' || settings.provider === 'fast';
-const providerNow = (): 'anthropic' | 'local' => (followsAskAi() ? aiSettings().provider : (settings.provider as 'anthropic' | 'local'));
+const providerNow = () => aiSettings().provider === 'codex' ? 'codex' : followsAskAi() ? aiSettings().provider : settings.provider;
 const claudeModelNow = () => (settings.provider === 'fast' ? FAST_MODEL : settings.provider === 'same' ? aiSettings().model || DEFAULT_MODEL : settings.claudeModel);
 /** Quick and cheap enough to ask while you talk. A big Claude model is asked less often: it is slower, and each question costs more. */
-const isFast = () => providerNow() === 'local' || claudeModelNow().startsWith('claude-haiku');
+const isFast = () => providerNow() === 'local' || (providerNow() === 'anthropic' && claudeModelNow().startsWith('claude-haiku'));
 const pace = () => (isFast() ? PACE.fast : PACE.slow);
 
 function aiProblem(): string | null {
+  if (providerNow() === 'codex') return codexReady() ? null : 'Sign in with ChatGPT in Ask AI.';
   if (providerNow() === 'local') {
     const model = followsAskAi() ? aiSettings().localModel : settings.localModel;
     return model ? null : 'Pick a local model (here or in Ask AI → AI model).';
@@ -332,6 +334,10 @@ function buildPrompt(p: Prediction | null, canOpen: string | null): string {
 
 /** Asks the chosen model for one decision. Exported for tests through `setDecider`. */
 async function askModel(prompt: string): Promise<unknown> {
+  if (providerNow() === 'codex') {
+    if (!codexReady()) throw new Error('Sign in with ChatGPT in Ask AI.');
+    return codex.json(SYSTEM, prompt, DECISION_SCHEMA);
+  }
   if (providerNow() === 'local') {
     const ai = aiSettings();
     return askLocalJson({
@@ -545,8 +551,9 @@ export async function tick(force = false): Promise<void> {
   lastAsk = now();
   publish();
   try {
+    const provider = providerNow();
     const raw = await deps.decide(buildPrompt(p, openProblem(now(), openedAt, p, settings)));
-    if (gen !== generation || !settings.enabled) return; // switched off while it was thinking
+    if (gen !== generation || !settings.enabled || providerNow() !== provider || (provider === 'codex' && !codexReady())) return;
     lastMs = now() - lastAsk;
     const parsed = parseDecision(raw, settings.windowSeconds);
     if (!parsed.ok) {

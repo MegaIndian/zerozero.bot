@@ -46,3 +46,4 @@
 }
 #btn-steps legend { padding: 0 5px; font-weight: 600; }
 #btn-steps .remove-step { margin-top: 8px; font-size: 12px; }
+.sound-preview { width: 100%; height: 36px; margin-top: 8px; }

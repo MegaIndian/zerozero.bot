@@ -1,0 +1,13 @@
+[
+  ["Let's get ready for the next round.", []],
+  ["Grab the diamond pickaxe before the creeper explodes.", ["pickaxe", "creeper"]],
+  ["We need more obsidian for the Nether portal in Minecraft.", ["obsidian", "nether", "minecraft"]],
+  ["My teammate needs a revive behind the blue shield.", ["teammate", "revive", "shield"]],
+  ["Reload the shotgun and watch the sniper on the roof.", ["reload", "shotgun", "sniper"]],
+  ["Check the minimap before we push the next objective.", ["minimap", "objective"]],
+  ["I lost my armor and all my loot at spawn.", ["armor", "loot", "spawn"]],
+  ["The last squad is camping near the supply drop.", ["squad", "camping"]],
+  ["That headshot won the match with one second left.", ["headshot", "match"]],
+  ["Use the respawn beacon while I cover the door.", ["respawn", "beacon"]],
+  ["The boss has a cooldown after every attack.", ["boss", "cooldown"]]
+]
