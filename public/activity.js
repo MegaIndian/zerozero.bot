@@ -73,7 +73,6 @@
   function addChatLine(a) {
     if (!chat || !['follow', 'ban', 'timeout', 'unban'].includes(a.kind)) return;
     if (a.offStream && onStream) return; // a banned word in the name or reason
-    const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
     const row = el('div', { className: `act-line ${a.kind} ${a.platform}` },
       el('span', { className: 'time', textContent: fmtTime(a.time) }),
       el('span', { className: 'act-ico', textContent: KINDS[a.kind].icon }),
@@ -86,7 +85,7 @@
     const old = chat.querySelector(`.act-line[data-id="${CSS.escape(a.id)}"]`);
     if (old) old.replaceWith(row);
     else chat.append(row);
-    if (nearBottom || overlay) chat.scrollTop = chat.scrollHeight;
+    followIncoming();
   }
 
   // ---------- window ----------

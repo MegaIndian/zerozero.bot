@@ -84,6 +84,9 @@ class TwitchAccount {
   private state: AuthState;
   private emit: Emit = () => {};
   private pendingTimer: NodeJS.Timeout | undefined;
+  // Sign-out invalidates in-flight requests and queues deletion behind any keyring prompt.
+  private generation = 0;
+  private storage = Promise.resolve();
   private refreshing: Promise<boolean> | null = null;
   private listeners = new Set<() => void>();
   /** Checked before a new sign-in is kept (the bot uses it to refuse your main account). */
@@ -112,24 +115,39 @@ class TwitchAccount {
   /** True when the saved sign-in includes this permission (older sign-ins may not). */
   hasScope = (scope: string) => !!this.token?.scopes.includes(scope);
 
-  private async store(accessToken: string, refreshToken: string): Promise<boolean> {
+  private async store(accessToken: string, refreshToken: string, generation: number, rotating = false): Promise<boolean> {
     const info = await validate(accessToken);
-    if (!info) return false;
-    this.token = { accessToken, refreshToken, login: info.login, userId: info.user_id, scopes: info.scopes ?? [] };
-    await saveSecret(this.account, JSON.stringify(this.token));
+    if (!info || generation !== this.generation) return false;
+    const next = { accessToken, refreshToken, login: info.login, userId: info.user_id, scopes: info.scopes ?? [] };
+    try {
+      const write = this.storage.then(() => saveSecret(this.account, JSON.stringify(next)));
+      this.storage = write.catch(() => {});
+      await write;
+      if (generation !== this.generation) return false;
+    } catch {
+      if (generation !== this.generation) return false;
+      // A refreshed pair replaces single-use credentials. Keep it for this session.
+      if (!rotating) throw new Error('Could not save the Twitch sign-in.');
+      this.token = next;
+      this.setState({ status: 'signed-in', login: next.login, error: 'Twitch is connected for this session only. Unlock your password store and reconnect.' });
+      return true;
+    }
+    this.token = next;
     return true;
   }
 
   /** Swaps the refresh token for a new pair. Returns false if the sign-in is gone. */
   private refresh(): Promise<boolean> {
     if (!this.token) return Promise.resolve(false);
+    const generation = this.generation;
     this.refreshing ??= (async () => {
       const { status, data } = await form('/oauth2/token', {
         grant_type: 'refresh_token',
         refresh_token: this.token!.refreshToken,
         client_id: CLIENT_ID,
       });
-      if (status === 200 && data.access_token && (await this.store(data.access_token, data.refresh_token))) return true;
+      if (status === 200 && data.access_token && (await this.store(data.access_token, data.refresh_token, generation, true))) return true;
+      if (generation !== this.generation) return false;
       await this.signOut(false);
       this.setState({ status: 'signed-out', error: 'Twitch sign-in expired. Connect again.' });
       return false;
@@ -141,7 +159,9 @@ class TwitchAccount {
 
   init = async (emitter: Emit): Promise<void> => {
     this.emit = emitter;
+    const generation = this.generation;
     const raw = await loadSecret(this.account);
+    if (generation !== this.generation) return;
     if (!raw) return this.setState({ status: 'signed-out' });
     try {
       this.token = JSON.parse(raw);
@@ -149,14 +169,16 @@ class TwitchAccount {
       return this.setState({ status: 'signed-out' });
     }
     const ok = (await validate(this.token!.accessToken)) || (await this.refresh());
-    if (this.token && ok) this.setState({ status: 'signed-in', login: this.token.login });
+    if (this.token && ok && this.state.status !== 'signed-in') this.setState({ status: 'signed-in', login: this.token.login });
   };
 
   /** Starts sign-in: returns the code to show; finishes in the background. */
   startLogin = async (extraScopes: readonly string[] = []): Promise<AuthState> => {
     clearTimeout(this.pendingTimer);
+    const generation = this.generation;
     const scopes = [...this.scopes, ...extraScopes].join(' ');
     const { status, data } = await form('/oauth2/device', { client_id: CLIENT_ID, scopes });
+    if (generation !== this.generation) return this.state;
     if (status !== 200) {
       this.setState({ status: 'signed-out', error: data.message || `Twitch answered ${status}` });
       return this.state;
@@ -168,8 +190,18 @@ class TwitchAccount {
     const back = (error: string) =>
       this.setState({ status: this.token ? 'signed-in' : 'signed-out', login: this.token?.login, error });
 
+    const schedule = () => {
+      this.pendingTimer = setTimeout(() => {
+        void poll().catch(() => {
+          if (generation !== this.generation || this.state.status !== 'pending') return;
+          back(process.platform === 'linux'
+            ? 'Could not finish Twitch sign-in. Check your connection, install secret-tool and unlock your keyring, then try again.'
+            : 'Could not finish Twitch sign-in. Check your connection and password store, then try again.');
+        });
+      }, interval);
+    };
     const poll = async () => {
-      if (this.state.status !== 'pending') return;
+      if (generation !== this.generation || this.state.status !== 'pending') return;
       if (Date.now() > deadline) return back('The code expired. Try again.');
       const r = await form('/oauth2/token', {
         client_id: CLIENT_ID,
@@ -177,14 +209,18 @@ class TwitchAccount {
         device_code: data.device_code,
         grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
       }).catch(() => ({ status: 0, data: {} as any }));
+      if (generation !== this.generation || this.state.status !== 'pending') return;
       if (r.status === 200 && r.data.access_token) {
         const info = await validate(r.data.access_token);
+        if (generation !== this.generation || this.state.status !== 'pending') return;
         const refusal = info ? this.accept(info.login) : 'Twitch did not accept the sign-in.';
         if (refusal) {
           await form('/oauth2/revoke', { client_id: CLIENT_ID, token: r.data.access_token }).catch(() => {});
           return back(refusal);
         }
-        if (await this.store(r.data.access_token, r.data.refresh_token)) {
+        const saved = await this.store(r.data.access_token, r.data.refresh_token, generation);
+        if (generation !== this.generation) return;
+        if (saved) {
           return this.setState({ status: 'signed-in', login: this.token!.login });
         }
         return back('Twitch did not accept the sign-in.');
@@ -194,9 +230,9 @@ class TwitchAccount {
       else if (msg && msg !== 'authorization_pending') {
         return back(msg === 'access_denied' ? 'Sign-in was declined.' : msg);
       }
-      this.pendingTimer = setTimeout(poll, interval);
+      schedule();
     };
-    this.pendingTimer = setTimeout(poll, interval);
+    schedule();
     return this.state;
   };
 
@@ -209,12 +245,16 @@ class TwitchAccount {
 
   signOut = async (announce = true): Promise<void> => {
     clearTimeout(this.pendingTimer);
-    if (this.token) {
-      await form('/oauth2/revoke', { client_id: CLIENT_ID, token: this.token.accessToken }).catch(() => {});
-    }
+    const generation = ++this.generation;
+    const previous = this.token;
     this.token = null;
-    await deleteSecret(this.account);
-    if (announce) this.setState({ status: 'signed-out' });
+    this.refreshing = null;
+    this.storage = this.storage.then(() => deleteSecret(this.account));
+    await Promise.all([
+      this.storage,
+      previous && form('/oauth2/revoke', { client_id: CLIENT_ID, token: previous.accessToken }).catch(() => {}),
+    ]);
+    if (announce && generation === this.generation && !this.token) this.setState({ status: 'signed-out' });
   };
 
   /** Calls the Twitch API as this account, refreshing the sign-in once if needed. */

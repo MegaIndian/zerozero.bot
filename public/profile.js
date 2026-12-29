@@ -44,6 +44,14 @@
   };
 
   function apply(s) {
+    const sameFeatures = state && state.active === s.active && state.label === s.label &&
+      state.newFeaturesOn === s.newFeaturesOn && JSON.stringify(state.features) === JSON.stringify(s.features);
+    // The embedded editor stays loaded when its panel closes.
+    const editor = $('overlays-frame');
+    const multiple = profile => profile.features.some(f => f.id === 'overlayPresets' && f.on);
+    if (editor?.getAttribute('src') && state && multiple(state) !== multiple(s)) {
+      editor.contentWindow.location.reload();
+    }
     state = s;
     window.setPluginsEnabled?.(s.features.some(f => f.id === 'plugins' && f.on));
     if ($('open-studio-tools')) $('open-studio-tools').hidden = !mainDesk || !s.features.some(f => f.id === 'studioTools' && f.on);
@@ -54,11 +62,12 @@
       const control = $('open-' + buttonId);
       if (control) control.hidden = !enabled(feature);
     }
-    if (!enabled('forbidden') && $('forbidden')?.open) $('forbidden').close();
     if (typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
       window.dispatchEvent(new CustomEvent('chat-tools', { detail: { enabled: window.chatToolsEnabled, profile: s.active } }));
       window.dispatchEvent(new CustomEvent('rehearsal-enabled', { detail: { enabled: enabled('rehearsal') } }));
     }
+    if (!enabled('forbidden') && $('forbidden')?.open) $('forbidden').close();
+    if (typeof chatPace !== "undefined") chatPace.setRate(!onStream && s.features.some(f => f.id === 'chatPace' && f.on) ? s.chatRate : 0);
     document.body.dataset.profile = s.isDefault ? 'stream' : 'other';
     const off = s.features.filter((f) => !f.on && FEATURE_SELECTORS[f.id]).map((f) => FEATURE_SELECTORS[f.id]);
     let style = $('zzb-feature-style');
@@ -73,7 +82,11 @@
     }
     const base = document.title.replace(/^\[[^\]]*\] /, '');
     document.title = s.isDefault ? base : `[${s.label}] ${base}`;
-    if ($('pf-features-dlg').open) renderFeatures();
+    if ($('pf-features-dlg').open) {
+      const speed = $('pf-features').querySelector('select');
+      if (sameFeatures && speed) speed.value = String(s.chatRate);
+      else renderFeatures();
+    }
   }
 
   async function call(path, body) {
@@ -252,9 +265,24 @@
       if (isNew) r.append(el('span', { className: 'live-tag', textContent: 'NEW' }));
       return r;
     };
+    const speed = el('select', {}, ...(state.chatRates || []).map(rate => el('option', { value: rate, textContent: String(rate), selected: rate === state.chatRate })));
+    speed.onchange = async () => {
+      try {
+        apply(await call('/api/profiles/chat-rate', { rate: Number(speed.value) }));
+        $('pf-features-error').hidden = true;
+      } catch (err) {
+        speed.value = String(state.chatRate);
+        $('pf-features-error').textContent = err.message;
+        $('pf-features-error').hidden = false;
+      }
+    };
     $('pf-features').replaceChildren(
-      ...state.features.filter(f => f.id !== 'workspaces' || $('open-workspaces'))
-        .map((f) => row(f.on, f.label, (on) => call('/api/profiles/feature', { profile: state.active, feature: f.id, on }), f.stage === 'new')),
+      ...state.features.filter(f => f.id !== 'workspaces' || $('open-workspaces')).flatMap((f) => {
+        const toggle = row(f.on, f.label, (on) => call('/api/profiles/feature', { profile: state.active, feature: f.id, on }), f.stage === 'new');
+        if (f.id !== 'chatPace' || !f.on) return [toggle];
+        return [toggle, el('label', { className: 'pf-row' }, 'Target messages per minute', speed),
+          el('p', { className: 'hint', textContent: 'Quiet chat appears immediately. During bursts, chat speeds up as needed to stay within two seconds of live.' })];
+      }),
       el('hr'),
       row(state.newFeaturesOn, 'Turn on new features as they arrive', (on) => call('/api/profiles/update', { id: state.active, newFeaturesOn: on })),
     );

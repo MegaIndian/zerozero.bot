@@ -27,6 +27,17 @@
     .box.light { background: rgba(255,255,255,.88); text-shadow: none; }
     .box.accent { background: #346bf1; text-shadow: none; }
 
+    #spotlight {
+      position: fixed; bottom: 7%; left: 50%; transform: translateX(-50%);
+      width: max-content; max-width: 86%; box-sizing: border-box; padding: .6em .9em;
+      border-radius: .5em; background: rgba(15,17,25,.95); border-left: .18em solid var(--accent);
+      font-size: clamp(16px, 2.2vw, 48px); font-weight: 550; overflow-wrap: anywhere;
+      box-shadow: 0 .2em .9em #0004;
+    }
+    #spotlight b { display: block; font-size: .72em; color: var(--accent); margin-bottom: .25em; }
+    #spotlight span { white-space: pre-wrap; }
+    @keyframes arrive { from { opacity: 0; transform: translate(-56%, .5em); } }
+
     #alert {
       position: fixed; left: 50%; top: 14%; transform: translateX(-50%);
       min-width: 520px; max-width: 1300px; padding: 28px 48px; border-radius: 22px; text-align: center;
@@ -56,6 +67,7 @@
   </style>
 </head>
 <body>
+  <div id="spotlight" hidden><b dir="auto"></b><span dir="auto"></span></div>
   <div id="grid"></div>
   <div id="alert"><div class="emoji"></div><div class="text"></div></div>
   <div id="mic" role="status" hidden>🎙 MIC MUTED</div>

@@ -109,32 +109,62 @@ public static class ZzbKeys {
     if (!title.StartsWith("Minecraft", StringComparison.OrdinalIgnoreCase) || Array.IndexOf(others, proc) >= 0)
       throw new Exception("Minecraft isn't the window in front (" + (title == "" ? proc : title) + " is), so nothing was typed.");
   }
-  static void Press(int mods, int vk, int hold) {
+  static volatile bool stopping;
+  static void Guard(string target) {
+    if (stopping) throw new Exception("Cancelled.");
+    if (target == null) return;
+    string title;
+    string proc = Front(out title);
+    if (String.IsNullOrEmpty(target) || !String.Equals(proc, target, StringComparison.OrdinalIgnoreCase)
+        || (proc + " " + title).IndexOf("zerozero.bot", StringComparison.OrdinalIgnoreCase) >= 0)
+      throw new Exception("The selected process is not in front.");
+  }
+  static void Press(int mods, int vk, int hold, string target = null) {
     int[] m = new int[] { 0x11, 0x12, 0x10 };
+    List<int> held = new List<int>();
     try {
-      for (int i = 0; i < 3; i++) if ((mods & (1 << i)) != 0) Key(m[i], false);
-      Key(vk, false);
-      Thread.Sleep(hold);
+      for (int i = 0; i < 3; i++) if ((mods & (1 << i)) != 0) {
+        Guard(target); Key(m[i], false); held.Add(m[i]);
+      }
+      Guard(target); Key(vk, false); held.Add(vk);
+      for (int left = hold; left > 0; left -= 20) {
+        Thread.Sleep(Math.Min(left, 20));
+        Guard(target);
+      }
     } finally {
-      Key(vk, true);
-      for (int i = 2; i >= 0; i--) if ((mods & (1 << i)) != 0) Key(m[i], true);
+      bool failed = false;
+      for (int i = held.Count - 1; i >= 0; i--) try { Key(held[i], true); } catch { failed = true; }
+      if (failed) throw new Exception("Windows blocked key release.");
     }
   }
   public static void Run() {
     Console.WriteLine("ready");
-    string line;
-    while ((line = Console.In.ReadLine()) != null) {
+    // Closing stdin interrupts a hold without killing the process before key-up.
+    var input = new System.Collections.Concurrent.BlockingCollection<string>();
+    Thread reader = new Thread(() => {
+      try {
+        string value;
+        while ((value = Console.In.ReadLine()) != null) input.Add(value);
+      } finally { stopping = true; input.CompleteAdding(); }
+    });
+    reader.IsBackground = true;
+    reader.Start();
+    foreach (string line in input.GetConsumingEnumerable()) {
+      if (stopping) break;
       string[] p = line.Split(' ');
       if (p.Length < 2) continue;
       try {
         string answer = "";
         if (p[0] == "key") { Check(Un(p[5])); Press(int.Parse(p[2]), int.Parse(p[3]), int.Parse(p[4])); }
+        else if (p[0] == "focus") Guard(Un(p[2]));
+        else if (p[0] == "target") Press(int.Parse(p[2]), int.Parse(p[3]), int.Parse(p[4]), Un(p[5]));
         else if (p[0] == "chat") {
           CheckMinecraft();
           Press(0, 0x54, 40); Thread.Sleep(180);
           CheckMinecraft();
-          foreach (char c in Un(p[2])) { Send(0, c, 4); Send(0, c, 6); }
+          foreach (char c in Un(p[2])) { Guard(null); CheckMinecraft(); Send(0, c, 4); Send(0, c, 6); }
           Thread.Sleep(60);
+          CheckMinecraft();
           Press(0, 0x0d, 40);
         }
         else if (p[0] == "windows") {
@@ -207,7 +237,7 @@ export function warmUp(): void {
 function stopHelper(child: ChildProcess): void {
   if (helper === child) helper = null;
   child.stdin!.end();
-  giveUp(child, 'Switched off.');
+  // Resolve pending presses only after the helper releases the keys and exits.
   setTimeout(() => { if (child.exitCode === null) child.kill(); }, 7000).unref();
 }
 export function stopPressing(): void {
@@ -259,13 +289,19 @@ async function checkFront(window: string, game = false): Promise<void> {
 
 // ---------- what voice actions use ----------
 
+export async function checkTarget(processName: string): Promise<void> {
+  if (process.platform !== 'win32' || !processName) throw new Error('Targeted macros need a Windows process.');
+  await ask('focus', [b64(processName)]);
+}
+
 /** Holds the key for `holdMs` (games often miss anything shorter than a frame or two). A Mac always taps it. */
-export async function pressKey(combo: Combo, holdMs: number, window: string): Promise<void> {
+export async function pressKey(combo: Combo, holdMs: number, window: string, strict = false): Promise<void> {
+  if (strict && (process.platform !== 'win32' || !window)) throw new Error('Targeted macros need a Windows process.');
   const k = PRESS_KEYS[combo.key];
   const hold = Math.min(Math.max(Math.round(holdMs) || 60, 40), 5000);
   if (process.platform === 'win32') {
     const mods = (combo.ctrl ? 1 : 0) | (combo.alt ? 2 : 0) | (combo.shift ? 4 : 0);
-    await ask('key', [mods, k.vk, hold, b64(window)]);
+    await ask(strict ? 'target' : 'key', [mods, k.vk, hold, b64(window)]);
     return;
   }
   await checkFront(window);

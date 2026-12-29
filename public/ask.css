@@ -1,7 +1,8 @@
 /* Ask AI window and the AI rows in chat. Uses the app's colour tokens, with
    fallbacks so it also looks right on the older stylesheet. */
-#ask-ai .ask-form { display: flex; gap: 8px; margin-bottom: 10px; }
-#ask-ai .ask-form input { margin: 0; flex: 1; }
+#ask-ai [hidden] { display: none; }
+#ask-ai .speech-form, #ask-ai .ask-form { display: flex; gap: 8px; margin-bottom: 10px; }
+#ask-ai .speech-form input, #ask-ai .ask-form input { margin: 0; flex: 1; }
 #ask-ai .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 #ask-ai .chip {
   font-size: 12px; padding: 4px 10px; border-radius: 999px; cursor: pointer;

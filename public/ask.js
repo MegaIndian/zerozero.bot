@@ -26,7 +26,6 @@
   function showAsk(ev) {
     if (!chat) return;
     let row = rows.get(ev.id);
-    const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
     if (!row) {
       row = el('div');
       rows.set(ev.id, row);
@@ -43,7 +42,7 @@
       el('span', { className: 'q', textContent: ` asked: ${ev.question}` }),
       el('span', { className: 'a', textContent: ev.status === 'thinking' ? 'Thinking…' : ev.answer || '' }),
     );
-    if (nearBottom || overlay) chat.scrollTop = chat.scrollHeight;
+    followIncoming();
   }
   // Uses app.js's event stream: a second EventSource per page uses up the browser's
   // 6 connections per host with three windows open, and then every request hangs.
@@ -75,6 +74,12 @@
     <div class="dlg-head"><h2>Ask AI</h2><button type="button" data-close aria-label="Close">✕</button></div>
     <p class="hint">Answers come from the viewer counts and chat this app saves on your computer while it runs.</p>
     <form class="ask-form"><input name="q" maxlength="500" autocomplete="off" placeholder="What was my viewer count at 9 PM?"><button class="primary">Ask</button></form>
+    <details data-speech hidden>
+      <summary>Search live transcripts</summary>
+      <p class="hint" data-coverage></p>
+      <form class="speech-form"><input name="question" required maxlength="500" placeholder="How many times did Zero say 'hello'?"><button>Search</button></form>
+      <p data-speech-result></p>
+    </details>
     <div class="chips"></div>
     <div class="answer" hidden></div>
     <div class="built" hidden></div>
@@ -87,8 +92,17 @@
       <summary>AI model</summary>
       <form class="provider">
         <div class="choice">
+          <label class="check" data-codex hidden><input type="radio" name="provider" value="codex"> ChatGPT through Codex</label>
           <label class="check"><input type="radio" name="provider" value="anthropic"> Claude (your Anthropic API key)</label>
           <label class="check"><input type="radio" name="provider" value="local"> Model server (Ollama, LM Studio or compatible)</label>
+        </div>
+        <div data-for="codex" hidden>
+          <p class="hint">Requires Codex CLI. Sign in once per profile, then choose Use this model. Your computer's password store keeps you signed in after restarts. Sign out here to remove this profile's sign-in. Your ChatGPT limits apply. This overrides the Predictions model too. Questions, requested stats, relevant speech and enabled prediction context go to OpenAI. Chat cannot build with Codex.</p>
+          <button type="button" data-auth="login">Sign in with ChatGPT</button>
+          <button type="button" data-auth="status">Check sign-in</button>
+          <button type="button" data-auth="logout">Sign out</button>
+          <a data-login hidden target="_blank" rel="noopener noreferrer">Continue sign-in in your browser</a>
+          <p data-auth-status role="status"></p>
         </div>
         <div data-for="anthropic">
           <p class="hint">Uses Claude with your own key from <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. It is kept in your computer's password store, never in a file, and this page never sees it again.</p>
@@ -112,8 +126,14 @@
       </form>
     </details>
     <details>
-      <summary>!ask in chat and MCP permissions</summary>
+      <summary>Chat commands, transcripts and MCP permissions</summary>
       <form class="settings">
+        <fieldset data-questions hidden><legend>Live Twitch transcripts</legend>
+          <p class="hint">Connect as the channel owner. In Voice, turn on your microphone and Save what I say. That also saves offline speech locally. Only new live speech can be searched here. Use Voice to set retention or delete recordings.</p>
+          <label class="check"><input type="checkbox" name="indexSpeech"> Include new live speech in transcript searches</label>
+          <label class="check"><input type="checkbox" name="publicQuestions"> Let !? and !question post transcript excerpts and counts publicly on Twitch</label>
+          <p class="hint">Public replies also require posting below. Both commands share the audience and rate limits with !ask. Counts run locally. Other searches send up to 12 excerpts to ChatGPT. Anyone on the mic may be quoted.</p>
+        </fieldset>
         <label class="check"><input type="checkbox" name="chatCommand"> Let viewers ask in chat</label>
         <div class="grid">
           <label>Command<input name="command" maxlength="20"></label>
@@ -124,6 +144,23 @@
         <label class="check"><input type="checkbox" name="replyInTwitchChat"> Also post answers in Twitch chat</label>
         <p class="status" data-twitch-status></p>
         <label class="check"><input type="checkbox" name="saveChat"> Save chat on this computer (needed for chat questions)</label>
+        <fieldset>
+          <legend>Approved speech</legend>
+          <p class="hint" data-speech-status></p>
+          <label class="check"><input type="checkbox" name="appSpeech"> Search approved speech in Ask AI</label>
+          <label class="check"><input type="checkbox" name="viewerSpeech"> Let viewers search approved speech with !ask</label>
+          <p class="hint">Only approve times you checked against a public broadcast on this channel. Leave out breaks, muted speech and private audio. Older recordings have no channel tags. Matches go to your selected AI provider and viewer answers can appear in public.</p>
+          <label>Channel<select data-speech-channel></select></label>
+          <div class="grid">
+            <label>Public from (local time)<input type="datetime-local" step="1" data-speech-start></label>
+            <label>Until (local time)<input type="datetime-local" step="1" data-speech-end></label>
+          </div>
+          <button type="button" data-add-speech>Add public range</button>
+          <label>Approved ranges in UTC (remove a line to revoke it, then save)
+            <textarea name="speechRanges" rows="4" maxlength="8192" spellcheck="false" placeholder="twitch example 2026-01-01T18:00:00Z 2026-01-01T19:00:00Z"></textarea>
+          </label>
+          <p class="hint">Save settings below. Try "What did you say about the final boss?" or "speech: final boss".</p>
+        </fieldset>
         <label>Who can have it build commands from chat<select name="chatBuilders"><option value="streamer">Only me</option><option value="mods">Me and my mods</option><option value="nobody">Nobody (only in this window)</option></select></label>
         <p class="hint">Chat questions cannot control OBS. MCP apps can read stream statistics and saved chat by default.</p>
         <label class="check"><input type="checkbox" name="mcpCanBuild"> Let local MCP clients build commands, timers, overlays and automation drafts</label>
@@ -267,6 +304,11 @@
     $('[data-remove-key]').hidden = s.keySource !== 'password store';
     $('details[data-key]').open = !s.ready;
     const pf = providerForm;
+    $('[data-codex]').hidden = !s.codexEnabled && s.settings.provider !== 'codex';
+    $('[data-auth-status]').textContent = s.codexReady ? 'Signed in with ChatGPT for this profile.'
+      : s.codexProblem || (s.codexChecked ? 'Signed out for this profile.' : 'Click Check sign-in to check this profile.');
+    $('[data-questions]').hidden = $('[data-speech]').hidden = !s.questionsEnabled;
+    $('[data-coverage]').textContent = (s.speechChannel ? 'Saved speech for ' + s.speechChannel + ' may be partial. Speakers are unknown. ' : '') + s.recording;
     pf.provider.value = s.settings.provider;
     pf.model.value = s.settings.model;
     pf.localUrl.value = s.settings.localUrl;
@@ -275,7 +317,17 @@
     warnRemote();
     showProvider();
     const f = settingsForm;
-    for (const k of ['chatCommand', 'replyInTwitchChat', 'saveChat', 'mcpCanBuild', 'mcpCanControlObs']) f[k].checked = !!s.settings[k];
+    const channels = $('[data-speech-channel]');
+    channels.replaceChildren();
+    for (const platform of ['twitch', 'youtube']) {
+      const name = s.speechChannels?.[platform];
+      if (name) channels.add(new Option(platform + ' ' + name));
+    }
+    $('[data-add-speech]').disabled = !channels.length;
+    $('[data-speech-status]').textContent = !s.speechEnabled ? 'Turn on Ask AI about approved speech in your profile first.' :
+      !channels.length ? 'Set a Twitch channel or YouTube channel handle or ID first.' : '';
+    f.speechRanges.value = s.settings.speechRanges || '';
+    for (const k of ['indexSpeech', 'publicQuestions', 'appSpeech', 'viewerSpeech', 'chatCommand', 'replyInTwitchChat', 'saveChat', 'mcpCanBuild', 'mcpCanControlObs']) f[k].checked = !!s.settings[k];
     syncMcp();
     for (const k of ['command', 'whoCanAsk', 'userCooldownSec', 'maxPerHour', 'chatBuilders']) f[k].value = s.settings[k];
     const tw = $('[data-twitch-status]');
@@ -294,6 +346,33 @@
   }
   const load = async () => render(await (await fetch('/api/ai')).json());
 
+  for (const button of dlg.querySelectorAll('[data-auth]')) button.onclick = async () => {
+    const link = $('[data-login]');
+    link.hidden = true;
+    link.removeAttribute('href');
+    button.disabled = true;
+    try {
+      const { authUrl, ...state } = await post('/api/ai/codex', { action: button.dataset.auth });
+      render({ ...status, ...state });
+      providerForm.provider.value = 'codex';
+      showProvider();
+      $('details[data-key]').open = true;
+      if (authUrl) {
+        $('[data-auth-status]').textContent = 'Finish in your browser, then click Check sign-in.';
+        link.href = authUrl;
+        link.hidden = false;
+      }
+    } catch (err) { $('[data-auth-status]').textContent = err.message; }
+    finally { button.disabled = false; }
+  };
+  $('.speech-form').onsubmit = async e => {
+    e.preventDefault();
+    const out = $('[data-speech-result]');
+    out.textContent = 'Searching…';
+    try { out.textContent = (await post('/api/ai/transcript', { question: e.target.question.value })).answer; }
+    catch (err) { out.textContent = err.message; }
+  };
+
   askForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const q = askForm.q.value.trim();
@@ -301,7 +380,7 @@
     answer.hidden = false;
     if (status && !status.ready) {
       answer.className = 'answer error';
-      answer.textContent = status.settings.provider === 'local' ? 'Choose a model and confirm its server under AI model first.' : 'Add your Anthropic API key under AI model first.';
+      answer.textContent = status.settings.provider === 'codex' ? 'Sign in with ChatGPT under AI model.' : status.settings.provider === 'local' ? 'Choose a model and confirm its server under AI model first.' : 'Add your Anthropic API key under AI model first.';
       $('details[data-key]').open = true;
       return;
     }
@@ -355,7 +434,8 @@
         })),
       });
       const s = status.settings;
-      out.textContent = s.provider === 'local'
+      out.textContent = s.provider === 'codex'
+        ? (status.ready ? 'Saved. Ask AI and Predictions use ChatGPT through Codex.' : 'Saved. Check your ChatGPT sign-in before using Codex.') : s.provider === 'local'
         ? (s.localModel ? `Ask AI and !ask now use ${s.localModel} on ${s.localUrl}.` : 'Saved, but pick a model first.')
         : `Ask AI and !ask now use ${s.model}.`;
       out.className = `status${status.ready ? ' good' : ''}`;
@@ -365,6 +445,22 @@
     }
   });
 
+  $('[data-add-speech]').onclick = () => {
+    const start = new Date($('[data-speech-start]').value);
+    const end = new Date($('[data-speech-end]').value);
+    const out = $('[data-settings-status]');
+    if (!(start < end && end <= Date.now() && end - start <= 86400000)) {
+      out.textContent = 'Choose up to 24 hours ending in the past.';
+      out.className = 'status';
+      return;
+    }
+    const utc = d => d.toISOString().replace('.000Z', 'Z');
+    const row = [$('[data-speech-channel]').value, utc(start), utc(end)].join(' ');
+    const box = settingsForm.speechRanges;
+    box.value = [box.value.trim(), row].filter(Boolean).join('\n');
+    out.textContent = 'Review the ranges and save settings.';
+  };
+
   settingsForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = settingsForm;
@@ -373,6 +469,12 @@
       render({
         ...status,
         ...(await post('/api/ai/settings', {
+          indexSpeech: f.indexSpeech.checked,
+          publicQuestions: f.publicQuestions.checked,
+          appSpeech: f.appSpeech.checked,
+          viewerSpeech: f.viewerSpeech.checked,
+          speechProfile: status.speechChannels.profile,
+          speechRanges: f.speechRanges.value.trim(),
           chatCommand: f.chatCommand.checked,
           replyInTwitchChat: f.replyInTwitchChat.checked,
           saveChat: f.saveChat.checked,

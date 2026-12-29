@@ -67,7 +67,7 @@
     <label>Font<select name="font"><option value="inherit">Default</option><option>Arial</option><option>Verdana</option><option>Georgia</option><option>monospace</option></select></label>
     <label><input type="checkbox" name="avatars"> Show profile pictures</label>
     <label><input type="checkbox" name="badges"> Show badges</label>
-    <label><input type="checkbox" name="compact"> Keep names and messages on one line when possible</label>
+    <label><input type="checkbox" name="compact"> Compact chat (hide avatars and reduce spacing)</label>
     <h3>Privacy and scrolling</h3>
     <label>Ignore people locally<input name="ignore" placeholder="Name, twitch:name, or ID added from a card"></label>
     <label>Hide messages containing<input name="hide" placeholder="Words or phrases separated by commas"></label>
@@ -646,7 +646,7 @@
   }
   function draw(col, rows) {
     const { feed, mirrors } = col;
-    const follow = !col.paused && (col.jump || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40);
+    const follow = !col.paused && (col.jump || feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 1);
     col.jump = false;
     const keep = new Set();
     let previous;

@@ -21,7 +21,7 @@
 - Twitch Predictions, and polls and titles on both platforms at once
 - Voice: live text of what you say, made on your own computer for free, saved as a transcript if you want. Say a word and something happens: “TNT” spawns TNT in Minecraft, “Minecraft” opens the game
 - AI auto-Predictions: the AI follows what you say and chat, then opens, locks and settles Predictions, and takes `!predict` ideas from viewers
-- Ask AI about your streams with Claude or your own local model, which can also build commands and alerts for you
+- Ask AI about your streams with ChatGPT through Codex, Claude or your own local model. Search live Twitch transcripts and optionally answer viewers
 - Profiles, like OBS, to switch between setups
 
 It's early (v0.1). [Try it](#download), tell us what breaks in [Issues](https://github.com/MegaIndian/zerozero.bot/issues), and see [CONTRIBUTING.md](CONTRIBUTING.md) if you'd like to help build it.
@@ -71,6 +71,9 @@ Your browser opens the chat screen. Click **Channels**, type your Twitch channel
 - **Live viewer counts** for each platform (and a total when both are live) sit in the top bar, refreshed every 30 seconds.
 - **Viewer graph:** click **Viewer graph** to see your viewers over the last N minutes, hours, days, weeks or months (presets 1h, 24h, 7d, 30d, 90d, 1y), with a **rolling average** over any window you pick (say, the last 7 days). Tiles show the rolling average right now, the average while live, the peak and total time live; filter by Twitch, YouTube or both; hover for exact values, or open the table. Counts are saved every 30 seconds while you're live and the app is open, in the app-data folder (`viewer-history/`, one small file per month). Offline time is left out of every average.
 - Scroll up to read back; a **New messages** button takes you back down.
+- **Pace busy chat** in **Profile → Features** lets you choose a target speed for this profile (60 messages per minute by default). Messages appear immediately when chat is quiet. During bursts, the chat window and its popout space messages out in order, speeding up as needed to stay within two seconds of live. Switch it off for instant delivery. Moderation, commands and on-stream overlays still run live.
+- **Show a selected chat message on stream** in **Profile → Features** adds an action to **People → Your buttons → New button**. Choose **Show on stream**, name the button, and copy the OBS Browser Source link into OBS. Pick a sound or None and set the number of seconds (0 keeps the message up until replaced). Hover a message in your chat and click your button. The next pick replaces it immediately. Use **Clear message from stream** in People to take it down early.
+  - For your own effect, choose **Custom sound**, select an audio file, preview it, and save the button. The original audio stays on this computer with the profile. Choose a new file to replace it.
 
 ### Advanced chat tools
 
@@ -155,13 +158,15 @@ Hover a message and two more things sit next to Time out and Ban. (A new feature
 - **Past timeouts and bans:** the same card says "Timed out twice, banned once in the past year". Click that line for the dates, lengths, reasons and which mod did it. It reads the [Activity](#activity-subs-gifts-follows-bans) list, so it knows only what happened while the app was open. On YouTube it says **Removed by a mod**, because YouTube doesn't tell the app whether it was a ban or a timeout.
 - **Your own buttons:** open **People** in the sidebar, then **+ New button**. Make up to 8. A button can:
   - **say something in Twitch chat**, like `Welcome in, {user}!`
+  - **post a saved Twitch command reply** with the selected viewer as both `{user}` and `{target}`. This uses the enabled command’s current wording and the button’s press count.
   - **time them out** for the length you pick, with a reason
   - **add a note** you write often, like `Warned about spoilers`
   - **change a [counter](#counters)** by 1
+- Choose **+ Add action** to run up to five actions in order. For example, add a private note, post a reminder, then time the viewer out for ten minutes. Put the timeout last. **Undo** only lifts the timeout. If an action fails, the button stops and tells you which actions already ran.
 - **Fill-ins:** `{user}` (the person you pressed it on), `{platform}`, `{channel}`, `{count}` (times pressed), `{random:a|b|c}`, and any counter, like `{deaths}`.
 - Your buttons work in one click. When chat is too narrow for them all (an OBS dock, or with a panel open), they and Note sit under **⋯**. Chat holds still while your mouse is on the buttons, so a new message can't move someone else under it.
 - **People → Notes** lists everyone you have a note on, with a search box.
-- The bot can't post in YouTube chat yet, so "say" buttons are greyed out on YouTube messages. The rest work there.
+- The bot can't post in YouTube chat yet, so buttons with a message or command reply are greyed out on YouTube messages. The rest work there.
 - **Only you see notes.** They never show on the overlay or in chat, and Ask AI can't read them.
 
 ### Other people's chats next to yours
@@ -273,6 +278,21 @@ green pear | fruit
 ```
 
 Event names can have up to 32 letters, digits, underscores or hyphens. Start with a letter or digit and leave the `@` out of the list. Each hit draws the next phrase immediately and pauses further hits for two seconds. Stopping the microphone ends the challenge. The profile keeps your list and interval for next time.
+### Triggers & Actions
+
+In **Profile → Features**, enable **Voice** and **Triggers & Actions**. Open **Voice** and turn on **Voice actions** and your microphone. Existing **When I say…** rules still work independently.
+
+1. Under **Actions**, save each step with a name. For example, make a counter increment, a buzzer, a viewer message, a wait and a key press. You can reuse all the original action types.
+2. In **Groups & macros**, add saved steps in order. Use the arrows to reorder them. **Dry run** shows the steps in **Run history** without doing anything. **Run** asks for confirmation and performs real actions. You have five seconds to switch windows for a keyboard test.
+3. In **Triggers**, choose a group, turn on **Enabled** and save. Match a whole word, phrase or list entry, count a word within a rolling time window, or react to a hidden word. Matching ignores case, accents and punctuation. Only final microphone sentences count. The bot skips repeated revisions and speech overlapping its own TTS. **Once per attempt** holds a trigger until **Rearm**, which also resets cooldowns and frequency counts.
+4. Save a **Word list / tag** with at least five different single words. These lists are separate from moderation. Under **Hidden word challenge & exclusions**, pick the list, enter any words to ignore and save. Exclusions apply to the new triggers and challenge only.
+5. Add the URL under **OBS viewer source** as an OBS Browser Source with audio enabled. Keep the preview out of the player's sight. **Start saved challenge** draws five random words. Every ten minutes the most frequent eligible word spoken in that interval joins them. At ten, the oldest leaves first. Empty intervals change nothing. Adjust the limits, choose random additions from the list or switch to manual additions. **Rearm** keeps the current list.
+
+During a challenge, only the local viewer source shows the active list and five-second violation notice. Anyone at the computer can open that URL. Voice hides its editor and logs, pauses live text, transcript saving and speech input to AI Predictions, and keeps a word-free run history. **End challenge** restores the ordinary view. Settings are saved per profile. Active attempts and run history stay in memory.
+
+For a Windows macro, combine key presses (including Ctrl, Alt or Shift), holds of 40–5000 ms and waits of up to 60 seconds. Set the same exact foreground process name on every key. Check game rules first. A failed step or wrong foreground process stops the sequence. Groups have up to 32 steps and skip overlapping runs. **Cancel run** interrupts waits and key holds. **Stop all voice actions** also ends the challenge and turns off voice actions. Neither undoes completed steps or recalls requests already sent. Chat cannot configure or supply steps, and there is no shell or script runner.
+
+**Moonshine Small Streaming (English, CPU)** is off by default in each profile. For the Windows stream-only desktop listener, follow the [local setup and benchmark guide](docs/moonshine-small.md). In the Stream profile, open **Voice > Microphone and speed**, read the performance warning and turn on **Use Moonshine Small Streaming**. Turning it off restores your previous speech model. The listener waits for OBS and a live channel. It sends partial text and finished lines to Voice. Only finished lines can enter saved speech when saving is on. If the model fails, listening stops. Check the local setup and toggle Voice off and on to retry, or turn off Small Streaming.
 
 ### AI auto-Predictions
 
@@ -347,6 +367,16 @@ Click **TTS**. Viewers get their message read out loud on your computer in two w
 - **Recent** shows every try: read, waiting (cooldown), not allowed, blocked, queue full.
 - Each profile keeps its own TTS settings (`tts.json` in that profile's app-data folder, never in this project folder). TTS is a new feature: it's on in **Test**; switch it on for **Stream** in **Profile → Features…**.
 
+### ChatGPT through Codex and Twitch transcript questions
+
+In **Profile → Features**, enable **Ask AI**, **ChatGPT through Codex**, **Voice** and **Twitch transcript questions**. The new features are available in Test and Beta. Recording and public answers start off.
+
+1. Have a compatible Codex CLI on your PATH (tested with the native Windows executable, 0.177.4). In **Ask AI → AI model**, select **ChatGPT through Codex**, click **Sign in with ChatGPT**, follow the browser link, then **Check sign-in** and **Use this model**. Codex saves your sign-in in the computer's password store and checks it when you restart or return to this profile with Codex selected. Each profile has its own sign-in, separate from your usual CLI. Switching models or closing the bot keeps it. **Sign out** removes it for this profile. Sign out before deleting a profile. If your session expires, sign in again. If the password store is unavailable, unlock it and click **Check sign-in** or retry **Sign out**. There is no file fallback.
+2. This selection also overrides the model in AI Predictions. Your ChatGPT plan and usage limits apply. The bot uses no API key or fallback model in this mode. If sign-in fails or you reach a limit, requests can fail. Automatic predictions can use your allowance quickly. Codex gets questions and requested bot data, including chat or recent speech for enabled predictions. Viewer questions have read-only stats access. Only requests in the app can build with Codex.
+3. Connect Twitch as the owner of the channel you are reading. In **Voice**, enable the microphone and **Save what I say**. This also saves offline speech locally. Choose how long to keep it. In **Ask AI → Chat commands and transcript settings**, enable indexing and save. Leave the app listening. Predictions can stay off.
+4. Try **Search live transcripts**. Type `count hello` or `How many times did Zero say 'hello'?`. Whole words are counted locally, ignoring case, over all retained, confirmed streams for this profile and Twitch account/channel. Counts describe the transcript. Speech recognition can miss words and the mic may include other people. Twitch checks about every 30 seconds, so the start, end and connection gaps can be missing. Older unmarked transcripts, hidden speech, detected bot TTS and unconfirmed lines are excluded. There is no VOD backfill.
+5. For public answers, enable both transcript replies and **Also post answers in Twitch chat**. Viewers can use `!? count hello` or `!question What happened in the dragon race?`. Both share the audience, cooldown and hourly limits with `!ask`. Other questions use keyword search and send up to 12 short matching excerpts to ChatGPT to select a dated quote. A missing match does not prove something never happened. Banned words and common private details are screened, but filters can miss sensitive speech. Only enable public answers if past indexed speech is safe to quote. Disable public replies to stop posting. Use **Voice** to delete saved speech. Deleting local history cannot recall messages already posted.
+
 ### Ask AI about your streams
 
 While it runs, the app saves your viewer counts (every 30 seconds while you're live) and your chat on your computer. Then you can just ask:
@@ -359,13 +389,22 @@ While it runs, the app saves your viewer counts (every 30 seconds while you're l
 Three ways to ask, all reading the same files:
 
 1. **Ask AI window.** Click **Ask AI**, open *AI model* and pick one:
+   - **ChatGPT through Codex** uses your own sign-in as described above.
    - **Claude:** run `npm install` once and paste your [Anthropic API key](https://console.anthropic.com/settings/keys). The key goes in your computer's password store (or set `ANTHROPIC_API_KEY`), never in a file here.
    - **Your own local model:** free, no key, and nothing leaves your computer. Start [Ollama](https://ollama.com) (`ollama pull qwen3:8b`), [LM Studio](https://lmstudio.ai) (Developer → Start Server), a llama.cpp server, Jan, or anything with an OpenAI-style API; choose it from the list (or type its address, even one on another computer on your network), click **Find models**, pick one and **Use this model**. Ask AI and `!ask` then use it, with the same tools as Claude. Pick a model that supports tool calling (Qwen 3, Llama 3.1+, Mistral Small); small models get more answers wrong.
-2. **`!ask` in chat.** Turn it on under Ask AI → *!ask in chat*. Viewers type `!ask what's the peak today?` and the answer appears in the chat window and the overlay. On Twitch it's also posted in chat, by the same account that answers chat commands. You choose who can ask (everyone, subs and up, or mods), a wait per viewer, and a limit per hour so the API bill stays predictable. Viewers can only ask about the stream; they can't change anything.
+2. **`!ask` in chat.** Turn it on under Ask AI → *Chat commands and transcript settings*. Viewers type `!ask what's the peak today?` and the answer appears in the chat window and the overlay. On Twitch it's also posted in chat, by the same account that answers chat commands. You choose who can ask (everyone, subs and up, or mods), a wait per viewer, and a limit per hour so the API bill stays predictable. Viewers can only ask about the stream; they can't change anything.
 3. **Any AI app, over MCP.** Claude Desktop, Claude Code and other local MCP clients can read stream statistics and saved chat by default. Building needs your permission. No AI key is needed in zerozero.bot for this connection.
    - While the app runs: `claude mcp add --transport http zerozero-bot http://127.0.0.1:4777/mcp`
    - Even when it's closed (reads the files directly): `node src/mcp-stdio.ts` as the server command. Ask AI → *Connect AI apps* shows the exact Claude Desktop config for your computer.
    - Apps that chat with a local model can connect the same way: in LM Studio, Program → Install → Edit `mcp.json` and add `{"mcpServers": {"zerozero-bot": {"url": "http://127.0.0.1:4777/mcp"}}}`; Jan, Msty, Open WebUI and other MCP apps take the same address or the `node src/mcp-stdio.ts` command. *Connect AI apps* shows the block to paste.
+
+#### Ask about something you said
+
+Turn on **Ask AI about approved speech** in your profile. In **Voice**, switch on the mic and **Save what I say** to record future speech. Saving works off air too. Forever keeps the files on this computer until you delete them or shorten retention.
+
+In **Ask AI** under **!ask in chat**, choose access for yourself and viewers separately. Both start off. Viewers also need the chat command enabled and must pass its usual permissions and limits. Select a configured channel, enter local start and end times for a completed public segment, click **Add public range**, then **Save settings**. Review the broadcast first. Exclude muted sections, breaks and anything private. Approval certifies that the recorded speech was public on that channel, including older lines without channel tags. The bot cannot verify the broadcast mix. Approve each platform separately. YouTube needs a channel ID or handle, not a video link. Remove a range and save to revoke access.
+
+Try `!ask what did you say about the final boss?` or type `speech: final boss` in Ask AI. Search uses exact topic words across up to 64 approved ranges of up to 24 hours each. It checks up to 64 UTC files, 8 MiB and 40,000 rows, newest days first. Large files can be skipped. It ignores expired lines and lines marked as overlapping the bot's text to speech. Older lines need 30 seconds of room before the end of a range. The selected model receives up to eight matches and picks up to two to quote with UTC timestamps. Speech recognition and selection can be wrong. Deleting recordings stops future lookup. It cannot recall replies or data already sent to a provider.
 
 #### It can build things too
 
@@ -436,6 +475,10 @@ Then click **Banned words** for the backup list. (A new feature: on in the Test 
 
 Click **Overlays** in the sidebar. Change how the chat overlay looks: the background (transparent, black or any colour), colours and size, and watch the live preview change. Press **Copy link** and paste it into an OBS Browser Source, at the width and height shown under the link.
 
+**Multiple chat overlays** is available in Test and Beta, or under **Profile > Features**. Your existing look starts as **Main**. Pick **New overlay** for a fresh design or **Duplicate** to start from the selected one. Give it a unique name, then switch between designs with the **Overlay** menu. Changes save automatically in this browser or app for this profile. **Rename**, **Remove** and **Back to default look** affect only the selected design. You must keep at least one.
+
+To show two chats at once, choose **Whose chat** for each design and copy each link into a separate OBS Browser Source. Links keep the settings you copied, even if you rename or remove a design. To update one source, paste its new link into that source. Older links still work.
+
 ### On stream: text and alerts
 
 Add one Browser Source in OBS: `http://127.0.0.1:4777/stage.html`, 1920 × 1080. Everything below shows there (transparent everywhere else), and updates without refreshing. `?only=alerts` or `?only=text` shows just one kind.
@@ -470,6 +513,7 @@ Click **OBS** in the sidebar. It works with the scenes and sources you made in O
 Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to switch between setups. Make as many as you like.
 
 - **What a profile holds:** your channels, chat commands, counters, your own chat buttons, other people's chats you added, timed messages, Ask AI settings, on-stream text and alerts, TTS settings, OBS hotkeys and the MIC MUTED box, and which features are on. Switching swaps all of that in place; there's no second app and nothing to restart. Every open page, including OBS docks and overlays, follows the switch.
+- **ChatGPT through Codex** has a separate sign-in for each profile. Duplicating a profile copies the model choice only.
 - **What every profile shares:** your sign-ins (Twitch, bot account, YouTube, API key), viewer history, saved chat, notes on people and the activity log.
 - **The menu:** pick a profile (✓ marks the one in use), **New…** (starts empty), **Duplicate…** (a copy of the one in use), **Rename…**, **Remove** (asks twice) and **Features…** (switch parts of the app on or off for this profile).
 - Two come ready-made: **Stream** (only features marked ready; can't be removed) and **Test** (new features switched on as they arrive). Any profile but Stream shows its name in orange so you always know where you are.
@@ -486,7 +530,7 @@ Like OBS profiles: one app, and a **Profile** menu at the top of the sidebar to 
 
 ## Privacy
 
-- Your channel names, viewer history, chat history and notes on people are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`, `activity/`, `stream-info/`, `people-notes.json`), and the transcript if you switch that on (`transcript/`), never in this project folder, and never uploaded. When you use Ask AI with Claude, only your question and the numbers or messages it looks up are sent to Anthropic. With a local model they go only to the server address you chose.
+- Your channel names, viewer history, chat history and notes on people are saved in your computer's app-data folder (`viewer-history/`, `chat-history/`, `activity/`, `stream-info/`, `people-notes.json`), and the transcript if you switch that on (`transcript/`), outside the project folder. ChatGPT through Codex receives the context described above. When you use Ask AI with Claude, only your question and the numbers or messages it looks up are sent to Anthropic. With a local model they go only to the server address you chose.
 - The app only listens on `127.0.0.1`, so nothing outside your computer can reach it.
 - No tracking or analytics of any kind.
 
@@ -516,3 +560,7 @@ Through the same public chat feed the YouTube website's chat box uses, so no Goo
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+### Stream-only desktop Voice on Windows
+
+For a dedicated Stream setup, launch the Node server with `ZZB_STREAM_VOICE=1` and `ZZB_LISTENER_EXE` set to the Electron executable. Turn Voice on in Stream. The desktop listener starts with the server. It uses the default microphone only after local OBS reports streaming and a configured Twitch login or YouTube handle confirms a live broadcast. Enable the authenticated OBS WebSocket server in OBS. This mode reads its local configuration for status only. It does not enable OBS controls. Closing OBS, losing confirmation or switching profiles stops listening. Startup and status checks can miss the first words. Saving and retention remain separate settings.

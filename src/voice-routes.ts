@@ -2,7 +2,7 @@
 // the feature is on; changes also need `allowedChange` (same origin, JSON).
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { deleteTranscript, heard, saveSaving, saveVoice, transcriptDays, transcriptText, voiceState } from './voice.ts';
-import { actionsState, deleteRule, dropWaiting, setActionsOn, testRule, upsertRule } from './voice-actions.ts';
+import { triggerState, viewerState, controlTriggers, stopAttempt, actionsState, deleteRule, setActionsOn, testRule, upsertRule } from './voice-actions.ts';
 import { listPrograms } from './programs.ts';
 import { openWindows, PRESS_KEYS } from './press-keys.ts';
 import { minecraftState, runOnServer, saveMinecraft } from './minecraft.ts';
@@ -22,6 +22,11 @@ export async function handleVoiceRoutes(req: IncomingMessage, res: ServerRespons
       switch (path) {
         case '/api/voice':
           return ok({ voice: voiceState(), actions: actionsState(), minecraft: minecraftState(), keys: Object.keys(PRESS_KEYS) });
+        case '/api/voice/triggers':
+          return ok(triggerState(url.searchParams.has('edit')));
+        case '/api/voice/viewer':
+          res.setHeader('Cache-Control', 'no-store');
+          return ok(viewerState());
         case '/api/voice/programs':
           return ok({ programs: await listPrograms() });
         case '/api/voice/windows':
@@ -45,10 +50,12 @@ export async function handleVoiceRoutes(req: IncomingMessage, res: ServerRespons
     }
     const body = JSON.parse((await readBody()) || '{}');
     switch (path) {
+      case '/api/voice/triggers':
+        return ok(await controlTriggers(body));
       case '/api/voice/heard':
         return ok(heard(body));
       case '/api/voice/settings':
-        if (body.on === false) dropWaiting();
+        if (body.on === false) stopAttempt();
         return ok(await saveVoice(body));
       case '/api/voice/saving':
         return ok(await saveSaving(body));

@@ -34,10 +34,13 @@ const MAX_MESSAGES = 500;
 
 let stickToBottom = true;
 let followPosition = null;
+let scrollRemainder = 0;
 function followLatest() {
   chat.scrollTop = chat.scrollHeight;
   followPosition = chat.scrollTop;
   stickToBottom = true;
+  scrollRemainder = 0;
+  chat.classList.remove('reading');
   resume.hidden = true;
 }
 
@@ -271,14 +274,11 @@ function renderMessage(msg) {
 let measureCtx;
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
 const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
-// The desktop layout hides the separator entirely. Measuring offscreen names
-// there would force the browser to lay out every virtualized message.
-const wideChat = matchMedia('(min-width: 721px)');
-const stackedNames = () => wideChat.matches && document.body.classList.contains('stream-desk') && !document.body.classList.contains('ct-compact');
 function namePull(user) {
-  if (stackedNames()) return null;
   const sep = user.nextElementSibling;
   if (!sep?.classList.contains('sep')) return null;
+  // Don't force layout of older rows skipped by content-visibility: auto.
+  if (user.checkVisibility && !user.checkVisibility({ contentVisibilityAuto: true })) return null;
   // The exact width: clientWidth is rounded, which can count a letter that isn't drawn.
   const box = user.getBoundingClientRect().width;
   const text = user.firstChild;
@@ -306,7 +306,6 @@ const setPull = (fit) => {
 const fitName = (user) => setPull(namePull(user));
 // Measure every row first, then move the colons, so the page is laid out once, not once per row.
 const fitNames = () => {
-  if (stackedNames()) return;
   const fits = Array.from(chat.querySelectorAll('.msg .head .user'), namePull);
   fits.forEach(setPull);
 };
@@ -360,23 +359,41 @@ let layoutFrame = 0;
 function layoutMessages() {
   layoutFrame = 0;
   const rows = newRows.splice(0);
+  // Keep the row being read fixed when older messages expire from the buffer.
+  // Browser scroll anchoring alone can drift as virtualized rows change height.
+  let anchor, top;
+  if (!overlay && (!stickToBottom || window.chatScrollPaused) && chat.childElementCount > MAX_MESSAGES) {
+    const box = chat.getBoundingClientRect();
+    anchor = document.elementsFromPoint(box.left + box.width / 2, box.top + 24)
+      .find(el => el.parentNode === chat);
+    top = anchor?.getBoundingClientRect().top;
+  }
   // Count per chat so a busy friend's chat never pushes yours out.
   for (const id of new Set(rows.map(row => row.dataset.chat))) {
     const same = chat.querySelectorAll(id ? `:scope > [data-chat="${CSS.escape(id)}"]` : ':scope > :not([data-chat])');
     for (let i = 0; i < same.length - MAX_MESSAGES; i++) same[i].remove();
   }
   const fits = [];
-  const measure = !stackedNames();
   let visible = false;
   for (const row of rows) {
     if (row.parentNode !== chat || getComputedStyle(row).display === 'none') continue;
     visible = true;
-    if (!measure) break;
     const user = row.querySelector('.head .user');
     if (user) fits.push(namePull(user));
   }
   fits.forEach(setPull);
+  if (anchor?.isConnected) {
+    // Keep fractional pixels from accumulating over many single-row removals.
+    const target = chat.scrollTop + anchor.getBoundingClientRect().top - top + scrollRemainder;
+    chat.scrollTop = target;
+    scrollRemainder = Math.abs(target - chat.scrollTop) < 1 ? target - chat.scrollTop : 0;
+  } else scrollRemainder = 0;
   if (!visible) return;
+  followIncoming();
+}
+
+// Chat, commands, activity and Ask all respect the same scroll position.
+function followIncoming() {
   // Keep the controls under the pointer while the moderator is choosing an action.
   if (overlay || (stickToBottom && !window.chatScrollPaused && !chat.querySelector('#mod-tools:hover'))) followLatest();
   else resume.hidden = false;
@@ -390,14 +407,22 @@ function addMessage(msg, from = null) {
   else if (msg.hidden) row.dataset.chat = from.id;
   else from.mark(row);
   chat.appendChild(row);
-  if (!layoutFrame) layoutFrame = requestAnimationFrame(layoutMessages);
   if (!overlay && !popout && !params.has('chat') && !msg.hidden) {
     const detail = { row, msg, from };
     window.chatRowData?.set(row, detail);
     window.dispatchEvent(new CustomEvent('chat-row', { detail }));
   }
   if (!from && !msg.hidden) window.pluginChatRow?.(row, msg);
-  newRows.push(row);
+  if (liveChat && !onStream) chatPace.add(row);
+  else revealRows([row]);
+}
+
+let liveChat = false;
+const chatPace = createChatPace(revealRows);
+function revealRows(rows) {
+  for (const row of rows) row.hidden = false;
+  if (!layoutFrame) layoutFrame = requestAnimationFrame(layoutMessages);
+  newRows.push(...rows);
   if (newRows.length >= 256) {
     cancelAnimationFrame(layoutFrame);
     layoutMessages();
@@ -449,7 +474,9 @@ chat.addEventListener('scroll', () => {
   const following = chat.scrollTop === followPosition;
   followPosition = null;
   if (following) return;
-  stickToBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+  // Allow fractional pixel rounding only. A single line back means reading.
+  stickToBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight <= 1;
+  chat.classList.toggle('reading', !stickToBottom);
   if (stickToBottom) resume.hidden = true;
 });
 resume.addEventListener('click', () => {
@@ -491,7 +518,8 @@ function connect() {
   events.onopen = () => window.dispatchEvent(new Event('chat-replay'));
   events.onmessage = (e) => {
     const ev = JSON.parse(e.data);
-    if (ev.type === 'chat') addMessage(ev);
+    if (ev.type === 'chat-live') liveChat = true;
+    else if (ev.type === 'chat') addMessage(ev);
     else if (ev.type === 'status') setStatus(ev);
     else if (ev.type === 'viewers') setViewers(ev);
     else if (ev.type === 'moderation') applyModeration(ev);
@@ -499,6 +527,8 @@ function connect() {
   };
   events.onerror = () => {
     window.dispatchEvent(new Event('zzb-disconnected'));
+    liveChat = false;
+    chatPace.flush();
     for (const p of ['twitch', 'youtube']) {
       setStatus({ platform: p, state: 'error', detail: 'app not running' });
     }
@@ -528,6 +558,7 @@ form.addEventListener('submit', async (e) => {
       tiktokChannel: form.tiktokChannel?.checked ? 'tikfinity' : '',
     }),
   });
+  chatPace.flush();
   for (const row of chat.querySelectorAll(':scope > :not([data-chat])')) row.remove();
   showEmpty();
   window.dispatchEvent(new CustomEvent('chat-settings', { detail: await fetch('/api/settings').then(r => r.json()) }));

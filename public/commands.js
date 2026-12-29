@@ -17,7 +17,6 @@
   };
   function addCommandLine(ev) {
     if (!chat) return;
-    const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
     const row = document.createElement('div');
     row.className = `cmd-line ${ev.result}`;
     const time = document.createElement('span');
@@ -44,7 +43,7 @@
     }
     chat.querySelector('.empty')?.remove();
     chat.append(row);
-    if (nearBottom && !chat.querySelector('#mod-tools:hover')) chat.scrollTop = chat.scrollHeight;
+    followIncoming();
   }
 
   if (overlay) return; // the on-stream overlay shows chat only
@@ -509,7 +508,7 @@
       return;
     }
     if (target === 'counters' || tab === 'counters') tab = target;
-    showError('');
+    showError(auth.error || botAuth.error || '');
     editing = null;
     editingTimer = null;
     editingCounter = null;

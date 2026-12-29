@@ -1,8 +1,8 @@
 // Voice window: live text of what you say, saving it, and "When I say…" voice actions.
 // Self-contained like ask.js: adds its own menu item, side panel and styles.
 //
-// Speech becomes text here, in this window, on this computer (stt-worker.js). Audio never
-// leaves it. Text goes to the app while a sentence is still being said: every third of a
+// Speech becomes text in the local worker or the desktop listener helper. Audio stays local.
+// Text goes to the app while a sentence is still being said: every third of a
 // second or so ('talking'), at the first short pause ('pause') and when it is over ('final').
 (() => {
   const page = new URLSearchParams(location.search);
@@ -70,10 +70,15 @@
           <option value="tiny">Whisper tiny (English), ~40 MB</option>
         </select></label>
       </div>
-      <p class="hint">The speech library (jsDelivr) and model (Hugging Face) download once, the first time. Use headphones if anything else talks out loud: game sound, friends, or donations read out by another app are heard as you, and could set off a voice action.</p>
+      <div data-small-box hidden>
+        <p id="vo-small-warning">Live transcription uses CPU and RAM. On a busy PC, your game may stutter or OBS may skip frames. Try it before going live. Turn it off to return to your previous speech model.</p>
+        <label class="toggle"><input type="checkbox" name="useMoonshineSmall" aria-describedby="vo-small-warning"><span class="switch" aria-hidden="true"></span> Use Moonshine Small Streaming</label>
+      </div>
+      <p class="hint">Small Streaming needs the local Windows setup in the README. For other models the speech library (jsDelivr) and model (Hugging Face) download once, the first time. Use headphones if anything else talks out loud: game sound, friends, or donations read out by another app are heard as you, and could set off a voice action.</p>
     </details>
 
-    <section class="vo-part">
+    <section class="vo-part" data-triggers hidden></section>
+    <section class="vo-part" data-legacy>
       <h3>When I say…</h3>
       <label class="toggle"><input type="checkbox" data-actions-on><span class="switch" aria-hidden="true"></span> Voice actions on</label>
       <div class="vo-list" data-rules></div>
@@ -116,6 +121,7 @@
   let now = null; // the sentence being said
   function showText() {
     const box = $('[data-text]');
+    if (actions?.blind) { box.replaceChildren(); return; }
     const near = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
     const lines = (state?.recent ?? []).map((l) => el('p', {}, el('small', { textContent: clock(l.t) }), ` ${l.text}`));
     if (now) lines.push(el('p', { className: 'now' }, el('small', { textContent: clock(now.t) }), ` ${now.text}`));
@@ -124,19 +130,23 @@
   }
 
   // ---------- settings ----------
-  const save = (changes) => post('/api/voice/settings', changes).then((s) => { state = s; render(); showError(''); }).catch(fail);
+  const save = (changes) => post('/api/voice/settings', changes).then((s) => { state = s; render(); showError(''); }).catch((e) => { render(); fail(e); });
   $('[data-on]').onchange = (e) => {
     if (e.target.checked) store.set(LISTENER_KEY, '1'); // this window becomes the one that listens
     save({ on: e.target.checked });
   };
+  field('useMoonshineSmall').onchange = (e) => save({ useMoonshineSmall: e.target.checked });
   $('[data-start]').onclick = () => { store.set(LISTENER_KEY, '1'); if (state) mic.follow(state, true); };
   for (const name of ['micId', 'speechModel']) field(name).onchange = (e) => save({ [name]: e.target.value });
 
   function render() {
     if (!state) return;
     const s = state.settings;
-    $('[data-on]').checked = s.on;
-    document.getElementById('voice-live').hidden = !(s.on && state.active);
+    $('[data-small-box]').hidden = !state.streamOnly;
+    field('useMoonshineSmall').checked = s.useMoonshineSmall;
+    field('speechModel').disabled = state.streamOnly && s.useMoonshineSmall;
+    $('[data-on]').checked = state.armed ?? s.on;
+    document.getElementById('voice-live').hidden = !(state.streamOnly ? state.listening : s.on && state.active);
     if (![...field('micId').options].some((o) => o.value === s.micId)) field('micId').append(el('option', { value: s.micId, textContent: 'Saved microphone' }));
     for (const k of ['micId', 'speechModel']) if (document.activeElement !== field(k)) field(k).value = s[k];
     renderSaving();
@@ -224,6 +234,13 @@
   function gotActions(a) { actions = a; renderActions(); }
   function renderActions() {
     if (!actions) return;
+    dlg.classList.toggle('vo-blind', !!actions.blind);
+    if (actions.blind) {
+      now = onFinal = null;
+      form.hidden = true;
+      showText();
+    }
+    triggers.sync(actions.blind);
     $('[data-actions-on]').checked = actions.on;
     $('[data-rules]').replaceChildren(...(actions.rules.length
       ? actions.rules.map((r) => {
@@ -294,8 +311,8 @@
         // Keys and typed commands need the game in front: time to switch to it.
         const needsGame = rule.action.type === 'key' || (rule.action.type === 'minecraft' && rule.action.how === 'type');
         test.disabled = true;
-        if (needsGame) for (let s = 5; s > 0; s--) { test.textContent = `Switch to the game… ${s}`; await new Promise((x) => setTimeout(x, 1000)); }
-        const t = await post('/api/voice/actions/test', { id: rule.id });
+        if (needsGame) test.textContent = 'Switch to the game within five seconds';
+        const t = await post('/api/voice/actions/test', { id: rule.id, delayMs: needsGame ? 5000 : 0 });
         gotActions(t);
         test.textContent = t.result.ok ? 'It worked. Test again' : 'Test again';
         if (!t.result.ok) throw new Error(t.result.detail);
@@ -386,11 +403,18 @@
       box.append(el('label', {}, 'Program or game', search), sel, note);
       return () => picked;
     },
-    key(box, a) {
+    key(box, a, strict = false) {
       const parts = String(a.combo ?? 'X').split('+');
       const key = pick('Key', parts.at(-1), keys.map((k) => [k, k]), 'X');
       const mods = ['Ctrl', 'Alt', 'Shift'].map((m) => el('input', { type: 'checkbox', value: m, checked: parts.slice(0, -1).includes(m) }));
       const hold = el('input', { type: 'number', min: 40, max: 5000, value: a.holdMs ?? 60 });
+      if (strict) {
+        const target = el('input', { value: a.window || '', placeholder: 'Process name without .exe', maxLength: 100 });
+        box.append(key.label, el('div', { className: 'vo-mods' }, ...mods.map(m => el('label', { className: 'check' }, m, m.value))),
+          el('label', {}, 'Hold (40–5000 ms)', hold), el('label', {}, 'Required foreground process on Windows', target),
+          el('p', { className: 'hint' }, 'Use the exact process name. A focus mismatch stops the group. Check game rules before using macros.'));
+        return () => ({ combo: [...mods.filter(m => m.checked).map(m => m.value), key.sel.value].join('+'), holdMs: Number(hold.value), window: target.value });
+      }
       const list = el('datalist', { id: 'vo-windows' });
       const win = el('input', { value: a.window ?? '', maxLength: 100, placeholder: 'Any window' });
       win.setAttribute('list', 'vo-windows');
@@ -443,6 +467,8 @@
   try { clientId = sessionStorage.getItem('zzb.voice.client') || ''; } catch {}
   if (!clientId) clientId = Math.random().toString(36).slice(2, 12);
   try { sessionStorage.setItem('zzb.voice.client', clientId); } catch {}
+  // The gated renderer is recreated when its permission expires. It still owns the same listener slot.
+  if (window.zzbStreamListener === true) clientId = 'desktop-stream-listener';
   const MODELS = {
     'fast-tiny': 'onnx-community/moonshine-tiny-ONNX', 'fast-base': 'onnx-community/moonshine-base-ONNX',
     tiny: 'onnx-community/whisper-tiny.en', base: 'onnx-community/whisper-base.en', small: 'onnx-community/whisper-small.en', 'base-multi': 'onnx-community/whisper-base',
@@ -475,13 +501,14 @@
       r.stream?.getTracks().forEach((t) => t.stop());
       r.ctx?.close().catch(() => {});
       r.worker?.terminate();
+      if (r.native) { r.native = false; window.moonshine('stop').catch(() => {}); }
       r.release?.();
     }
 
-    function stop(reason = 'Microphone off.') {
+    function stop(reason = 'Microphone off.', failed = false) {
       runId++; // any start() still on its way sees this and cleans up after itself
       if (cur) {
-        if (cur.beat) post('/api/voice/heard', { clientId, bye: true }).catch(() => {});
+        if (cur.beat || failed) post('/api/voice/heard', { clientId, bye: true, failed }).catch(() => {});
         cleanup(cur);
       }
       now = null;
@@ -575,6 +602,45 @@
       };
     }
 
+    // Each sample crosses IPC exactly once. Bound backlog and discard late replies on stop.
+    function smallStream(gone, send, fail) {
+      let block = new Float32Array(1280), used = 0, origin, busy = false;
+      const queue = [];
+      async function pump() {
+        if (busy) return;
+        busy = true;
+        try {
+          while (queue.length && !gone()) {
+            const events = await window.moonshine('audio', queue.shift());
+            if (gone()) return;
+            if (!events) return fail();
+            for (const line of events) {
+              if (gone()) return;
+              await send(line.text, { ...line, at: origin + line.offset });
+            }
+          }
+        } catch { if (!gone()) fail(); }
+        finally { busy = false; }
+      }
+      return samples => {
+        if (gone()) return;
+        origin ??= Date.now() - samples.length / 16;
+        for (let i = 0; i < samples.length;) {
+          const n = Math.min(samples.length - i, block.length - used);
+          block.set(samples.subarray(i, i + n), used);
+          used += n;
+          i += n;
+          if (used === block.length) {
+            if (queue.length >= 12) return fail();
+            queue.push(block);
+            block = new Float32Array(1280);
+            used = 0;
+            pump();
+          }
+        }
+      };
+    }
+
     async function start(fromClick = false) {
       if (fromClick) hold = false;
       if (cur || !want) return;
@@ -615,6 +681,14 @@
         await Promise.race([r.ctx.resume(), new Promise((res) => setTimeout(res, 400))]).catch(() => {});
         if (gone()) return quit();
         if (r.ctx.state !== 'running') { quit(); return needClick(); }
+        if (want.model === 'moonshine-small') {
+          if (!window.zzbStreamListener || !window.moonshine || r.ctx.sampleRate !== 16000) {
+            throw new Error('Small Streaming requires the desktop stream listener at 16 kHz.');
+          }
+          r.native = true;
+          if (!await window.moonshine('start')) throw new Error('Check the local Small Streaming setup.');
+          if (gone()) return quit();
+        }
         micStatus('Asking for the microphone…');
         r.stream = await navigator.mediaDevices.getUserMedia({
           audio: { deviceId: want.micId ? { exact: want.micId } : undefined, channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -630,77 +704,88 @@
           listMics();
         });
         listMics();
-        const key = want.model === 'auto' ? (/^en\b/i.test(navigator.language) ? 'fast-base' : 'base-multi') : want.model;
-        const fast = key.startsWith('fast-');
-        // The fast ones are quick on the processor, which leaves the graphics card to the game.
-        const gpu = !fast && (await hasGpu());
-        if (gone()) return quit();
-        r.worker = new Worker('/stt-worker.js', { type: 'module' });
-        const ready = new Promise((resolve, reject) => {
-          r.worker.onmessage = (e) => {
-            const m = e.data;
-            if (m.type === 'progress') micStatus(`Downloading the speech model (once): ${m.percent}%`);
-            else if (m.type === 'note') micStatus(m.message);
-            else if (m.type === 'ready') resolve(m.device);
-            else if (m.type === 'error') reject(new Error(m.message));
-          };
-          r.worker.onerror = (e) => reject(new Error(e.message || 'The speech worker stopped.'));
-        });
-        micStatus('Loading the speech model…');
-        r.worker.postMessage({ type: 'load', model: MODELS[key], device: gpu ? 'webgpu' : 'wasm' });
-        const dev = await ready;
-        if (gone()) return quit();
-
         const label = r.stream.getAudioTracks()[0]?.label || 'microphone';
         const listeningTo = (ms) => micStatus(`Listening to ${label}${ms ? ` · words ready in ${(ms / 1000).toFixed(2)} s` : ''}${ms > LIVE_MS ? ', too slow to react mid-sentence' : ''}`);
-        let speed = fast ? 100 : dev === 'webgpu' ? 200 : 2000; // until measured (ms)
-        let job = null; // what the worker is on
-        let id = 0;
-        let finals = []; // whole sentences waiting; never skipped unless far behind
-        let partial = null; // only the newest half sentence is worth reading
-        const send = (text, j) => post('/api/voice/heard', { clientId, sentence: j.number, text, stage: j.stage, spokenAt: j.at })
+        const session = Date.now().toString(36);
+        const send = (text, j) => post('/api/voice/heard', { clientId, sentence: session + '-' + j.number, text, stage: j.stage, spokenAt: j.at })
           .then((a) => { if (!a.accepted && !gone() && state?.settings.on) micStatus('Another window of the app is listening.'); }).catch(() => {});
-        const next = () => {
-          if (job || gone()) return;
-          job = finals.shift() ?? partial;
-          if (!job) return;
-          if (job === partial) partial = null;
-          const copy = job.audio;
-          // A word said alone is also compared with the sound of your voice actions (not while half said).
-          const phrases = job.stage !== 'talking' && actions?.on ? actions.rules.filter((a) => a.enabled).flatMap((a) => a.phrases) : [];
-          r.worker.postMessage({ type: 'audio', id: ++id, audio: copy, fast, phrases, multilingual: key === 'base-multi' }, [copy.buffer]);
-        };
-        let paused = null; // { pause, text }: the sentence as read at its last pause
-        let pause = 0; // counts them, so an older one is never taken for the last
-        r.worker.onmessage = (e) => {
-          const m = e.data;
-          const j = job;
-          job = null;
-          if (m.type === 'text' && j && !gone()) {
-            speed = speed * 0.7 + m.ms * 0.3;
-            if (j.stage === 'pause') paused = { pause: j.pause, text: m.text };
-            if (j.ended) j.stage = 'final'; // it was over before it was read
-            if (m.text) send(m.text, j);
-            listeningTo(m.ms);
-          } else if (m.type === 'error') micStatus(`Speech problem: ${m.message}`);
-          next();
-        };
-        const onSound = (audio, stage, at, number, sameAsPause) => {
-          if (stage === 'pause') pause++;
-          const j = { audio, stage, at, number, pause };
-          if (stage === 'final') {
-            partial = null;
-            // Nothing was said since the pause, so it is already read (or being read): no second wait.
-            if (sameAsPause && job?.stage === 'pause' && job.pause === pause) { job.ended = true; return; }
-            if (sameAsPause && paused?.pause === pause) { if (paused.text) send(paused.text, j); return; }
-            finals.push(j);
-            if (finals.length > 3) finals.shift(); // falling behind: drop the oldest
-          } else {
-            if (speed > LIVE_MS) return;
-            partial = j;
-          }
-          next();
-        };
+        let feed;
+        if (r.native) {
+          feed = smallStream(gone, send, () => {
+            hold = true;
+            stop('Small Streaming stopped.', true);
+          });
+        } else {
+          const key = want.model === 'auto' ? (/^en\b/i.test(navigator.language) ? 'fast-base' : 'base-multi') : want.model;
+          const fast = key.startsWith('fast-');
+          // The fast ones are quick on the processor, which leaves the graphics card to the game.
+          const gpu = !fast && (await hasGpu());
+          if (gone()) return quit();
+          r.worker = new Worker('/stt-worker.js', { type: 'module' });
+          const ready = new Promise((resolve, reject) => {
+            r.worker.onmessage = (e) => {
+              const m = e.data;
+              if (m.type === 'progress') micStatus(`Downloading the speech model (once): ${m.percent}%`);
+              else if (m.type === 'note') micStatus(m.message);
+              else if (m.type === 'ready') resolve(m.device);
+              else if (m.type === 'error') reject(new Error(m.message));
+            };
+            r.worker.onerror = (e) => reject(new Error(e.message || 'The speech worker stopped.'));
+          });
+          micStatus('Loading the speech model…');
+          r.worker.postMessage({ type: 'load', model: MODELS[key], device: gpu ? 'webgpu' : 'wasm' });
+          const dev = await ready;
+          if (gone()) return quit();
+
+          let speed = fast ? 100 : dev === 'webgpu' ? 200 : 2000; // until measured (ms)
+          let job = null; // what the worker is on
+          let id = 0;
+          let finals = []; // whole sentences waiting; never skipped unless far behind
+          let partial = null; // only the newest half sentence is worth reading
+          const next = () => {
+            if (job || gone()) return;
+            job = finals.shift() ?? partial;
+            if (!job) return;
+            if (job === partial) partial = null;
+            const copy = job.audio;
+            // A word said alone is also compared with the sound of your voice actions (not while half said).
+            const phrases = job.stage !== 'talking' && actions?.on ? actions.rules.filter((a) => a.enabled).flatMap((a) => a.phrases) : [];
+            r.worker.postMessage({ type: 'audio', id: ++id, audio: copy, fast, phrases, multilingual: key === 'base-multi' }, [copy.buffer]);
+          };
+          let paused = null; // { pause, text }: the sentence as read at its last pause
+          let pause = 0; // counts them, so an older one is never taken for the last
+          r.worker.onmessage = (e) => {
+            const m = e.data;
+            const j = job;
+            job = null;
+            if (m.type === 'text' && j && !gone()) {
+              speed = speed * 0.7 + m.ms * 0.3;
+              if (j.stage === 'pause') paused = { pause: j.pause, text: m.text };
+              if (j.ended) j.stage = 'final'; // it was over before it was read
+              if (m.text) send(m.text, j);
+              listeningTo(m.ms);
+            } else if (m.type === 'error') micStatus(`Speech problem: ${m.message}`);
+            next();
+          };
+          const onSound = (audio, stage, at, number, sameAsPause) => {
+            if (stage === 'pause') pause++;
+            const j = { audio, stage, at, number, pause };
+            if (stage === 'final') {
+              partial = null;
+              // Nothing was said since the pause, so it is already read (or being read): no second wait.
+              if (sameAsPause && job?.stage === 'pause' && job.pause === pause) { job.ended = true; return; }
+              if (sameAsPause && paused?.pause === pause) { if (paused.text) send(paused.text, j); return; }
+              finals.push(j);
+              if (finals.length > 3) finals.shift(); // falling behind: drop the oldest
+            } else {
+              if (speed > LIVE_MS) return;
+              partial = j;
+            }
+            next();
+          };
+
+          feed = chunker(r.ctx.sampleRate, onSound);
+        }
 
         // Use a same-origin module so Voice works with script-src 'self'.
         await r.ctx.audioWorklet.addModule('/voice-worklet.js');
@@ -713,7 +798,6 @@
           throw err;
         }
         const tap = new AudioWorkletNode(r.ctx, 'zzb-tap');
-        const feed = chunker(r.ctx.sampleRate, onSound);
         tap.port.onmessage = (e) => feed(e.data);
         src.connect(tap);
         $('[data-start]').hidden = true;
@@ -729,7 +813,7 @@
           : err.name === 'NotFoundError' || err.name === 'OverconstrainedError'
             ? 'That microphone is not plugged in. Pick another one.'
             : `Could not start listening: ${err.message}`;
-        stop(msg);
+        stop(msg, want?.model === 'moonshine-small');
         hold = true;
         $('[data-start]').hidden = false;
       }
@@ -751,13 +835,18 @@
     function follow(st, click = false) {
       const s = st.settings;
       if (click) hold = false;
-      const here = store.get(LISTENER_KEY) === '1';
+      const here = window.zzbStreamListener === true || store.get(LISTENER_KEY) === '1';
       const on = st.active && s.on && here;
       const next = on ? { micId: s.micId, model: s.speechModel } : null;
       const changed = JSON.stringify(next) !== JSON.stringify(want);
       want = next;
       if (!on) {
         if (isRunning() || changed) stop();
+        if (st.streamOnly && st.armed) {
+          $('[data-start]').hidden = true;
+          micStatus(st.speechFailed ? 'Small Streaming stopped. Check the local setup and switch Voice off and on, or turn off Small Streaming.' : st.listening ? 'Listening on stream.' : 'Microphone off. Waiting for OBS and a live channel.');
+          return;
+        }
         const ask = st.active && s.on && !here;
         $('[data-start]').hidden = !ask;
         micStatus(ask ? (st.listening ? 'Listening in another window.' : 'Click Start listening to use the microphone in this window.') : 'Microphone off.');
@@ -779,13 +868,23 @@
     return { stop, follow, listMics };
   })();
 
+  if (window.zzbStreamListener === true) {
+    window.onStreamPermission((settings) => {
+      state = { active: true, settings };
+      mic.follow(state);
+    });
+    return;
+  }
+
   // ---------- open / close, live updates ----------
+  const triggers = window.voiceTriggers({ dlg, root: $('[data-triggers]'), el, get, post, pick, armed, clock, TYPES, FIELDS });
   async function load() {
     const r = await get('/api/voice');
     state = r.voice;
     actions = r.actions;
     minecraft = r.minecraft;
     keys = r.keys;
+    triggers.refresh();
     render();
     renderActions();
   }

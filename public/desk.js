@@ -80,7 +80,7 @@
   const follow = byId('desk-follow');
   follow.onclick = () => byId('resume').click();
   function showPosition() {
-    const paused = chat.scrollHeight - chat.scrollTop - chat.clientHeight >= 40;
+    const paused = chat.scrollHeight - chat.scrollTop - chat.clientHeight > 1;
     if (paused !== follow.classList.contains('paused')) {
       follow.classList.toggle('paused', paused);
       follow.textContent = paused ? 'Jump to latest' : 'Following chat';

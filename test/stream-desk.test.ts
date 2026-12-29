@@ -6,6 +6,33 @@ import { runInNewContext } from 'node:vm';
 const read = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const html = read('public/index.html');
 
+test('desk names stay inline with the message in both default and compact chat', () => {
+  const base = read('public/style.css');
+  const overrides = read('public/desk.css') + read('public/chat-tools.css');
+  assert.match(base, /\.msg \.head, \.msg \.paid\s*\{[^}]*display:\s*inline-flex/);
+  assert.doesNotMatch(overrides, /\.msg \.head\s*\{[^}]*display:\s*(flex|block)\b/);
+  assert.doesNotMatch(overrides, /\.msg \.sep\s*\{[^}]*display:\s*none/);
+  assert.match(overrides, /\.head \.who\s*\{\s*order:\s*1/);
+  assert.match(overrides, /\.ct-compact #chat \.msg\s*\{[^}]*--row-gap:/);
+});
+
+test('inline separators skip virtualized rows and reset when names fit again', () => {
+  const code = read('public/app.js');
+  const fit = runInNewContext(code.slice(code.indexOf('let measureCtx;'), code.indexOf('let lastChatWidth')) + '\nfitName');
+  const sep = { classList: { contains: (name: string) => name === 'sep' }, style: { left: '-3px' } };
+  let visible = false;
+  const user = {
+    nextElementSibling: sep, firstChild: { data: 'Viewer' }, scrollWidth: 50, clientWidth: 50,
+    checkVisibility: (options: { contentVisibilityAuto: boolean }) => !options.contentVisibilityAuto || visible,
+    getBoundingClientRect() { assert.ok(visible, 'must not force offscreen layout'); return { width: 50 }; },
+  };
+  fit(user);
+  assert.equal(sep.style.left, '-3px');
+  visible = true;
+  fit(user);
+  assert.equal(sep.style.left, '');
+});
+
 test('browser links confirm external destinations privately and leave local exports alone', () => {
   const handlers = new Map<string,Function>();
   const prompts:string[] = [];
@@ -35,7 +62,7 @@ test('browser links confirm external destinations privately and leave local expo
 
 test('delayed follow events keep chat pinned during a burst but a manual scroll pauses it', () => {
   const code = read('public/app.js');
-  const chat = Object.assign(new EventTarget(), { scrollTop: 0, scrollHeight: 500, clientHeight: 100 });
+  const chat = Object.assign(new EventTarget(), { classList: { remove() {}, toggle() {} }, scrollTop: 0, scrollHeight: 500, clientHeight: 100 });
   const resume = new EventTarget();
   const { followLatest, following } = runInNewContext([
     code.slice(code.indexOf('let stickToBottom'), code.indexOf('const prefs =')),
@@ -46,7 +73,7 @@ test('delayed follow events keep chat pinned during a burst but a manual scroll 
   chat.scrollHeight += 400;
   chat.dispatchEvent(new Event('scroll'));
   assert.equal(following(), true);
-  chat.scrollTop -= 100;
+  chat.scrollTop = chat.scrollHeight - chat.clientHeight - 24;
   chat.dispatchEvent(new Event('scroll'));
   assert.equal(following(), false);
   chat.scrollTop = chat.scrollHeight - chat.clientHeight;
@@ -92,6 +119,7 @@ class Element extends EventTarget {
   append(...nodes: Element[]) { this.children.push(...nodes); }
   replaceChildren(...nodes: Element[]) { this.children = nodes; }
   setAttribute() {}
+  getAttribute() { return null; }
   querySelector() { return null; }
   find(text: string): Element | undefined {
     if (this.children.some(child => child.textContent === text)) return this;

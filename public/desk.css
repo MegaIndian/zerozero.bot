@@ -84,12 +84,21 @@
 #desk .viewers::before { display: none; }
 #desk .pname { font-weight: 600; }
 .stream-desk #dock { border-color: var(--desk-line); }
+/* layoutMessages keeps the visible row anchored when the buffer rotates. */
+.stream-desk #chat.reading { overflow-anchor: none; }
 .stream-desk #chat .empty { font-size: 14px; color: var(--desk-secondary); }
 .chat-avatar { display: none; }
+/* Keep badges and reply context before the name so the colon touches the message. */
+.stream-desk #chat .msg .head .who { order: 1; }
 @media (min-width: 721px) {
+  .stream-desk #chat .msg .chat-avatar,
+  .stream-desk #chat .msg:not(.banned-row)::before,
+  .stream-desk #chat .msg:not(.banned-row)::after {
+    position: absolute; left: 16px; top: var(--row-gap, 8px);
+    width: 1.5em; height: 1.5em; pointer-events: none;
+  }
   .stream-desk #chat .msg .chat-avatar {
-    display: block; position: absolute; left: 16px; top: 12px; width: 36px; height: 36px;
-    border-radius: 50%; object-fit: cover; pointer-events: none;
+    display: block; border-radius: 50%; object-fit: cover;
   }
   .stream-desk #chat .msg.has-avatar::before,
   .stream-desk #chat .msg.has-avatar::after { display: none; }
@@ -117,20 +126,16 @@
   .stream-desk #open-settings { margin-top: 8px; }
   .stream-desk .sidebar-foot:has(#update[hidden]) { display: none; }
   .stream-desk #chat .msg { padding: 8px 18px; font-size: 15px; border-left: 0; }
-  .stream-desk #chat .msg:not(.banned-row) { padding-left: 64px; }
+  .stream-desk #chat .msg:not(.banned-row) { padding-left: calc(24px + 1.5em); }
   .stream-desk #chat .msg:not(.banned-row)::before,
   .stream-desk #chat .msg:not(.banned-row)::after {
-    content: ''; position: absolute; left: 16px; top: 12px; width: 36px; height: 36px;
-    pointer-events: none; background: var(--avatar-color, var(--primary));
+    content: ''; background: var(--avatar-color, var(--primary));
   }
   .stream-desk #chat .msg:not(.banned-row)::before { border-radius: 50%; opacity: .16; }
   .stream-desk #chat .msg:not(.banned-row)::after {
     clip-path: polygon(evenodd, 18% 38%,30% 38%,30% 24%,42% 24%,42% 33%,58% 33%,58% 24%,70% 24%,70% 38%,82% 38%,82% 70%,70% 70%,70% 78%,30% 78%,30% 70%,18% 70%,18% 38%,34% 47%,34% 59%,43% 59%,43% 47%,34% 47%,18% 38%,57% 47%,57% 59%,66% 59%,66% 47%,57% 47%,18% 38%);
   }
-  .stream-desk #chat .msg .head { display: flex; gap: 6px; margin-bottom: 2px; font-size: 14px; }
-  .stream-desk #chat .msg .time { order: 1; color: var(--desk-secondary); }
-  .stream-desk #chat .msg .sep { display: none; }
-  .stream-desk #chat .msg .paid { margin-right: 6px; }
+  .stream-desk #chat .msg .time { color: var(--desk-secondary); }
 }
 @media (min-width: 721px) and (max-height: 820px) {
   .stream-desk #sidebar { padding-block: 9px; }

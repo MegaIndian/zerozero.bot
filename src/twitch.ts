@@ -13,13 +13,21 @@ const CHAT_URL = 'wss://irc-ws.chat.twitch.tv:443';
 const GQL_URL = 'https://gql.twitch.tv/gql';
 const WEB_CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
 
-async function fetchTwitchViewers(channel: string): Promise<number | null> {
+let live: { owner: string; stream: string; channel: string; since: number; checked: number } | undefined;
+
+export function liveStream(channel: string, spokenAt: number) {
+  if (live && live.channel === channel && live.owner === signedInUser()?.userId &&
+      spokenAt >= live.since && Date.now() - live.checked < VIEWER_POLL_MS * 2) return live.stream;
+}
+
+async function fetchTwitchViewers(channel: string) {
   // Signed in to Twitch: use the official API (any channel, no extra permission needed).
   if (signedInUser()) {
     try {
       const data = await helix('GET', `/streams?user_login=${encodeURIComponent(channel)}`);
       const count = data?.data?.[0]?.viewer_count;
-      return typeof count === 'number' ? count : null;
+      const stream = data?.data?.[0];
+      return { count: typeof count === 'number' ? count : null, stream };
     } catch {
       /* fall back to the no-login route below */
     }
@@ -35,7 +43,7 @@ async function fetchTwitchViewers(channel: string): Promise<number | null> {
   if (!res.ok) throw new Error(`Twitch answered ${res.status}`);
   const data: any = await res.json();
   const count = data?.data?.user?.stream?.viewersCount;
-  return typeof count === 'number' ? count : null;
+  return { count: typeof count === 'number' ? count : null, stream: null };
 }
 
 export function normalizeTwitchChannel(input: string): string {
@@ -208,7 +216,8 @@ export function recordUserNotice(tags: Record<string, string>, body: string): vo
   }
 }
 
-export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false }: SourceOptions = {}): ChatSource {
+export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false }: SourceOptions = {},
+  confirm?: (stream: string | undefined, checked: number) => void): ChatSource {
   const channel = normalizeTwitchChannel(channelInput);
   let ws: WebSocket | undefined;
   let stopped = false;
@@ -375,8 +384,12 @@ export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false
   let lastCount: number | null | undefined;
   const pollViewers = async () => {
     try {
-      const count = await fetchTwitchViewers(channel);
-      if (stopped) return;
+      const checked = Date.now();
+      const { count, stream } = await fetchTwitchViewers(channel);
+      if (stopped || (live && checked < live.checked)) return;
+      live = count !== null && stream?.id && stream.user_id === signedInUser()?.userId && stream.user_login === channel
+        ? { channel, owner: stream.user_id, stream: stream.id, since: Date.parse(stream.started_at), checked } : undefined;
+      confirm?.(live?.stream, checked);
       lastCount = count;
       emit({ type: 'viewers', platform: 'twitch', count });
     } catch {
@@ -391,6 +404,7 @@ export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false
     stop() {
       stopped = true;
       clearTimeout(retryTimer);
+      if (!chatOnly) { live = undefined; confirm?.(undefined, Date.now()); }
       clearInterval(viewerTimer);
       ws?.close();
     },

@@ -59,6 +59,7 @@
 
   /** Switching keeps you at the newest message. */
   function changeView() {
+    chatPace.flush();
     if (!solo) try { localStorage.setItem(KEY, tab); } catch {}
     for (const id of shown()) unread.delete(id);
     showRows();

@@ -1,33 +1,92 @@
-// Overlays page: change how the chat overlay looks, see it live, copy the link for OBS.
-// The look lives in the link itself, so OBS needs nothing else. Your last choices are kept in this browser.
+// The editor saves named looks locally. OBS only needs the copied URL.
+import { DEFAULTS, changePreset, current, linkFor, loadPresets } from './overlay-presets.js';
 if (new URLSearchParams(location.search).has('embed')) document.body.classList.add('embedded');
+
 const $ = (id) => document.getElementById(id);
-
-const DEFAULTS = { bg: 'transparent', bgColor: '#000000', text: '#f5f5f5', size: 14, shadow: true, viewers: false, chat: '' };
 const SIZE = [400, 600];
-
-function bgValue(l) {
-  if (l.bg === 'black') return '000000';
-  if (l.bg === 'custom') return l.bgColor.slice(1);
-  return 'transparent';
-}
-
-function linkFor(l) {
-  const q = new URLSearchParams({ overlay: '1' });
-  if (l.chat) q.set('chat', l.chat);
-  if (l.viewers) q.set('viewers', '1');
-  if (l.bg !== 'transparent') q.set('bg', bgValue(l));
-  if (l.text !== DEFAULTS.text) q.set('text', l.text.slice(1));
-  if (l.size !== DEFAULTS.size) q.set('size', l.size);
-  if (!l.shadow) q.set('shadow', '0');
-  return `${location.origin}/?${q}`;
-}
-
-// ---- saved choices (this browser only) ----
 let look = { ...DEFAULTS };
-try { look = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('osb-overlay-look') || '{}') }; } catch {}
-const persist = () => {
-  try { localStorage.setItem('osb-overlay-look', JSON.stringify(look)); } catch {}
+let presets, saved;
+let storageKey = 'osb-overlay-look';
+
+function warn(message) {
+  $('save-warning').textContent = message;
+  $('save-warning').hidden = false;
+}
+
+function persist() {
+  if (!storageKey) return;
+  try {
+    if (presets && localStorage.getItem(storageKey) !== saved) {
+      warn('Overlays changed in another window. Reload before editing. Your changes here are not saved.');
+      return;
+    }
+    const data = JSON.stringify(presets || look);
+    localStorage.setItem(storageKey, data);
+    saved = data;
+    $('save-warning').hidden = true;
+  } catch {
+    warn('Changes are not saved. Allow local storage or free up space, then try again.');
+  }
+}
+
+function showSelection() {
+  if (presets) {
+    look = current(presets).look;
+    $('preset').replaceChildren(...presets.items.map(item => new Option(item.name, item.id)));
+    $('preset').value = presets.active;
+    $('remove').disabled = presets.items.length === 1;
+  }
+  fillControls();
+  update();
+}
+
+const actions = { new: 'Create overlay', duplicate: 'Save copy', rename: 'Save name', remove: 'Remove overlay' };
+const form = $('preset-form');
+const field = $('preset-name');
+let action;
+
+function cancel() {
+  form.hidden = true;
+  $('preset-error').textContent = '';
+}
+$('cancel').onclick = cancel;
+$('preset').onchange = () => {
+  cancel();
+  presets.active = $('preset').value;
+  look = current(presets).look;
+  persist();
+  fillControls();
+  update();
+};
+for (const [id, label] of Object.entries(actions)) {
+  $(id).onclick = () => {
+    cancel();
+    action = id;
+    const name = current(presets).name;
+    const removing = id === 'remove';
+    field.disabled = field.parentElement.hidden = removing;
+    field.value = id === 'rename' ? name : id === 'duplicate' ? name.slice(0, 43) + ' copy' : '';
+    $('remove-warning').hidden = !removing;
+    $('remove-warning').textContent = `Remove "${name}" from saved overlays? Existing OBS links will still work.`;
+    $('confirm').textContent = label;
+    form.hidden = false;
+    if (removing) $('cancel').focus();
+    else field.select();
+  };
+}
+form.onsubmit = event => {
+  event.preventDefault();
+  try {
+    changePreset(presets, action, field.value);
+  } catch (error) {
+    $('preset-error').textContent = error.message;
+    field.focus();
+    return;
+  }
+  cancel();
+  persist();
+  showSelection();
+  $('preset').focus();
 };
 
 // ---- controls <-> look ----
@@ -39,7 +98,17 @@ function fillControls() {
   $('size').value = look.size;
   $('shadow').checked = look.shadow;
   $('viewers').checked = look.viewers;
-  $('chat-pick').value = look.chat;
+  const chats = $('chat-pick');
+  chats.querySelector('[data-missing]')?.remove();
+  chats.value = look.chat;
+  // Do not change a saved chat when the chat list is temporarily unavailable.
+  if (look.chat && !chats.value) {
+    const missing = new Option('Unavailable chat (shows mine)', look.chat);
+    missing.dataset.missing = '';
+    chats.add(missing);
+    chats.value = look.chat;
+  }
+  $('chat-field').hidden = chats.options.length === 1;
   $('size-out').textContent = `${look.size}px`;
 }
 
@@ -61,7 +130,7 @@ function readControls() {
 let previewTimer;
 let lastPreview = '';
 function update() {
-  const link = linkFor(look);
+  const link = linkFor(look, presets?.active, location.origin);
   $('link').value = link;
   $('obs-size').innerHTML = `Width <b>${SIZE[0]}</b> · Height <b>${SIZE[1]}</b> (any size works; chat fills it)`;
   // The preview loads the very same link, plus a few sample messages so it is never empty.
@@ -111,6 +180,8 @@ async function copy(text, button) {
 }
 
 // ---- wiring ----
+const controls = document.querySelectorAll('.settings-col input, .settings-col select, #reset-look, #copy');
+for (const control of controls) control.disabled = true;
 for (const el of document.querySelectorAll('.settings-col input, .settings-col select')) el.addEventListener('input', readControls);
 $('backdrop').addEventListener('change', (e) => {
   $('stage').dataset.backdrop = e.target.value;
@@ -121,7 +192,7 @@ try {
   if (b) { $('backdrop').value = b; $('stage').dataset.backdrop = b; }
 } catch {}
 $('reset-look').addEventListener('click', () => {
-  look = { ...DEFAULTS };
+  Object.assign(look, DEFAULTS);
   persist(); fillControls(); update();
 });
 $('copy').addEventListener('click', (e) => copy($('link').value, e.currentTarget));
@@ -132,12 +203,30 @@ async function loadChats() {
   const s = await fetch('/api/chats').then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const found = [...(s?.groups ?? []), ...(s?.chats ?? [])];
   for (const c of found) $('chat-pick').add(new Option(c.label, c.id));
-  $('chat-field').hidden = !found.length;
-  if (s && !found.some((c) => c.id === look.chat)) look.chat = ''; // it was removed
-  if (!s) look.chat = '';
 }
 
-loadChats().then(() => {
-  fillControls();
-  update();
-});
+async function start() {
+  const [profile] = await Promise.all([
+    fetch('/api/profiles').then(r => r.ok ? r.json() : null).catch(() => null),
+    loadChats(),
+  ]);
+  try {
+    if (profile?.features.some(f => f.id === 'overlayPresets' && f.on)) {
+      storageKey = 'osb-overlay-presets:' + profile.active;
+      saved = localStorage.getItem(storageKey);
+      const legacy = saved === null ? JSON.parse(localStorage.getItem('osb-overlay-look')) : null;
+      presets = loadPresets(saved, legacy);
+      $('presets').hidden = false;
+      if (saved === null) persist();
+    } else {
+      Object.assign(look, JSON.parse(localStorage.getItem(storageKey)));
+    }
+  } catch {
+    warn('Could not read saved overlays. Reload to try again. Changes here will not be saved.');
+    storageKey = null;
+  }
+  showSelection();
+  for (const control of controls) control.disabled = false;
+}
+
+start();

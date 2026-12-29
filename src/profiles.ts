@@ -72,11 +72,13 @@ export const PROFILE_FILES = [
   'counters.json',
   'auto-predictions.json',
   'chat-buttons.json',
+  'chat-sounds',
   'other-chats.json',
   'banned-words.json',
   'voice.json',
   'forbidden.json',
   'voice-actions.json',
+  'voice-triggers.json',
   'minecraft.json',
 ];
 
@@ -174,7 +176,18 @@ export function createProfile(opts: { label: string; copyFrom?: string; newFeatu
   if (from) {
     for (const f of PROFILE_FILES) {
       const src = join(profileDir(from.id), f);
-      if (existsSync(src)) cpSync(src, join(dir, f));
+      if (!existsSync(src)) continue;
+      const dest = join(dir, f);
+      if (f === 'voice.json') {
+        // A copied profile needs its own performance opt-in.
+        let voice;
+        try { voice = JSON.parse(readFileSync(src, 'utf8')); }
+        catch (err) {
+          if (err instanceof SyntaxError) continue; // Voice also defaults to off for unreadable JSON.
+          throw err;
+        }
+        writeFileSync(dest, JSON.stringify({ ...voice, useMoonshineSmall: false }, null, 2));
+      } else cpSync(src, dest, { recursive: f === 'chat-sounds' });
     }
   }
   const profile: Profile = { id, label, newFeaturesOn: opts.newFeaturesOn };
@@ -248,7 +261,7 @@ export function backupBeforeBeta(onBeta: boolean): string | null {
     for (const p of reg.profiles) {
       for (const f of PROFILE_FILES) {
         const src = join(profileDir(p.id), f);
-        if (existsSync(src)) cpSync(src, p.id === DEFAULT_PROFILE ? join(dir, f) : join(dir, 'profiles', p.id, f));
+        if (existsSync(src)) cpSync(src, p.id === DEFAULT_PROFILE ? join(dir, f) : join(dir, 'profiles', p.id, f), { recursive: f === 'chat-sounds' });
       }
     }
     writeFileSync(marker, '', 'utf8');
@@ -297,21 +310,28 @@ export const FEATURES = {
   decks: { label: 'Decks', stage: 'new' },
   chatTools: { label: 'Advanced chat tools', stage: 'new' },
   plugins: { label: 'Plugins', stage: 'new' },
+  overlayPresets: { label: 'Multiple chat overlays', stage: 'new' },
   workspaces: { label: 'Stream Workspaces (Windows desktop)', stage: 'new' },
   controls: { label: 'Stream window (titles and polls)', stage: 'ready' },
   predictions: { label: 'Twitch Predictions', stage: 'ready' },
   commands: { label: 'Chat commands and timed messages', stage: 'ready' },
   viewerGraph: { label: 'Viewer graph', stage: 'ready' },
+  codex: { label: 'ChatGPT through Codex', stage: 'new' },
+  streamQuestions: { label: 'Twitch transcript questions', stage: 'new' },
+  speechSearch: { label: 'Ask AI about approved speech', stage: 'new' },
   ai: { label: 'Ask AI and !ask', stage: 'ready' },
   onstream: { label: 'On-stream text and alerts', stage: 'ready' },
   activity: { label: 'Activity window', stage: 'ready' },
   tts: { label: 'Text to speech (TTS)', stage: 'new' },
   obs: { label: 'OBS scenes and hotkeys', stage: 'new' },
   counters: { label: 'Counters chat can change', stage: 'new' },
+  triggers: { label: 'Triggers & Actions (in Voice)', stage: 'new' },
   voice: { label: 'Voice (live text, transcript and voice actions)', stage: 'new' },
   forbidden: { label: 'Forbidden words challenge', stage: 'new' },
   autoPredictions: { label: 'AI auto-Predictions', stage: 'new' },
   people: { label: 'Notes on people and your own chat buttons', stage: 'new' },
+  chatPace: { label: 'Pace busy chat', stage: 'new' },
+  spotlight: { label: 'Show a selected chat message on stream', stage: 'new' },
   chats: { label: 'Other people’s chats next to yours', stage: 'new' },
   popouts: { label: 'Pop-out windows and Game overlay', stage: 'new' },
   bannedWords: { label: 'Banned words (kept off your stream)', stage: 'new' },
