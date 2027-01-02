@@ -1,0 +1,37 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#8dffcc;--line:#303146}
+body{margin:auto;width:min(1120px,90%);background:#0c0d15;color:#c2c4d6;font:18px/1.6 system-ui,sans-serif}
+header,nav,footer,.row{display:flex;align-items:center;flex-wrap:wrap;gap:1.35rem}
+header,.row{justify-content:space-between;border-bottom:1px solid var(--line);padding:22px 0}
+header,footer{font-size:16px}
+.logo,h1,h2,h3,b,nav a,.row{color:#fafaff}
+.logo{font-size:25px;letter-spacing:-1px}
+a,span,small,summary{color:var(--mint)}
+a{font-weight:650;text-underline-offset:5px}
+header a,.row,.button{text-decoration:none}
+a:hover,summary:hover{text-decoration:underline}
+main{padding:64px 0 90px;min-height:75vh}
+main:not(:has(.hero)){max-width:760px;margin:auto}
+h1,h2,h3{line-height:1.08;letter-spacing:-.045em;margin:.4em 0}
+h1{font-size:clamp(2.3rem,6vw,4.9rem);overflow-wrap:anywhere}
+h2{font-size:clamp(1.6rem,3vw,2.35rem);margin-top:1.5em}
+h3{font-size:1.35rem}
+section+section,footer{border-top:1px solid var(--line);padding-top:45px;margin-top:64px}
+section h2{margin:14px 0 30px}
+footer{padding:30px 0 50px;margin:0}
+.hero,.grid{display:grid;grid-template-columns:1.15fr 1fr;gap:5%;align-items:center}
+.grid{grid-template-columns:repeat(3,1fr);align-items:start;font-size:17px}
+small,strong{font:700 13px/1.5 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}
+.button{display:inline-block;background:var(--mint);color:#0c1514;padding:13px 21px;border-radius:9px;margin:10px 14px 10px 0}
+.note,figcaption{font-size:15px;color:#a9adc5}
+figure{margin:0;background:radial-gradient(ellipse,#5b4381,transparent 70%);padding:24px 4%}
+.chat{border:1px solid #46475d;background:#171822;padding:24px;border-radius:20px;box-shadow:0 14px 46px #0005}
+.chat p{padding-left:16px;border-left:3px solid #bf99ff;margin:24px 0 4px}
+strong{display:block;color:#c7aaff}
+.chat .yt{border-color:#ff737c}.yt strong{color:#ff959c}
+.chat .bot{border-color:var(--mint)}.bot strong{color:var(--mint)}
+figcaption{text-align:center;margin-top:14px}
+img{width:min(100%,480px);margin-top:20px}
+summary{cursor:pointer}
+code{overflow-wrap:anywhere;background:#212236;padding:4px}
+@media(max-width:820px){.hero,.grid{display:block}.grid div{margin-bottom:28px}nav{gap:12px;font-size:14px}main{padding:36px 0}.row{gap:6px}figure{padding:18px 0}.button{display:table}}

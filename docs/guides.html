@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to combine Twitch and YouTube chat in OBS | zerozero.bot</title>
+<meta name="description" content="Connect both channels, check the live feed and add transparent chat to an OBS scene.">
+<link rel="canonical" href="https://megaindian.github.io/zerozero.bot/guides.html">
+<meta property="og:title" content="How to combine Twitch and YouTube chat in OBS | zerozero.bot">
+<meta property="og:description" content="Connect both channels, check the live feed and add transparent chat to an OBS scene.">
+<meta property="og:url" content="https://megaindian.github.io/zerozero.bot/guides.html">
+<link rel="stylesheet" href="site.css">
+
+</head>
+<body>
+<header><a class="logo" href="./">zerozero<span>.bot</span></a>
+<nav><a href="features.html">Features</a><a href="guides.html">Guides</a><a href="./#compare">Compare</a><a href="reviews.html">Reviews</a><a href="download.html">Download</a></nav></header>
+<main>
+
+<small>Setup guide</small><h1>Bring both chats into OBS</h1>
+<h2>1. Connect your channels</h2><p>Open the <a href="download.html">desktop app</a>. In Channels, enter your Twitch channel and your YouTube channel, then choose Save and connect. You can read public chat without granting moderation permissions.</p>
+<h2>2. Check the feed</h2><p>Look for a purple bar beside Twitch messages and a red one beside YouTube messages. YouTube needs a live stream with chat enabled. If you just went live, give the app a minute to find it.</p>
+<h2>3. Show chat on stream</h2><p>To make chat visible to viewers, add a Browser Source in OBS on the same computer. With the app running on its default port, paste this address into the URL field.</p>
+<code>http://127.0.0.1:4777/?popout=chat&amp;seethrough=40</code>
+<p>Resize the source in the scene preview. Change 40 to a value between 0 and 100 to adjust the background. Check a test recording before going live.</p>
+<h2>Prefer to keep chat private?</h2><p>Skip step 3 and read messages in the app. Check your display capture for any windows you want to keep off stream.</p>
+</main>
+<footer><a href="https://github.com/MegaIndian/zerozero.bot">Source on GitHub ↗</a><a href="https://github.com/MegaIndian/zerozero.bot/blob/main/GUIDE.md">Full manual</a><a href="https://github.com/MegaIndian/zerozero.bot/discussions">Community</a><a href="https://github.com/MegaIndian/zerozero.bot/blob/main/LICENSE">GPL 3.0</a></footer>
+</body></html>

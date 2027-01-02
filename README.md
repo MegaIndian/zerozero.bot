@@ -1,4 +1,6 @@
-# zerozero.bot
+# zerozero.bot · Twitch and YouTube multichat for OBS
+
+[**Download free**](https://github.com/MegaIndian/zerozero.bot/releases/latest) · [Website](https://megaindian.github.io/zerozero.bot/) · [OBS setup](https://megaindian.github.io/zerozero.bot/guides.html) · [Compare bots](https://megaindian.github.io/zerozero.bot/#compare) · [Reviews and feedback](https://megaindian.github.io/zerozero.bot/reviews.html)
 
 zerozero.bot is a free, open-source desktop app for Twitch and YouTube streamers. Read both chats in one window, moderate messages, and control OBS without switching away from your stream.
 
@@ -12,6 +14,17 @@ Save a different setup for each show. Try new commands and layouts in the **Test
 - **Audience interaction** — Run polls, predictions, chat commands, timers, and on-screen counters.
 - **OBS controls** — Switch scenes, mute sources, and show alerts and chat overlays.
 - **Voice and AI** — Trigger actions by voice, read messages aloud, or ask questions about past streams.
+
+## See it in action
+
+With a deaths counter set up, a moderator can type `!deaths add 3` to update the score in OBS. Choose who can change the count and try it in the Test profile first.
+
+<details>
+<summary>See the People editor for custom moderation buttons</summary>
+
+![Example moderation button with notes, a rules reply and a timeout](docs/people/after.png)
+
+</details>
 
 ## Installation
 
