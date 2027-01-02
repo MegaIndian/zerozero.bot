@@ -52,6 +52,7 @@
   function jump(row) {
     if (!row.isConnected || row.classList.contains('removed')) throw new Error('Message no longer available.');
     dialog.close();
+    chatNavigation();
     row.scrollIntoView({block:'center'});
   }
   function rundown() {

@@ -30,7 +30,7 @@ $('shortcut').onclick = () => command('shortcut', $('combo').value.trim());
 $('clear').onclick = () => command('shortcut', '');
 $('spaces').onchange = () => command('select', $('spaces').value);
 
-function row(item, result) {
+function row(item, result, launchOnly) {
   const { id, name } = item;
   const line = document.createElement('div');
   line.className = 'row';
@@ -44,7 +44,8 @@ function row(item, result) {
   mode.add(new Option('Restore layout', 'layout'));
   mode.add(new Option('Launch only', 'launch'));
   mode.add(new Option('Minimize', 'minimize'));
-  mode.value = item.mode;
+  mode.disabled = launchOnly && !item.chat;
+  mode.value = mode.disabled ? 'launch' : item.mode;
   mode.onchange = () => command('mode', { id, mode: mode.value });
   const delay = document.createElement('input');
   Object.assign(delay, { type: 'number', min: 0, max: 60, value: item.delay, ariaLabel: name + ' delay in seconds' });
@@ -58,10 +59,12 @@ function row(item, result) {
 }
 
 onState(s => {
+  if (s.hint) $('items').previousElementSibling.textContent = s.hint;
+  $('cleanup').parentElement.hidden = !s.cleanup;
   $('controls').disabled = s.busy;
   $('spaces').replaceChildren(...s.spaces.map(w => new Option(w.name, w.id, false, w.id === s.active)));
   $('delete').disabled = s.spaces.length < 2;
-  $('items').replaceChildren(...s.items.map(i => row(i, s.results[i.id])));
+  $('items').replaceChildren(...s.items.map(i => row(i, s.results[i.id], s.launchOnly)));
   $('chat').disabled = s.items.some(i => i.chat);
   $('cleanup').disabled = !s.items.some(i => i.owned);
   $('combo').value = s.shortcut;

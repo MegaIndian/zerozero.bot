@@ -36,6 +36,9 @@
     </div>
 
     <section data-panel="title">
+      <label class="inline"><input type="checkbox" id="ctl-link" disabled> Copy Twitch titles to my live YouTube video</label>
+      <p class="hint">For this profile, including changes made on Twitch. Checks every 30 seconds while Zero Zero is open. Only the connected live video changes.</p>
+      <p class="hint" role="status" id="ctl-link-status"></p>
       <fieldset class="ctl-targets" data-targets="title">
         <label class="inline"><input type="checkbox" value="twitch" checked> Twitch</label>
         <label class="inline"><input type="checkbox" value="youtube" checked> YouTube</label>
@@ -91,60 +94,137 @@
   let tick;
 
   const showError = (msg) => { $('#ctl-error').hidden = !msg; $('#ctl-error').textContent = msg || ''; };
+  const channels = document.getElementById('settings');
+  const channelAccounts = document.getElementById('channel-accounts');
+  const accountError = (message) => {
+    if (!channels.open) return showError(message);
+    const error = document.getElementById('channel-account-error');
+    error.hidden = !message;
+    error.textContent = message || '';
+  };
   const targets = (which) => [...dlg.querySelectorAll(`[data-targets="${which}"] input:checked`)].map((i) => i.value);
 
   // ---------- accounts ----------
   function renderAccounts() {
-    const box = $('#ctl-accounts');
+    if (dlg.open) drawAccounts($('#ctl-accounts'));
+    if (channels.open) drawAccounts(channelAccounts);
+  }
+  function drawAccounts(box) {
+    const inChannels = box === channelAccounts;
     box.replaceChildren();
     // Twitch
     const tw = el('div', { className: 'ctl-acct twitch' }, el('b', { textContent: 'Twitch' }));
-    if (twitchAuth.status === 'pending') {
-      tw.append(' · approve code ', el('code', { textContent: twitchAuth.userCode || '' }), ' at ',
-        el('a', { href: twitchAuth.verificationUri || 'https://www.twitch.tv/activate', target: '_blank', rel: 'noopener', textContent: 'twitch.tv/activate' }));
-    } else if (!twitch.signedIn) {
-      tw.append(' · not connected ', el('button', { type: 'button', textContent: 'Connect Twitch', onclick: connectTwitch }));
-    } else if (!twitch.hasControlScopes) {
-      tw.append(' · needs new permissions for titles and polls ',
-        el('button', { type: 'button', className: 'primary', textContent: 'Reconnect Twitch', onclick: reconnectTwitch }));
-    } else {
-      tw.append(` · ${twitchAuth.login || 'connected'}`);
-    }
+    tw.append(' · ' + (twitchAuth.status === 'pending' ? 'Waiting for approval' : twitchAuth.login || 'Signed out'), ' ',
+      el('button', { type: 'button', textContent: 'Twitch permissions', onclick: () => window.openTwitchAccess?.() }));
     // YouTube
     const yt = el('div', { className: 'ctl-acct youtube' }, el('b', { textContent: 'YouTube' }));
     if (youtube.status === 'unavailable') {
-      yt.append(' · not set up in this copy of the app (needs the project’s Google sign-in; see docs/google-project.md)');
+      yt.append(' \u00b7 Sign-in is unavailable in this build. You can still read public chat.');
     } else if (youtube.status === 'pending') {
       yt.append(' · finish signing in in your browser ',
         el('a', { href: youtube.signInUrl, target: '_blank', rel: 'noopener', textContent: 'open sign-in' }), ' ',
-        el('button', { type: 'button', textContent: 'Cancel', onclick: () => post('/api/youtube/cancel').catch(() => {}) }));
+        el('button', { type: 'button', textContent: 'Cancel', onclick: () => post('/api/youtube/cancel').catch(e => accountError(e.message)) }));
     } else if (youtube.status === 'signed-in') {
       yt.append(` · ${youtube.channel || 'connected'} `,
-        el('button', { type: 'button', textContent: 'Disconnect', onclick: () => post('/api/youtube/logout').catch((e) => showError(e.message)) }));
+        el('button', { type: 'button', textContent: 'Disconnect', onclick: () => post('/api/youtube/logout').catch((e) => accountError(e.message)) }));
     } else {
-      yt.append(' · not connected ', el('button', { type: 'button', textContent: 'Connect YouTube', onclick: () => post('/api/youtube/login').catch((e) => showError(e.message)) }));
+      yt.append(' · not connected ', el('button', { type: 'button', textContent: 'Connect YouTube', onclick: () => post('/api/youtube/login').catch((e) => accountError(e.message)) }));
     }
-    box.append(tw, yt);
+    box.append(tw);
+    if (twitchAuth.error) box.append(el('p', { className: 'error', textContent: twitchAuth.error }));
+    box.append(yt);
     if (youtube.error) box.append(el('p', { className: 'error', textContent: youtube.error }));
   }
 
-  async function connectTwitch() {
-    try {
-      const s = await post('/api/twitch/login');
-      if (s.verificationUri) window.open(s.verificationUri, '_blank', 'noopener');
-    } catch (e) { showError(e.message); }
+  // Channels works even when the optional Stream tools are disabled.
+  let focusPlatform = '', accountRequest = 0;
+  function focusAccount() {
+    if (!focusPlatform || !channels.open) return;
+    const row = channelAccounts.querySelector('.' + focusPlatform);
+    if (!row) return;
+    channelAccounts.dataset.platform = focusPlatform;
+    row.tabIndex = -1;
+    const auth = focusPlatform === 'twitch' ? twitchAuth : youtube;
+    const action = auth.status === 'signed-out' || auth.status === 'pending';
+    (action && row.querySelector('a, button') || row).focus();
+    focusPlatform = '';
   }
-  async function reconnectTwitch() {
+  window.openChannelAccount = (platform) => {
+    if (platform === 'twitch') return window.openTwitchAccess?.();
+    if (!['twitch', 'youtube'].includes(platform)) return;
+    focusPlatform = platform;
+    if (channels.open) focusAccount();
+    else openSettings();
+  };
+  async function loadAccounts() {
+    const request = ++accountRequest;
+    if (!channels.open) {
+      focusPlatform = '';
+      delete channelAccounts.dataset.platform;
+      channelAccounts.replaceChildren();
+      return;
+    }
+    accountError('');
+    channelAccounts.textContent = 'Checking accounts\u2026';
     try {
-      await post('/api/twitch/logout');
-      await connectTwitch();
-    } catch (e) { showError(e.message); }
+      const [tw, yt] = await Promise.all([get('/api/twitch/auth'), get('/api/youtube/auth')]);
+      if (request !== accountRequest || !channels.open) return;
+      if (!tw.status || !yt.status) throw new Error();
+      twitchAuth = tw;
+      youtube = yt;
+      drawAccounts(channelAccounts);
+      focusAccount();
+    } catch {
+      if (request !== accountRequest || !channels.open) return;
+      channelAccounts.replaceChildren();
+      accountError('Could not check accounts. Reopen Channels to try again.');
+    }
   }
+  new MutationObserver(loadAccounts).observe(channels, { attributes: true, attributeFilter: ['open'] });
+  if (channels.open) loadAccounts();
 
   // ---------- title ----------
+  const link = $('#ctl-link');
+  const linkStatus = $('#ctl-link-status');
+  let profile;
+  let linkTimer;
+  let linkRequest = 0;
+  async function refreshLink() {
+    const request = ++linkRequest;
+    try {
+      const state = await get('/api/controls/title-link');
+      if (request !== linkRequest) return;
+      if (!state.profile || (profile && profile !== state.profile)) throw new Error('Reopen Stream in the active profile.');
+      profile = state.profile;
+      const changed = link.checked !== state.enabled;
+      link.checked = state.enabled;
+      if (changed) loadInfo();
+      link.disabled = false;
+      linkStatus.textContent = state.message;
+      updateTitleCount();
+    } catch (err) {
+      if (request !== linkRequest) return;
+      link.disabled = true;
+      linkStatus.textContent = err.message;
+    }
+  }
+  link.onchange = async () => {
+    ++linkRequest;
+    link.disabled = true;
+    try {
+      await post('/api/profiles/feature', { profile, feature: 'titleLink', on: link.checked });
+    } catch (err) { showError(err.message); }
+    await refreshLink();
+  };
+  dlg.addEventListener('close', () => {
+    ++linkRequest;
+    clearInterval(linkTimer);
+  });
+
   function titleMax() {
     const t = targets('title');
     if (!limits) return 140;
+    if (link.checked) return limits.youtubeTitleMax;
     return Math.min(...t.map((x) => (x === 'twitch' ? limits.twitchTitleMax : limits.youtubeTitleMax)), 140);
   }
   const updateTitleCount = () => {
@@ -155,16 +235,20 @@
     dlg.querySelector('[data-twitch-only]').hidden = !targets('title').includes('twitch');
   };
 
+  let infoRequest = 0;
   async function loadInfo() {
+    const request = ++infoRequest;
     const info = await get('/api/controls/info').catch(() => ({}));
     const f = $('#ctl-title-form');
+    if (request !== infoRequest) return;
     const now = [];
     if (info.twitch?.title !== undefined) {
       now.push(`Twitch now: “${info.twitch.title}”`);
       $('#ctl-cat-now').textContent = info.twitch.categoryName ? `(now: ${info.twitch.categoryName})` : '';
       if (!f.title.value) f.title.value = info.twitch.title;
     } else if (info.twitch?.error) now.push(`Twitch: ${info.twitch.error}`);
-    if (info.youtube?.title !== undefined) {
+    if (link.checked) now.push('Linked: Twitch edits also update the live YouTube video, even with YouTube unchecked.');
+    else if (info.youtube?.title !== undefined) {
       now.push(`YouTube ${info.youtube.live ? 'live' : 'scheduled'}: “${info.youtube.title}”`);
       if (!f.title.value) f.title.value = info.youtube.title;
     } else if (info.youtube === null) now.push('YouTube: no live or scheduled stream');
@@ -204,9 +288,10 @@
     try {
       const f = e.target;
       if (f.category.value.trim() && !categoryId) throw new Error('Pick the category from the list, or clear the box.');
-      const { result } = await post('/api/controls/title', { title: f.title.value, targets: targets('title'), twitchCategoryId: categoryId || undefined });
+      const { result } = await post('/api/controls/title', { profile, linked: link.checked, title: f.title.value, targets: targets('title'), twitchCategoryId: categoryId || undefined });
       $('#ctl-title-result').textContent = Object.entries(result).filter(([, v]) => v)
         .map(([k, v]) => `${k === 'twitch' ? 'Twitch' : 'YouTube'}: ${v}`).join(' · ');
+      refreshLink();
       loadInfo();
     } catch (err) {
       $('#ctl-title-result').textContent = '';
@@ -342,6 +427,10 @@
     showError('');
     if (!$('#ctl-options').children.length) { addOption('Yes'); addOption('No'); }
     dlg.showModal();
+    link.disabled = true;
+    profile = undefined;
+    refreshLink();
+    linkTimer = setInterval(() => { if (!link.disabled) refreshLink(); }, 5000);
     await refresh();
     loadInfo();
   };
@@ -349,9 +438,28 @@
   // Works with either event name the page uses.
   const onEvent = (e) => {
     const ev = e.detail;
-    if (ev.type === 'auth') { twitchAuth = ev; if (dlg.open) refresh(); }
+    if (channels.open && (ev.type === 'auth' || ev.type === 'youtube-auth') && ev.status === 'signed-in') {
+      const key = ev.type === 'auth' ? 'twitchChannel' : 'youtubeChannel';
+      const field = channels.querySelector('[name="' + key + '"]');
+      get('/api/settings').then(s => {
+        if (!channels.open || !field || field.value || !s[key]) return;
+        if (key === 'twitchChannel' && s.automaticTwitch) field.placeholder = 'Connected account: ' + s[key];
+        else field.value = s[key];
+      })
+        .catch(() => accountError('Reopen Channels to check the connected channel.'));
+    }
+    if (ev.type === 'auth') {
+      twitchAuth = ev;
+      if (dlg.open) refresh();
+      if (channels.open) drawAccounts(channelAccounts);
+    }
     else if (ev.type === 'youtube-auth') { youtube = ev; renderAccounts(); }
-    else if (ev.type === 'poll') { polls = ev; renderPolls(); }
+    if (channels.open && (ev.type === 'auth' || ev.type === 'youtube-auth')) {
+      ++accountRequest;
+      accountError('');
+      focusAccount();
+    }
+    if (ev.type === 'poll') { polls = ev; renderPolls(); }
   };
   window.addEventListener('zzb-event', onEvent);
 })();

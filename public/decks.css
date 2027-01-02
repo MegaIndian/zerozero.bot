@@ -1,4 +1,4 @@
-﻿#deck-owner { width: min(650px, 94vw); max-height: 90vh; overflow-wrap: anywhere; }
+﻿#deck-owner { width: min(760px, 94vw); max-height: 90vh; overflow-wrap: anywhere; }
 #deck-owner h2, #deck-owner h3 { margin: 0; }
 #deck-owner h3 { font-size: 14px; margin: 10px 0; }
 #deck-owner .deck-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -13,3 +13,49 @@
 #deck-owner .deck-access p { margin: 8px 0 12px; }
 #deck-owner .deck-access:empty, #deck-owner .deck-status:empty, .ct-private #deck-owner { display: none; }
 #deck-owner .deck-status { font-size: 13px; font-weight: 600; }
+
+#deck-owner .deck-choice { min-height: 36px; cursor: pointer; }
+#deck-owner .deck-row > label { display: grid; gap: 5px; flex: 1 1 210px; }
+#deck-owner select, #deck-owner input { min-width: 0; max-width: 100%; }
+#deck-owner details { margin-top: 12px; font-size: 14px; }
+#deck-owner summary { cursor: pointer; }
+#deck-owner [hidden] { display: none; }
+#deck-owner .deck-history { margin: 12px 0; }
+#deck-owner .deck-history summary { font-weight: 600; padding: 8px 0; }
+#deck-owner .deck-history input { flex: 1 1 240px; }
+#deck-owner .deck-entries { max-height: 38vh; overflow: auto; }
+#deck-owner .deck-entries > div { padding: 6px 0; border-top: 1px solid var(--input); }
+#deck-owner .deck-access strong { font-variant-numeric: tabular-nums; }
+
+#deck-owner { overflow-y: auto; scroll-padding-top: 80px; }
+#deck-owner .deck-heading {
+  position: sticky; top: -18px; z-index: 2; margin: -18px -20px 14px;
+  padding: 14px 20px; background: var(--card); border-bottom: 1px solid var(--border);
+}
+#deck-owner .deck-heading h2 { font-size: 18px; }
+#deck-owner .deck-row > select { flex: 1 1 170px; }
+#deck-owner .deck-row > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#deck-owner .deck-controls {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 5px; padding: 3px;
+}
+#deck-owner .deck-controls label { background: var(--background); margin: 0; padding: 6px 10px; border-radius: 7px; }
+#deck-owner .deck-controls label:has(:checked), #deck-owner .deck-confirm {
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+}
+#deck-owner .deck-confirm { border-radius: 7px; padding: 10px; }
+#deck-owner .deck-queue { border-color: var(--primary); }
+#deck-owner .deck-context { margin: 6px 0; white-space: pre-wrap; unicode-bidi: plaintext; }
+#deck-owner .deck-sessions > .deck-row, #deck-owner .deck-queue > .deck-row {
+  padding: 12px 0; border-top: 1px solid var(--border); margin: 0;
+}
+#deck-owner .deck-entries { margin-bottom: 12px; }
+#deck-owner .deck-history .deck-row > label { flex-basis: 155px; margin-bottom: 0; }
+#deck-owner .deck-history summary { color: var(--foreground); }
+#deck-owner .deck-history { padding: 4px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.deck-notice {
+  position: fixed; bottom: 18px; right: 18px; z-index: 9999; max-width: calc(100vw - 36px);
+  background: var(--primary); color: var(--primary-foreground); padding: 12px 18px;
+  border-radius: var(--radius); font-weight: 600; box-shadow: 0 4px 18px #0004;
+}
+.deck-notice[hidden], .ct-private .deck-notice { display: none; }

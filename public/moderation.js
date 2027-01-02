@@ -56,16 +56,7 @@
     barTimer = setTimeout(() => { bar.hidden = true; }, error ? 15000 : 8000);
   }
 
-  async function reconnectTwitch() {
-    try {
-      const r = await fetch('/api/twitch/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      const s = await r.json();
-      if (s.verificationUri) window.open(s.verificationUri, '_blank', 'noopener');
-      showResult(s.userCode ? `Approve code ${s.userCode} on twitch.tv/activate, then try again.` : 'Finish the Twitch sign-in, then try again.');
-    } catch (e) {
-      showResult(e.message, { error: true });
-    }
-  }
+  function reconnectTwitch() { window.openTwitchAccess?.(); }
   async function connectYouTube() {
     try {
       await fetch('/api/youtube/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });

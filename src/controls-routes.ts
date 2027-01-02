@@ -13,14 +13,15 @@ import {
   endPoll,
   getStreamInfo,
   searchTwitchCategories,
-  setTitle,
   startPoll,
   TWITCH_CONTROL_SCOPES,
   type Target,
 } from './stream-controls.ts';
 import { hasScope, signedInUser } from './twitch-auth.ts';
+import type { titleLink } from './title-link.ts';
 
 type Helpers = {
+  link: ReturnType<typeof titleLink>;
   allowedChange: (req: IncomingMessage) => boolean;
   readBody: (req: IncomingMessage) => Promise<string>;
   sendJson: (res: ServerResponse, status: number, body: unknown) => void;
@@ -44,8 +45,12 @@ export async function handleControls(req: IncomingMessage, res: ServerResponse, 
       });
       return true;
     }
+    if (p === '/api/controls/title-link') {
+      h.sendJson(res, 200, h.link.status());
+      return true;
+    }
     if (p === '/api/controls/info') {
-      h.sendJson(res, 200, await getStreamInfo());
+      h.sendJson(res, 200, await getStreamInfo(!h.link.status().enabled));
       return true;
     }
     if (p === '/api/controls/categories') {
@@ -81,8 +86,10 @@ export async function handleControls(req: IncomingMessage, res: ServerResponse, 
         h.sendJson(res, 200, youtubeAuthState());
         return true;
       case '/api/controls/title':
+        if (body.linked !== undefined && body.linked !== h.link.status().enabled)
+          throw new Error('Title link changed. Reopen Stream before updating.');
         h.sendJson(res, 200, {
-          result: await setTitle({
+          result: await h.link.change(body.profile, {
             title: String(body.title ?? ''),
             targets: targetsFrom(body.targets),
             twitchCategoryId: body.twitchCategoryId ? String(body.twitchCategoryId) : undefined,

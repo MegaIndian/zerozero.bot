@@ -2,7 +2,7 @@
 // UTC day), never to the project folder, so you (or an AI you connect) can ask
 // "who chatted most last stream?" or "what did viewer_01 say about the boss fight?".
 // Turn it off in Ask AI → Settings; nothing is ever uploaded anywhere.
-import { appendFile, mkdir, readFile, readdir, stat } from 'node:fs/promises';
+import { appendFile, open, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dataDir } from './settings.ts';
 import { locked } from './retention.ts';
@@ -54,8 +54,9 @@ export function toLogged(msg: ChatMessage): LoggedMessage {
 let queue: Promise<void> = Promise.resolve();
 let pending: { file: string; lines: string[] } | undefined;
 
-export function logChat(msg: ChatMessage): void {
-  const line = JSON.stringify(toLogged(msg)) + '\n';
+export const flushChat = () => queue;
+export function logChat(msg: ChatMessage, scope?: { profile: string; channel: string; login?: string }): void {
+  const line = JSON.stringify({ ...toLogged(msg), directory: scope && { ...scope, id: msg.id } }) + '\n';
   const file = fileFor(dayKey(msg.time));
   // Coalesce bursts without a timer. Seal each batch before starting I/O so
   // messages arriving during an append always belong to the next write.
@@ -121,7 +122,7 @@ function parseMessage(line: string): LoggedMessage | undefined {
   if (!line) return;
   try {
     const m = JSON.parse(line);
-    if (Number.isFinite(m?.t)) return m;
+    if (Number.isFinite(m?.t)) { delete m.directory; return m; }
   } catch {
     // A half-written line after a crash.
   }
@@ -163,4 +164,26 @@ export async function loadChat(from: number, to: number): Promise<LoggedMessage[
     }
   }
   return out.sort((a, b) => a.t - b.t);
+}
+
+// Only scan the tail of the two UTC files that can contain the last 24 hours.
+export async function recentLogLines(now:number):Promise<LoggedMessage[]> {
+  await queue;
+  const rows:LoggedMessage[] = [];
+  for (const day of [now - DAY, now]) {
+    const file = await open(fileFor(dayKey(day)), 'r').catch(() => null);
+    if (!file) continue;
+    try {
+      const {size} = await file.stat();
+      const start = Math.max(0,size - 1024*1024);
+      const buf = Buffer.alloc(size-start);
+      const {bytesRead} = await file.read(buf,0,buf.length,start);
+      for (const line of buf.toString('utf8',0,bytesRead).split('\n')) {
+        const m = parseMessage(line);
+        if (m && m.t >= now-DAY && m.t <= now && typeof m.u === 'string' && typeof m.m === 'string') rows.push(m);
+      }
+    } catch { /* Retention may be replacing this file. */ }
+    finally { await file.close(); }
+  }
+  return rows;
 }

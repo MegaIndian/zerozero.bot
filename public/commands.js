@@ -106,6 +106,7 @@
       <p class="hint" id="ctr-fillins"></p>
       <fieldset class="cmd-platforms" data-roles="changeRoles"><legend>Who can change it (you always can)</legend></fieldset>
       <fieldset class="cmd-platforms" data-roles="viewRoles"><legend>Who can check it</legend></fieldset>
+      <label><input type="checkbox" name="viewerAdds"> Let anyone who can check it add a positive number (e.g. !death 3). People with change permission can also subtract with !death -3.</label>
       <div class="tmr-grid">
         <label>Seconds between changes (0 = no wait) <input name="waitSeconds" type="number" min="0" max="3600" step="1" value="10" required></label>
         <label>Most per change <input name="maxStep" type="number" min="1" max="1000" step="1" value="10" required></label>
@@ -282,7 +283,8 @@
 
     // Bot account (optional)
     if (botAuth.status === 'pending') {
-      codeLine(botAuth, '/api/twitch/bot/cancel', 'Bot account');
+      if (botAuth.userCode) codeLine(botAuth, '/api/twitch/bot/cancel', 'Bot account');
+      else line('Bot approval pending. ', btn('Cancel', () => post('/api/twitch/bot/cancel')));
       const hint = line('Use a private window (or one signed in to the bot) so you approve as the bot, not your main account.');
       hint.className = 'hint';
     } else if (send.bot) {
@@ -302,11 +304,11 @@
 
     // Main account fallback
     if (auth.status === 'pending') {
-      codeLine(auth, '/api/twitch/cancel', 'Main account');
+      line('Main account approval pending. ', btn('Twitch permissions', () => window.openTwitchAccess?.()));
     } else if (!send.bot && !send.mainCanSend) {
       line(
         send.signedIn ? 'Or reconnect your main account once so it may post: ' : 'Or reply from your main account: ',
-        btn(send.signedIn ? 'Reconnect Twitch' : 'Connect Twitch', () => post('/api/twitch/login')),
+        btn(send.signedIn ? 'Reconnect Twitch' : 'Connect Twitch', () => window.openTwitchAccess?.()),
       );
     }
   }
@@ -818,6 +820,7 @@
     cform.reset();
     const d = { changeRoles: ['subs', 'vips', 'members', 'mods'], viewRoles: ['anyone'], total: 0, stream: 0, waitSeconds: 10, maxStep: 10, checkWaitSeconds: 5, ...c };
     cform.name.value = c?.name ?? '';
+    cform.viewerAdds.checked = !!c?.viewerAdds;
     cform.trigger.value = c?.trigger ?? '';
     cform.aliases.value = (c?.aliases ?? []).join(' ');
     for (const f of ['total', 'stream', 'waitSeconds', 'maxStep', 'checkWaitSeconds']) cform[f].value = d[f];
@@ -844,6 +847,7 @@
     const body = {
       id: editingCounter.id,
       name: cform.name.value,
+      viewerAdds: cform.viewerAdds.checked,
       trigger: cform.trigger.value || cform.name.value,
       aliases: cform.aliases.value,
       obsSource: cform.obsSource.value,
@@ -907,7 +911,7 @@
       if (dlg.open && editing === null) renderList();
     } else if (ev.type === 'auth' || ev.type === 'bot-auth') {
       if (ev.type === 'auth') auth = ev;
-      else botAuth = ev;
+      else if (ev.status !== 'pending' || !botAuth.userCode) botAuth = ev;
       if (ev.error) showError(ev.error);
       if (dlg.open) refresh().catch(() => renderSend());
     }

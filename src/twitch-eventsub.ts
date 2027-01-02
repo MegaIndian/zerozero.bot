@@ -53,7 +53,8 @@ let stopCurrent: (() => void) | null = null;
 
 /** (Re)starts the feed for a channel; call again when the channel or the sign-in changes. */
 export function startTwitchEvents(channel: string, emitter: Emit, deskProfile: string | null = null,
-  onReward?: (reward: Reward) => void): void {
+  onReward?: (reward: Reward) => void,
+  points?: { feed: (problem: string) => void; redeem: (event: unknown) => void }): void {
   emit = emitter;
   stopCurrent?.();
   stopCurrent = null;
@@ -67,10 +68,11 @@ export function startTwitchEvents(channel: string, emitter: Emit, deskProfile: s
   const wantFollows = hasScope(FEED_SCOPES.follows);
   const wantBans = hasScope(FEED_SCOPES.bans);
   const reward = onReward && me.login === login && hasScope('channel:read:redemptions') ? rewardFeed(me.userId, onReward) : null;
-  if (!wantFollows && !wantBans && !desk.wantsEvents && !reward) {
+  if (!wantFollows && !wantBans && !desk.wantsEvents && !reward && !points) {
     return setState({ status: 'reconnect', detail: 'Reconnect Twitch once to allow follows and ban details', follows: false, bans: false });
   }
 
+  let pointsError = 'Waiting for Twitch redemptions.';
   let stopped = false;
   let ws: WebSocket | undefined;
   let watchdog: NodeJS.Timeout | undefined;
@@ -79,6 +81,7 @@ export function startTwitchEvents(channel: string, emitter: Emit, deskProfile: s
   let keepaliveSecs = 10;
   stopCurrent = () => {
     stopped = true;
+    points?.feed('Waiting for Twitch to reconnect.');
     clearTimeout(watchdog);
     clearTimeout(retryTimer);
     ws?.close();
@@ -101,8 +104,9 @@ export function startTwitchEvents(channel: string, emitter: Emit, deskProfile: s
     };
     const problems: string[] = [];
     await desk.subscribe(channelId, tryOne);
-    if (reward && me.userId === channelId) {
+    if ((reward || points) && me.userId === channelId) {
       const error = await tryOne(REDEMPTION, '1', { broadcaster_user_id: channelId });
+      if (!stopped) points?.feed(pointsError = error || '');
       if (error) problems.push('channel points: ' + error);
     }
     let follows = false;
@@ -138,25 +142,32 @@ export function startTwitchEvents(channel: string, emitter: Emit, deskProfile: s
       retryDelay = 2000;
       if (keepalive) keepaliveSecs = keepalive;
       if (isReconnect) {
+        points?.feed(pointsError);
         oldSocket?.close(); // Twitch carries the subscriptions over to the new connection
         return;
       }
       subscribe(msg.payload.session.id).catch((err) => {
         desk.offline();
+        if (!stopped) points?.feed((err as Error).message);
         if (!stopped) setState({ status: 'error', detail: (err as Error).message, follows: false, bans: false });
       });
     } else if (type === 'session_reconnect') {
       const next = msg.payload?.session?.reconnect_url;
-      if (next) open(next, true, socket);
+      if (next) {
+        points?.feed('Reconnecting to Twitch.');
+        open(next, true, socket);
+      }
     } else if (type === 'revocation') {
       const what = msg.payload?.subscription?.type ?? 'event feed';
       desk.offline(what);
+      if (what === REDEMPTION) points?.feed(pointsError = 'Twitch stopped redemptions. Reconnect Twitch.');
       setState({ ...state, status: 'error', detail: `Twitch stopped ${what} (${msg.payload?.subscription?.status}); reconnect Twitch` });
     } else if (type === 'notification') {
       const sub = msg.metadata.subscription_type;
       const e = msg.payload?.event ?? {};
       const msgId = msg.metadata.message_id;
       if (sub === REDEMPTION) {
+        points?.redeem(e);
         reward?.(e);
         return;
       }
@@ -204,7 +215,10 @@ export function startTwitchEvents(channel: string, emitter: Emit, deskProfile: s
   const armWatchdog = (socket: WebSocket) => {
     clearTimeout(watchdog);
     const secs = keepaliveSecs + 10;
-    watchdog = setTimeout(() => socket.close(), secs * 1000);
+    watchdog = setTimeout(() => {
+      points?.feed('Twitch stopped responding.');
+      socket.close();
+    }, secs * 1000);
   };
 
   function open(url: string, isReconnect = false, oldSocket?: WebSocket) {
@@ -226,6 +240,7 @@ export function startTwitchEvents(channel: string, emitter: Emit, deskProfile: s
     socket.addEventListener('close', () => {
       if (stopped || ws !== socket) return; // an old socket after a reconnect
       desk.offline();
+      points?.feed('Waiting for Twitch to reconnect.');
       clearTimeout(watchdog);
       setState({ ...state, status: 'connecting', detail: `lost connection, retrying in ${Math.round(retryDelay / 1000)} s` });
       retryTimer = setTimeout(() => open(WS_URL), retryDelay);

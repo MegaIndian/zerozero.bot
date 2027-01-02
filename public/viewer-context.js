@@ -120,7 +120,7 @@
     if (detail.type === 'moderation' || detail.type === 'banned-words') clear();
   });
   window.addEventListener('chat-row', ({ detail: d }) => {
-    if (!live || (!returning && !priority) || privateMode() || !allowed(d)) return;
+    if (d.restored || !live || (!returning && !priority) || privateMode() || !allowed(d)) return;
     if (returning && d.msg.userId) visit(d);
     if (!priority) return;
     const label = d.mention ? 'Mention' : d.msg.firstMessage ? 'First chat' : d.text?.includes('?') ? 'Question' :

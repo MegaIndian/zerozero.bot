@@ -1,5 +1,6 @@
 ﻿// The creator has no bot tools. Its only outputs are a validated, unsaved
 // draft or a digest whose source numbers refer to the submitted chat rows.
+import { cliPath } from './cli-path.ts';
 import { execFile } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -73,8 +74,9 @@ async function askJson(system: string, user: string, schema: object) {
 async function cli(tool: 'codex' | 'claude', args: string[], input?: string) {
   const cwd = join(profileDataDir(), 'creator-work');
   await mkdir(cwd, { recursive: true });
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'PATH', 'SystemRoot', 'TEMP', 'TMP',
+  const env: NodeJS.ProcessEnv = { PATH: cliPath() };
+  if (process.platform === 'linux') env.DBUS_SESSION_BUS_ADDRESS = process.env.DBUS_SESSION_BUS_ADDRESS;
+  for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'SystemRoot', 'TEMP', 'TMP',
     tool === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR']) {
     if (process.env[key]) env[key] = process.env[key];
   }

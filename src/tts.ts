@@ -12,8 +12,9 @@
 // sign-in. Signing in (permission channel:read:redemptions) only adds the list of your
 // rewards to pick from; "Use the next one redeemed" works without it.
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
+import { accessSync, constants, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { profileDataDir } from './settings.ts';
 import { hasScope, helix, signedInUser } from './twitch-auth.ts';
 import { normalizeTwitchChannel } from './twitch.ts';
@@ -425,6 +426,30 @@ function playNext(): void {
 
 // ---------- the computer's speech engine ----------
 
+export function linuxSpeechEngine(path = process.env.PATH) {
+  const dirs = (path || '').split(delimiter).filter(dir => isAbsolute(dir));
+  for (const name of ['espeak-ng', 'espeak']) {
+    for (const dir of dirs) {
+      const file = join(dir, name);
+      try {
+        accessSync(file, constants.X_OK);
+        if (statSync(file).isFile()) return file;
+      } catch { /* Try the next directory. */ }
+    }
+  }
+  return null;
+}
+
+export function macVoices(output: string) {
+  return output.split('\n').flatMap(line => {
+    const m = line.match(/^(.+?)\s+([a-z]{2,3}(?:[_-][A-Za-z0-9]+)+)\s+#/);
+    return m ? [{ name: m[1].trim(), lang: m[2] }] : [];
+  });
+}
+
+// Prevent chat from injecting speech directives into say or phoneme sequences into eSpeak.
+export const speechText = (text: string) => text.replace(/\[{2,}/g, ' ');
+
 function engineName(): string {
   if (process.env.ZZB_TTS_ENGINE === 'none') return 'none (test mode)';
   if (process.platform === 'darwin') return 'macOS voices';
@@ -457,7 +482,7 @@ function speak(text: string): ChildProcess | null {
     const args = ['-r', String(175 + speed * 30)];
     if (voice) args.unshift('-v', voice);
     child = spawn('say', args, { stdio: ['pipe', 'ignore', 'ignore'] });
-    child.stdin!.end(`[[volm ${(volume / 100).toFixed(2)}]] ${text}`);
+    child.stdin!.end(`[[volm ${(volume / 100).toFixed(2)}]] ${speechText(text)}`);
   } else if (process.platform === 'win32') {
     child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_SPEAK], {
       stdio: ['pipe', 'ignore', 'ignore'],
@@ -468,8 +493,10 @@ function speak(text: string): ChildProcess | null {
   } else {
     const args = ['--stdin', '-s', String(175 + speed * 30), '-a', String(Math.round(volume * 2))];
     if (voice) args.push('-v', voice);
-    child = spawn('espeak-ng', args, { stdio: ['pipe', 'ignore', 'ignore'] });
-    child.stdin!.end(text);
+    const engine = linuxSpeechEngine();
+    if (!engine) throw new Error('Install espeak-ng or espeak to use text to speech on Linux.');
+    child = spawn(engine, args, { stdio: ['pipe', 'ignore', 'ignore'] });
+    child.stdin!.end(speechText(text));
   }
   child.stdin?.on('error', () => {});
   return child;
@@ -489,7 +516,7 @@ export function listVoices(): Promise<{ name: string; lang: string }[]> {
     if (process.platform === 'darwin') {
       execFile('say', ['-v', '?'], { timeout: 10_000 }, (err, out) => {
         if (err) return done([]);
-        done(out.split('\n').map((l) => l.match(/^(.+?)\s{2,}([a-z]{2,3}[_-][A-Za-z0-9]+)\s+#/)).filter(Boolean).map((m) => ({ name: m![1].trim(), lang: m![2] })));
+        done(macVoices(out));
       });
     } else if (process.platform === 'win32') {
       execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_VOICES], { timeout: 15_000, windowsHide: true }, (err, out) => {
@@ -497,7 +524,9 @@ export function listVoices(): Promise<{ name: string; lang: string }[]> {
         done(out.split(/\r?\n/).filter((l) => l.includes('|')).map((l) => { const [name, lang] = l.split('|'); return { name: name.trim(), lang: (lang ?? '').trim() }; }));
       });
     } else {
-      execFile('espeak-ng', ['--voices'], { timeout: 10_000 }, (err, out) => {
+      const engine = linuxSpeechEngine();
+      if (!engine) return done([]);
+      execFile(engine, ['--voices'], { timeout: 10_000 }, (err, out) => {
         if (err) return done([]);
         done(out.split('\n').slice(1).map((l) => l.trim().split(/\s+/)).filter((c) => c.length > 4).map((c) => ({ name: c[4], lang: c[1] })));
       });

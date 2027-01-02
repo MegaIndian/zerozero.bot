@@ -2,7 +2,7 @@
 // /onstream-events, so changes made in the app or by Ask AI show up without a refresh.
 (() => {
   const params = new URLSearchParams(location.search);
-  const only = params.get('only'); // "alerts" or "text"
+  const only = params.get('only');
   const oneBox = params.get('box')?.toLowerCase();
   const POSITIONS = ['top-left', 'top-center', 'top-right', 'middle-left', 'center', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'];
   const grid = document.getElementById('grid');
@@ -116,6 +116,14 @@
   }
 
   function receive(ev) {
+    if (ev.type === 'explosion') {
+      const age = Date.now() - ev.time;
+      if ((!only || only === 'explosion') && !oneBox && age >= 0 && age < 750)
+        stageExplosion.play(Number(params.get('boom')) || 0);
+      return;
+    }
+    if (ev.type === 'clear-alerts') stageExplosion.stop();
+    if (only === 'explosion') return;
     if (ev.type === 'clear-alerts') {
       clearTimeout(alertTimer);
       queue.length = 0;

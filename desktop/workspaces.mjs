@@ -4,10 +4,27 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
-import { accelerator, appRunner, fit, label, readWorkspaces, selectedFile, workspace } from './workspace-core.mjs';
+import { accelerator, appRunner, fit, hasX11, linuxInspector, macInspector, label, readWorkspaces, selectedFile, workspace } from './workspace-core.mjs';
 
 const page = new URL('./workspace.html', import.meta.url).href;
 const preload = fileURLToPath(new URL('./workspace-preload.cjs', import.meta.url));
+
+const platform = process.platform;
+const launchOnly = platform === 'linux' && !hasX11();
+const hint = platform === 'darwin'
+  ? 'Choose a trusted .app. Moving windows needs Accessibility and Automation access. Choose Launch only to skip window control.'
+  : platform === 'linux' ? (launchOnly
+    ? 'Choose a trusted Linux binary or AppImage. This desktop controls window placement. Apps will launch without moving.'
+    : 'Choose a trusted Linux binary or AppImage. X11 layouts use wmctrl, xrandr, xprop and xdotool. Keep one window open per app.')
+  : '';
+
+function desktopApps() {
+  if (platform === 'darwin') return appRunner(macInspector(() => screen.getAllDisplays().map(d => ({
+    ...d.workArea, id: d.id, primary: d.id === screen.getPrimaryDisplay().id,
+  }))), undefined, false);
+  if (platform === 'linux') return appRunner(linuxInspector(), undefined, false);
+  return appRunner();
+}
 
 function chatWindow(item, action, chat) {
   let w = chat.get();
@@ -29,7 +46,8 @@ function chatWindow(item, action, chat) {
     if (bounds) {
       if (w.isMinimized()) w.restore();
       if (w.isMaximized()) w.unmaximize();
-      w.setBounds(bounds);
+      if (launchOnly) w.setSize(bounds.width, bounds.height);
+      else w.setBounds(bounds);
     }
     if (item.mode === 'minimize' || saved?.state === 'minimized') w.minimize();
     else if (saved?.state === 'maximized') w.maximize();
@@ -39,7 +57,7 @@ function chatWindow(item, action, chat) {
     w = chat.open({ bounds, inactive: true });
     w.once('ready-to-show', apply);
   }
-  return 'Chat ready.';
+  return launchOnly && bounds ? 'Chat ready. The desktop controls its position.' : 'Chat ready.';
 }
 
 export function installWorkspaces({ scope, main, home, chat, toAccelerator }) {
@@ -55,7 +73,7 @@ export function installWorkspaces({ scope, main, home, chat, toAccelerator }) {
   function publish() {
     if (!panel || !data) return;
     panel.webContents.send('workspace:state', {
-      busy, note, results, keyNote, shortcut: data.shortcut, active: data.active,
+      busy, note, results, keyNote, hint, launchOnly, cleanup: platform === 'win32', shortcut: data.shortcut, active: data.active,
       spaces: data.spaces.map(({ id, name }) => ({ id, name })),
       items: current().items.map(i => ({
         id: i.id, name: label(i), mode: i.mode, delay: i.delay, state: i.layout?.state,
@@ -69,10 +87,12 @@ export function installWorkspaces({ scope, main, home, chat, toAccelerator }) {
     keyNote = '';
     if (!combo) return;
     const accel = toAccelerator(accelerator(combo));
-    if (!globalShortcut.isRegistered(accel) && globalShortcut.register(accel, () => {
-      if (dir && scope() === dir && !busy) void command('prepare');
-    })) key = combo;
-    else keyNote = 'Hotkey unavailable. Choose a different combination.';
+    try {
+      if (!globalShortcut.isRegistered(accel) && globalShortcut.register(accel, () => {
+        if (dir && scope() === dir && !busy) void command('prepare');
+      })) key = combo;
+    } catch { /* unavailable on this desktop */ }
+    if (!key) keyNote = 'Hotkey unavailable. Choose a different combination.';
   }
   function sync() {
     const next = scope();
@@ -81,7 +101,7 @@ export function installWorkspaces({ scope, main, home, chat, toAccelerator }) {
     bind('');
     dir = next;
     // Duplicated profiles can have identical item IDs. Never inherit ownership.
-    apps = appRunner();
+    apps = desktopApps();
     data = null;
     note = '';
     results = {};
@@ -168,9 +188,10 @@ export function installWorkspaces({ scope, main, home, chat, toAccelerator }) {
           }
           check();
           try {
-            results[item.id] = item.file ? await apps.run(item, action, check) : chatWindow(item, action, chat);
+            const target = launchOnly && item.file ? { ...item, mode: 'launch' } : item;
+            results[item.id] = item.file ? await apps.run(target, action, check) : chatWindow(item, action, chat);
           } catch (e) {
-            results[item.id] = e.code ? 'Cannot find this app. Choose its .exe again.' : e.message;
+            results[item.id] = e.code ? 'Cannot find this app. Choose it again.' : e.message;
           }
           check();
         }
@@ -197,13 +218,15 @@ export function installWorkspaces({ scope, main, home, chat, toAccelerator }) {
         let file = null;
         if (action === 'pick') {
           const picked = await dialog.showOpenDialog(panel, { title: 'Choose a trusted app',
-            properties: ['openFile'], filters: [{ name: 'Windows apps', extensions: ['exe'] }] });
+            properties: ['openFile'], filters: platform === 'linux' ? [] :
+              [{ name: 'Applications', extensions: [platform === 'darwin' ? 'app' : 'exe'] }] });
           check();
           if (picked.canceled) return;
           file = selectedFile(picked.filePaths[0]);
         }
-        if (space.items.some(i => i.file?.toLowerCase() === file?.toLowerCase())) throw Error('Already added.');
-        space.items.push({ id: randomUUID(), file, mode: 'layout', delay: 0 });
+        const keyFor = path => platform === 'win32' ? path?.toLowerCase() : path;
+        if (space.items.some(i => keyFor(i.file) === keyFor(file))) throw Error('Already added.');
+        space.items.push({ id: randomUUID(), file, mode: file && launchOnly ? 'launch' : 'layout', delay: 0 });
       } else if (action === 'remove' && item) space.items = space.items.filter(i => i !== item);
       else if (action === 'mode' && item && ['layout', 'launch', 'minimize'].includes(value.mode)) item.mode = value.mode;
       else if (action === 'delay' && item && Number.isInteger(value.delay) && value.delay >= 0 && value.delay <= 60)

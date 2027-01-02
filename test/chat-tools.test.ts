@@ -60,19 +60,20 @@ function mount(options = {}, storage = new Map<string,string>()) {
   runInNewContext(code, {
     document: { getElementById: get, createElement: element, body: element(), addEventListener(k:string,f:Function) { handlers.set(k,f); },
       querySelector: () => created.find(e=>e.open) },
-    location: { search: '' }, window, URLSearchParams, CustomEvent, Event,
+    location: { search: '', origin:'http://127.0.0.1:49312' },
+    navigator: { clipboard: { writeText: async (url:string) => { window.copied = url; } } }, window, URLSearchParams, CustomEvent, Event,
     Option: class { constructor(label: string, value: string) { Object.assign(this, { label, value }); } },
     localStorage: { getItem: (k:string) => storage.get(k) ?? JSON.stringify(options), setItem: (k:string,v:string) => storage.set(k,v) },
     requestAnimationFrame: (cb:Function) => frames.push(cb),
   });
   const chat = get('chat');
-  function append(msg: object, from?:object) {
+  function append(msg: object, from?:object, restored = false) {
     const row = element();
     row.previousElementSibling = chat.children.at(-1);
     if (row.previousElementSibling) row.previousElementSibling.nextElementSibling = row;
     else chat.firstElementChild = row;
     chat.children.push(row);
-    const detail = { msg, row, from };
+    const detail = { msg, row, from, restored };
     window.chatRowData.set(row, detail);
     events.get('chat-row')({ detail });
     return detail;
@@ -94,6 +95,21 @@ function mount(options = {}, storage = new Map<string,string>()) {
     shortcut: (key:string) => handlers.get('keydown')({ altKey:true,key,target:{closest:()=>false},preventDefault(){} }),
     columns: () => created.find(e=>e.className==='ct-panes').children.filter((e:any)=>e.className==='ct-side') };
 }
+
+test('OBS docks copy separate local links on the running port and respect the profile switch', () => {
+  const m = mount();
+  m.get('open-obs-docks').click();
+  for (const [label,feed] of [['Chat only','chat-only'],['Events only','events'],['Chat and events','chat'],['Follows and raids','arrivals']]) {
+    const url = 'http://127.0.0.1:49312/dock.html?feed='+feed;
+    assert.equal(m.inside(m.dialog(),label+' URL').value,url);
+    m.inside(m.dialog(),'Copy OBS dock URL for '+label).click();
+    assert.equal(m.window.copied,url);
+  }
+  m.events.get('chat-tools')({detail:{enabled:false,profile:'Test'}});
+  m.get('open-obs-docks').click();
+  assert.match(m.dialog().children[1].textContent,/Advanced chat tools/);
+  assert.equal(m.dialog().children.length,2);
+});
 
 test('live search applies combined terms to both existing and new messages and clears filters', () => {
   const { append, search } = mount();
@@ -253,6 +269,8 @@ test('desktop alerts coalesce, conceal message content and close in streamer mod
     close() { closed = true; }
   };
   m.events.get('zzb-event')({detail:{type:'chat-live'}});
+  m.append(sample('Retained','@Host older message'), undefined, true);
+  assert.equal(shown.length,0);
   m.append(sample('Sensitive','@Host private question'));
   m.append(sample('Sensitive','@Host another'));
   assert.equal(shown.length,1);

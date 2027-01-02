@@ -274,25 +274,11 @@
       line.append(' ', b);
     }
     parts.push(line);
-    if (twitchAuth?.status === 'pending') {
-      const a = el('a', { href: twitchAuth.verificationUri, target: '_blank', rel: 'noopener', textContent: 'twitch.tv/activate' });
-      parts.push(el('div', { className: 'act-state' }, 'Open ', a, ' and approve code ', el('code', { textContent: twitchAuth.userCode })));
-    }
     parts.push(el('div', { className: 'act-note', textContent: 'YouTube: new members, milestones, gifted memberships (who gave, who got) and Super Chats. YouTube does not show new subscribers or ban reasons in live chat.' }));
     feedLine.replaceChildren(...parts);
   }
 
-  async function connectTwitch() {
-    try {
-      // A new sign-in replaces the old one once approved, with the new permissions.
-      const res = await fetch('/api/twitch/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      twitchAuth = await res.json();
-      if (twitchAuth.verificationUri) window.open(twitchAuth.verificationUri, '_blank', 'noopener');
-      if (feed) setFeed(feed);
-    } catch {
-      /* the state line stays as it was */
-    }
-  }
+  function connectTwitch() { window.openTwitchAccess?.(); }
 
   function updateBadge() {
     const b = document.getElementById('activity-new');
@@ -302,8 +288,9 @@
   }
 
   function onActivity(a) {
+    if (overlay) return;
     addChatLine(a);
-    if (overlay || !dlg) return;
+    if (!dlg) return;
     // Pass the same labels as the full Activity window, without moderation details.
     const kind = KINDS[a.kind];
     if (kind && !a.offStream && !a.fromBomb) {

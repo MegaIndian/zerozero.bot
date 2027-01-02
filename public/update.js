@@ -71,7 +71,9 @@
         break;
       case 'available':
         label = updateTo;
-        hint = `Downloads ${s.older ? 'that' : 'the new'} version; drag it into Applications.`;
+        hint = s.platform === 'linux'
+          ? 'Downloads the AppImage. Verify it, make it executable and open it.'
+          : `Downloads ${s.older ? 'that' : 'the new'} version. Drag it into Applications.`;
         break;
       case 'none':
         hint = `${version}, the newest${s.channel === 'beta' ? ' beta or release' : ''}.`;

@@ -1,11 +1,14 @@
 // Lightweight, read-only OBS browser docks. Never join the pop-out channel or
 // load moderator tools, credentials, private notes, or historical activity.
 (() => {
-  const eventsOnly = new URLSearchParams(location.search).get('feed') === 'events';
+  // Existing OBS setups use feed=chat for the combined feed.
+  const mode = new URLSearchParams(location.search).get('feed');
+  const eventsOnly = mode === 'events' || mode === 'arrivals';
   const feed = document.getElementById('feed');
   const status = document.getElementById('status');
   const follow = document.getElementById('follow');
-  const title = eventsOnly ? 'Events' : 'Chat and events';
+  const title = mode === 'chat-only' ? 'Chat' : mode === 'arrivals' ? 'Follows and raids' :
+    eventsOnly ? 'Events' : 'Chat and events';
   document.title = 'zerozero.bot · '+title;
   document.getElementById('title').textContent = title;
   document.body.classList.toggle('events',eventsOnly);
@@ -48,9 +51,10 @@
   }
   function line(ev) {
     const activity = ev.type === 'activity';
-    if (!activity && eventsOnly) return;
+    if (activity ? mode === 'chat-only' : eventsOnly) return;
     const key = [ev.type,ev.platform,ev.id].join(':');
     if (ev.hidden || ev.otherChannel || ev.offStream || ev.banned || ev.fromBomb) return remove(key);
+    if (mode === 'arrivals' && ev.kind !== 'follow' && ev.kind !== 'raid') return;
     if (rows.has(key)) return;
     const label = activity && Object.hasOwn(labels,ev.kind) ? labels[ev.kind] : null;
     if (activity && !label) return;
@@ -85,7 +89,7 @@
     status.textContent = 'Connecting';
     appearance({size:15,gap:8,font:'inherit',badges:true,compact:false});
   };
-  stream.onerror = () => { status.textContent = 'Reconnecting'; };
+  stream.onerror = () => { status.textContent = stream.readyState === EventSource.CLOSED ? 'Check Advanced chat tools and reload' : 'Reconnecting'; };
   stream.onmessage = ({data}) => {
     const ev = JSON.parse(data);
     if (ev.type === 'chat-live') { live = true; status.textContent = 'Live'; }

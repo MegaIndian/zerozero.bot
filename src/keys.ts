@@ -85,8 +85,8 @@ export function windowsKey(c: Combo): { mods: number; vk: number } {
 }
 
 /** Electron accelerator, e.g. "Control+Alt+F12". */
-export function electronKey(c: Combo): string {
-  return [c.ctrl && 'Control', c.alt && 'Alt', c.shift && 'Shift', c.win && 'Super', KEYS[c.key].electron].filter(Boolean).join('+');
+export function electronKey(c: Combo, platform = process.platform): string {
+  return [c.ctrl && 'Control', c.alt && 'Alt', c.shift && 'Shift', c.win && (platform === 'darwin' ? 'Command' : 'Super'), KEYS[c.key].electron].filter(Boolean).join('+');
 }
 
 /** A binding from OBS's settings ({"control":true,"key":"OBS_KEY_1"}), or null for keys we don't use. */

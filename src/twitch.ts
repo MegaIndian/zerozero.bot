@@ -1,3 +1,4 @@
+import type { Broadcast } from './viewer-list.ts';
 // Twitch chat, read-only, with no login: Twitch allows anonymous "justinfan"
 // connections to read any public channel's chat over its WebSocket chat server.
 // Sending messages will need a login later (EventSub + Send Chat Message API).
@@ -27,7 +28,11 @@ async function fetchTwitchViewers(channel: string) {
       const data = await helix('GET', `/streams?user_login=${encodeURIComponent(channel)}`);
       const count = data?.data?.[0]?.viewer_count;
       const stream = data?.data?.[0];
-      return { count: typeof count === 'number' ? count : null, stream };
+      const broadcast = Array.isArray(data?.data) && !data.data.length ? null :
+        typeof count === 'number' && stream?.id && stream.user_id && stream.user_login === channel &&
+        Number.isFinite(Date.parse(stream.started_at))
+          ? { stream: stream.id, since: Date.parse(stream.started_at), owner: stream.user_id } : undefined;
+      return { count: typeof count === 'number' ? count : null, stream, broadcast };
     } catch {
       /* fall back to the no-login route below */
     }
@@ -36,14 +41,18 @@ async function fetchTwitchViewers(channel: string) {
     method: 'POST',
     headers: { 'Client-Id': WEB_CLIENT_ID, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      query: 'query($login: String!) { user(login: $login) { stream { viewersCount } } }',
+      query: 'query($login: String!) { user(login: $login) { id stream { id createdAt viewersCount } } }',
       variables: { login: channel },
     }),
   });
   if (!res.ok) throw new Error(`Twitch answered ${res.status}`);
   const data: any = await res.json();
   const count = data?.data?.user?.stream?.viewersCount;
-  return { count: typeof count === 'number' ? count : null, stream: null };
+  const user = data?.data?.user;
+  const broadcast = user?.stream === null && !data.errors ? null :
+    typeof count === 'number' && user?.id && user.stream.id && Number.isFinite(Date.parse(user.stream.createdAt))
+      ? { stream: user.stream.id, since: Date.parse(user.stream.createdAt), owner: user.id } : undefined;
+  return { count: typeof count === 'number' ? count : null, stream: null, broadcast };
 }
 
 export function normalizeTwitchChannel(input: string): string {
@@ -51,6 +60,11 @@ export function normalizeTwitchChannel(input: string): string {
   const m = s.match(/twitch\.tv\/([A-Za-z0-9_]+)/i);
   if (m) s = m[1];
   return s.replace(/^[#@]/, '').toLowerCase();
+}
+
+// Keep the profile's explicit choice separate from the current sign-in.
+export function chatChannel(choice: string, login?: string) {
+  return choice.trim() || login?.trim() || '';
 }
 
 function parseTags(raw: string): Record<string, string> {
@@ -216,13 +230,25 @@ export function recordUserNotice(tags: Record<string, string>, body: string): vo
   }
 }
 
-export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false }: SourceOptions = {},
-  confirm?: (stream: string | undefined, checked: number) => void): ChatSource {
+export function startTwitch(channelInput: string, emit: (event: Parameters<Emit>[0], login?: string) => void, { chatOnly = false }: SourceOptions = {},
+  confirm?: (stream: string | undefined, checked: number, since?: number) => void,
+  audience?: { confirm: (b: Broadcast | null | undefined, at: number) => void;
+    message: (m: { login: string; name: string; id: string; t: number; uid?: string }) => void }): ChatSource {
   const channel = normalizeTwitchChannel(channelInput);
   let ws: WebSocket | undefined;
   let stopped = false;
   let retryDelay = 2000;
   let retryTimer: NodeJS.Timeout | undefined;
+  let joinTimer: NodeJS.Timeout | undefined;
+  let joined = false;
+  function ready() {
+    if (joined) return;
+    joined = true;
+    clearTimeout(joinTimer);
+    retryDelay = 2000;
+    status('connected', '#' + channel);
+    loadTwitchBadges(channel).catch((err) => console.warn('Twitch badges:', err.message));
+  }
 
   const status = (state: 'connecting' | 'connected' | 'error', detail: string) =>
     emit({ type: 'status', platform: 'twitch', state, detail });
@@ -242,12 +268,12 @@ export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false
     const m = rest.match(/^:([^!\s]+)(?:!\S+)? (\S+) ?(?:#\S+)? ?:?(.*)$/);
     if (!m) return;
     const [, nick, command, body] = m;
-    if (command === 'JOIN') {
-      retryDelay = 2000;
-      status('connected', `#${channel}`);
-      // Badge pictures for this channel (sub lengths, bits); chat still works if this fails.
-      loadTwitchBadges(channel).catch((err) => console.warn(`Twitch badges: ${err.message}`));
-    } else if (command === 'PRIVMSG') {
+    if (['JOIN', 'ROOMSTATE', '366', 'PRIVMSG'].includes(command)) {
+      const room = rest.match(/ #([^\s]+)/)?.[1];
+      if (room?.toLowerCase() !== channel) return;
+      ready();
+    }
+    if (command === 'PRIVMSG') {
       let text = body;
       // /me messages arrive wrapped in \x01ACTION ... \x01
       if (text.startsWith('\u0001ACTION ') && text.endsWith('\u0001')) text = text.slice(8, -1);
@@ -260,13 +286,18 @@ export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false
           user: tags['display-name'] || nick,
           amount: `${bits} bits`,
           message: text.replace(/(^|\s)[A-Za-z]+\d+(?=\s|$)/g, ' ').trim() || undefined,
-          time: Number(tags['tmi-sent-ts']) || Date.now(),
+          time,
         });
+      }
+      const id = tags.id || `${Date.now()}-${Math.random()}`;
+      const time = Number(tags['tmi-sent-ts']) || Date.now();
+      if (!chatOnly && !fromOtherChannel(tags)) {
+        audience?.message({ id, t: time, uid: tags['user-id'], login: nick.toLowerCase(), name: tags['display-name'] || nick });
       }
       emit({
         type: 'chat',
         platform: 'twitch',
-        id: tags.id || `${Date.now()}-${Math.random()}`,
+        id,
         user: tags['display-name'] || nick,
         userId: tags['user-id'] || undefined,
         firstMessage: tags['first-msg'] === '1' || undefined,
@@ -280,14 +311,14 @@ export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false
         subTier: chatSubTier(tags),
         badgeIcons: twitchBadgeIcons(channel, tags.badges, tags['badge-info']),
         parts: buildParts(text, tags.emotes),
-        time: Number(tags['tmi-sent-ts']) || Date.now(),
+        time,
         kind: bits > 0 ? 'highlight' : 'message',
         amount: bits > 0 ? `${bits} bits` : undefined,
         event: bits > 0 ? { type: 'bits', amount: bits } : undefined,
         rewardId: tags['custom-reward-id'] || undefined,
         sourceId: tags['source-id'] || undefined,
         otherChannel: fromOtherChannel(tags) || undefined,
-      });
+      }, nick.toLowerCase());
     } else if (command === 'USERNOTICE') {
       // Subs, resubs, gifts and raids. system-msg says what happened.
       if (!chatOnly && !fromOtherChannel(tags)) recordUserNotice(tags, body);
@@ -345,32 +376,41 @@ export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false
       }
     } else if (command === 'RECONNECT') {
       ws?.close();
-    } else if (command === 'NOTICE' && /login|authentication/i.test(body)) {
-      status('error', body);
+    } else if (command === 'NOTICE' && (!joined || /login|authentication/i.test(body))) {
+      status('error', body || 'Cannot join Twitch chat.');
+      ws?.close();
     }
   };
 
   const connect = () => {
     if (stopped) return;
     status('connecting', `#${channel}`);
-    ws = new WebSocket(CHAT_URL);
-    ws.addEventListener('open', () => {
+    joined = false;
+    const socket = ws = new WebSocket(CHAT_URL);
+    joinTimer = setTimeout(() => {
+      if (!stopped && ws === socket && !joined) socket.close();
+    }, 20000);
+    socket.addEventListener('open', () => {
+      if (stopped || ws !== socket) return;
       const nick = `justinfan${Math.floor(10000 + Math.random() * 89999)}`;
       ws!.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
       ws!.send('PASS SCHMOOPIIE');
       ws!.send(`NICK ${nick}`);
       ws!.send(`JOIN #${channel}`);
     });
-    ws.addEventListener('message', (ev) => {
+    socket.addEventListener('message', (ev) => {
+      if (stopped || ws !== socket) return;
       for (const line of String(ev.data).split('\r\n')) if (line) handleLine(line);
     });
-    ws.addEventListener('close', () => {
-      if (stopped) return;
-      status('connecting', `lost connection, retrying in ${Math.round(retryDelay / 1000)} s`);
+    socket.addEventListener('close', () => {
+      if (stopped || ws !== socket) return;
+      clearTimeout(joinTimer);
+      ws = undefined;
+      status('error', `lost connection, retrying in ${Math.round(retryDelay / 1000)} s`);
       retryTimer = setTimeout(connect, retryDelay);
       retryDelay = Math.min(retryDelay * 2, 60000);
     });
-    ws.addEventListener('error', () => {
+    socket.addEventListener('error', () => {
       /* close follows, which retries */
     });
   };
@@ -385,14 +425,16 @@ export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false
   const pollViewers = async () => {
     try {
       const checked = Date.now();
-      const { count, stream } = await fetchTwitchViewers(channel);
+      const { count, stream, broadcast } = await fetchTwitchViewers(channel);
       if (stopped || (live && checked < live.checked)) return;
       live = count !== null && stream?.id && stream.user_id === signedInUser()?.userId && stream.user_login === channel
         ? { channel, owner: stream.user_id, stream: stream.id, since: Date.parse(stream.started_at), checked } : undefined;
+      audience?.confirm(broadcast, checked);
       confirm?.(live?.stream, checked);
       lastCount = count;
       emit({ type: 'viewers', platform: 'twitch', count });
     } catch {
+      if (!stopped) audience?.confirm(undefined, Date.now());
       // Keep showing the last number on a one-off network hiccup.
       if (!stopped && lastCount === undefined) emit({ type: 'viewers', platform: 'twitch', count: null });
     }
@@ -404,6 +446,7 @@ export function startTwitch(channelInput: string, emit: Emit, { chatOnly = false
     stop() {
       stopped = true;
       clearTimeout(retryTimer);
+      clearTimeout(joinTimer);
       if (!chatOnly) { live = undefined; confirm?.(undefined, Date.now()); }
       clearInterval(viewerTimer);
       ws?.close();

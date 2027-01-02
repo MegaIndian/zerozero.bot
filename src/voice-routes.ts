@@ -9,11 +9,12 @@ import { minecraftState, runOnServer, saveMinecraft } from './minecraft.ts';
 
 interface Tools {
   allowedChange: boolean;
+  forbiddenRunning: () => boolean;
   readBody: () => Promise<string>;
   sendJson: (res: ServerResponse, status: number, body: unknown) => void;
 }
 
-export async function handleVoiceRoutes(req: IncomingMessage, res: ServerResponse, url: URL, { allowedChange, readBody, sendJson }: Tools): Promise<boolean> {
+export async function handleVoiceRoutes(req: IncomingMessage, res: ServerResponse, url: URL, { allowedChange, readBody, sendJson, forbiddenRunning }: Tools): Promise<boolean> {
   const path = url.pathname;
   if (path !== '/api/voice' && !path.startsWith('/api/voice/')) return false;
   const ok = (body: unknown) => { sendJson(res, 200, body); return true; };
@@ -51,6 +52,8 @@ export async function handleVoiceRoutes(req: IncomingMessage, res: ServerRespons
     const body = JSON.parse((await readBody()) || '{}');
     switch (path) {
       case '/api/voice/triggers':
+        if (body?.op === 'start' && forbiddenRunning())
+          throw new Error('Stop Forbidden words before starting a Voice triggers challenge.');
         return ok(await controlTriggers(body));
       case '/api/voice/heard':
         return ok(heard(body));

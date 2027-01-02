@@ -204,12 +204,7 @@
   function render() {
     const signedIn = auth.status === 'signed-in';
     $('pr-signin').hidden = signedIn;
-    $('pr-connect').hidden = auth.status === 'pending';
-    $('pr-code').hidden = auth.status !== 'pending';
-    if (auth.status === 'pending') {
-      $('pr-user-code').textContent = auth.userCode || '';
-      $('pr-link').href = auth.verificationUri || 'https://www.twitch.tv/activate';
-    }
+    $('pr-code').hidden = true;
     const p = prediction && !prediction._dismissed ? prediction : null;
     $('pr-current').hidden = !signedIn || !p;
     $('pr-new').hidden = !signedIn || !!p;
@@ -228,16 +223,7 @@
     if (live && prediction.status === 'ACTIVE' && dlg.open) tick = setInterval(() => renderCurrent(prediction), 1000);
   }
 
-  $('pr-connect').onclick = async () => {
-    showError('');
-    try {
-      auth = await post('/api/twitch/login');
-      render();
-      if (auth.verificationUri) window.open(auth.verificationUri, '_blank', 'noopener');
-    } catch (err) {
-      showError(err.message);
-    }
-  };
+  $('pr-connect').onclick = () => window.openTwitchAccess?.();
   $('pr-cancel-login').onclick = () => post('/api/twitch/cancel').catch(() => {});
 
   $('open-predictions').onclick = () => {

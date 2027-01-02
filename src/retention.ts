@@ -65,6 +65,7 @@ export function cutoffFor(k: Keep, now = Date.now()): number | null {
 const FOLDERS: { name: string; time: (row: any) => unknown }[] = [
   { name: 'viewer-history', time: (r) => (Array.isArray(r) ? r[0] : undefined) }, // [t, twitch, youtube]
   { name: 'chat-history', time: (r) => r?.t },
+  { name: 'chat-presence', time: (r) => r?.t },
   { name: 'activity', time: (r) => r?.time },
   { name: 'stream-info', time: (r) => r?.t },
 ];

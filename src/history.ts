@@ -253,6 +253,7 @@ export async function historyCsv(kind: ExportKind, from: number, to: number): Pr
 
 const FOLDERS = [
   ['viewer-history', 'Viewer counts'],
+  ['chat-presence', 'Chat connections'],
   ['chat-history', 'Chat'],
   ['activity', 'Subs, gifts, follows, bans'],
   ['stream-info', 'Titles and categories'],

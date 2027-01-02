@@ -1,0 +1,6 @@
+body { margin: 0; color: white; font: 650 29px/1.22 "Segoe UI", sans-serif; }
+main { background: #0e1014e8; border-left: 5px solid var(--accent); border-radius: 10px; padding: 14px 19px; }
+header { font-size: 22px; font-weight: 800; margin-bottom: 8px; overflow-wrap: anywhere; }
+section { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px 10px; }
+span { align-self: center; overflow-wrap: anywhere; }
+.hit { color: var(--accent); }

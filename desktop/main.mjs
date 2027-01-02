@@ -10,8 +10,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RELEASES, createUpdates } from './updates.mjs';
 import { installWorkspaces } from './workspaces.mjs';
-import { externalLinks, installPermissions } from './security.mjs';
+import { externalLinks, installPermissions, loginSettings } from './security.mjs';
 
+const linux = process.platform === 'linux';
+const wayland = linux && (process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland');
+if (wayland) app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal');
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 4777;
 const BASE = `http://${HOST}:${PORT}`;
@@ -29,7 +32,10 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', showWindow);
-  app.whenReady().then(start);
+  app.whenReady().then(start).catch(() => {
+    dialog.showErrorBox('zerozero.bot could not start', 'Check the app files and profile folder, then reopen the app.');
+    app.exit(1);
+  });
 }
 
 // What is on the port? 'ours' (zerozero.bot, e.g. `npm start` is running),
@@ -81,13 +87,12 @@ async function start() {
   outsideBot = port === 'ours';
   if (port === 'free') {
     // AI apps start this file themselves, so it must sit outside the app archive.
-    process.env.ZZB_MCP_SCRIPT = fileURLToPath(new URL('./build/server/mcp-stdio.mjs', import.meta.url)).replace(
-      'app.asar',
-      'app.asar.unpacked',
-    );
+    process.env.ZZB_MCP_SCRIPT = join(app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') :
+      app.getAppPath(), 'build', 'server', 'mcp-stdio.mjs');
     process.argv.push('--no-open'); // the app has its own window; don't open a browser tab
     // The chat screen's Update button talks to this through the server (/api/update).
     globalThis.__zzbUpdate = updateHook;
+    globalThis.__zzbLoginBrowser = url => shell.openExternal(url);
     // Beta testers also get the features still marked new (featureOn in src/settings.ts).
     // Read once: switching channels never turns something on in the middle of a stream.
     if (updates.status().channel === 'beta') process.env.ZZB_BETA = '1';
@@ -116,17 +121,18 @@ async function start() {
   });
   await waitForServer();
 
-  makeTray();
+  const login = loginSettings(app);
+  makeTray(login);
   startUpdateChecks();
   setUpPopouts();
-  if (process.platform === 'win32' && workspaceDirectory) {
+  if (workspaceDirectory) {
     workspaceKeys = installWorkspaces({
       scope: workspaceDirectory, main: () => win, home: BASE + '/', toAccelerator,
       chat: { get: () => popouts.get('chat'), open: opts => openPopout('chat', opts) },
     });
   }
   // Started with the computer: stay in the tray until clicked.
-  const atLogin = process.argv.includes('--hidden') || app.getLoginItemSettings().wasOpenedAsHidden;
+  const atLogin = process.argv.includes('--hidden') || login.hidden;
   if (!atLogin) {
     showWindow();
     reopenPopouts(); // the pop-outs that were open when the app last quit
@@ -185,16 +191,17 @@ function showWindow() {
     minHeight: 480,
     title: 'zerozero.bot',
     backgroundColor: '#111116',
-    autoHideMenuBar: true,
+    autoHideMenuBar: !linux,
     icon: ICONS + 'icon.png',
     webPreferences: { ...WEB_PREFS,
-      additionalArguments: process.platform === 'win32' && workspaceDirectory ? ['--zzb-workspaces'] : [] },
+      additionalArguments: workspaceDirectory ? ['--zzb-workspaces'] : [] },
   });
 
   win.on('close', (event) => {
     if (quitting) return;
     event.preventDefault(); // keep the bot (and OBS overlays) running
-    win.hide();
+    if (linux) win.minimize();
+    else win.hide();
   });
   win.on('closed', () => { win = null; });
 
@@ -373,7 +380,7 @@ function openPopout(panel, opts = {}) {
   const open = popouts.get(panel);
   if (open) {
     if (open.isMinimized()) open.restore();
-    if (isOverlay(panel)) open.showInactive(); // never take the focus away from the game
+    if (isOverlay(panel) && !wayland) open.showInactive(); // never take the focus away from the game
     else {
       open.show();
       open.focus();
@@ -401,25 +408,26 @@ function openPopout(panel, opts = {}) {
   if (overlay) {
     // Above full-screen (borderless) games and windows too, and clicks go through to them;
     // forward: the page still sees the mouse move, to know when it's over the corner control.
+    if (process.platform === 'darwin') w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     w.setAlwaysOnTop(true, 'screen-saver');
-    w.setIgnoreMouseEvents(true, { forward: true });
+    w.setIgnoreMouseEvents(true, linux ? {} : { forward: true });
     // A game that is itself "on top" comes above other on-top windows when it's clicked
     // (Windows has no higher level), so keep going back on top while the overlay is up.
-    const keepOnTop = setInterval(() => {
+    const keepOnTop = wayland ? null : setInterval(() => {
       if (w.isDestroyed() || !w.isVisible()) return;
       w.moveTop();
     }, 1000);
     // The corner control takes the mouse while the cursor is over it. Watched from here, by
     // where the cursor is: the page's own mouseenter/mouseleave misfire on Windows each time
     // the window starts or stops letting clicks through, and the control flickers.
-    const hover = setInterval(() => overlayHover(w), 60);
+    const hover = wayland ? null : setInterval(() => overlayHover(w), 60);
     w.on('closed', () => {
       clearInterval(keepOnTop);
       clearInterval(hover);
     });
   }
   popouts.set(panel, w);
-  w.once('ready-to-show', () => (overlay || opts.inactive ? w.showInactive() : w.show()));
+  w.once('ready-to-show', () => ((overlay || opts.inactive) && !wayland ? w.showInactive() : w.show()));
 
   const remember = () => {
     if (w.isDestroyed() || w.isMinimized() || w.isMaximized() || w.isFullScreen()) return;
@@ -516,7 +524,7 @@ function overlayHover(w) {
   if (over === Boolean(w.zzbOver)) return;
   w.zzbOver = over;
   if (over) w.setIgnoreMouseEvents(false);
-  else w.setIgnoreMouseEvents(true, { forward: true });
+  else w.setIgnoreMouseEvents(true, linux ? {} : { forward: true });
   w.webContents.send('popout:hover', over);
 }
 
@@ -565,7 +573,7 @@ function setOverlayHotkey(combo) {
   return hotkeyInfo();
 }
 
-function makeTray() {
+function makeTray(login) {
   const image =
     process.platform === 'darwin'
       ? nativeImage.createFromPath(ICONS + 'trayTemplate.png')
@@ -575,7 +583,6 @@ function makeTray() {
   tray.setToolTip('zerozero.bot');
 
   const copy = (path) => () => clipboard.writeText(BASE + path);
-  const loginItem = () => app.getLoginItemSettings().openAtLogin;
   const build = () =>
     Menu.buildFromTemplate([
       { label: 'Open zerozero.bot', click: showWindow },
@@ -593,18 +600,29 @@ function makeTray() {
       {
         label: 'Start when the computer starts',
         type: 'checkbox',
-        checked: loginItem(),
+        enabled: app.isPackaged,
+        checked: login.enabled(),
         click: (item) => {
-          app.setLoginItemSettings({ openAtLogin: item.checked, openAsHidden: true, args: ['--hidden'] });
-          tray.setContextMenu(build());
+          try { login.set(item.checked); }
+          catch (error) {
+            dialog.showErrorBox('Could not change startup settings', error.code
+              ? 'Check startup permissions and any existing login entry.' : error.message);
+          }
+          rebuildTray();
         },
       },
       { type: 'separator' },
       ...updateMenuItems(),
       { label: 'Quit zerozero.bot', click: () => { quitting = true; app.quit(); } },
     ]);
-  rebuildTray = () => tray.setContextMenu(build());
-  tray.setContextMenu(build());
+  rebuildTray = () => {
+    tray.setContextMenu(build());
+    // Some Linux desktops have no tray host. Keep Quit and startup settings reachable.
+    if (linux) Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { label: 'zerozero.bot', submenu: build() }, { role: 'editMenu' }, { role: 'viewMenu' },
+    ]));
+  };
+  rebuildTray();
   if (process.platform !== 'darwin') tray.on('click', showWindow);
 }
 

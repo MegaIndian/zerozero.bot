@@ -184,6 +184,7 @@
             return;
           }
           dialog.close();
+          chatNavigation();
           row.scrollIntoView({ block: 'center' });
           row.animate([{ backgroundColor: 'var(--active)' }, { backgroundColor: 'transparent' }], 1800);
         };

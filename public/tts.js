@@ -280,15 +280,7 @@
     render();
   }
 
-  async function connectTwitch() {
-    try {
-      twitchAuth = await post('/api/twitch/login');
-      if (twitchAuth.verificationUri) window.open(twitchAuth.verificationUri, '_blank', 'noopener');
-      render();
-    } catch (err) {
-      showError(err.message);
-    }
-  }
+  function connectTwitch() { window.openTwitchAccess?.(); }
 
   // ---------- drawing ----------
   const setIfIdle = (input, value) => {
@@ -395,10 +387,6 @@
         b.onclick = connectTwitch;
         parts.push(' ', b);
       }
-    }
-    if (twitchAuth?.status === 'pending') {
-      parts.push(el('br'), 'Open ', el('a', { href: twitchAuth.verificationUri, target: '_blank', rel: 'noopener', textContent: 'twitch.tv/activate' }),
-        ' and approve code ', el('code', { textContent: twitchAuth.userCode }));
     }
     hint.replaceChildren(...parts);
 

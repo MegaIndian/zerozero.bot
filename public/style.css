@@ -107,6 +107,12 @@ body {
   display: grid; grid-template-columns: 8px 1fr auto; align-items: center; column-gap: 8px;
   padding: 6px 8px; border-radius: 8px;
 }
+button.pill {
+  background: transparent; border: 0; color: inherit; font: inherit; text-align: left;
+  cursor: pointer; min-width: 0; height: auto; white-space: normal;
+}
+button.pill:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+button.pill:hover .pname { text-decoration: underline; }
 .pill:hover { background: var(--hover); }
 .pill .pname { font-weight: 500; }
 .pill small {
@@ -320,6 +326,10 @@ body.overlay, body.game-overlay {
 /* A dark text= color can't be read on the highlight, so those rows keep light text. */
 body.overlay.dark-text .msg.highlight { color: #f5f5f5; }
 body.overlay #sidebar, body.overlay #bar, body.overlay #resume, body.overlay .empty { display: none; }
+/* The narrow layout stacks #shell vertically. Let #main shrink to the OBS
+   viewport so incoming rows move the oldest messages above the visible area. */
+body.overlay #main, body.overlay #chat { min-height: 0; }
+body.overlay #chat > .msg { flex: none; }
 body.overlay #chat { flex: 1; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
 body.overlay .msg { text-shadow: 0 1px 2px #000, 0 0 4px #000; border-left-width: 3px; }
 body.overlay .msg:hover { background: transparent; }
@@ -484,6 +494,9 @@ dialog.popped .popped-note { margin: 4px 0 0; }
 
 /* the pop-out window itself: just the panel and a slim header */
 body.popout #sidebar { display: none; }
+/* Keep narrow chat windows scrollable when #shell becomes a column. */
+body.popout-chat #main, body.popout-chat #chat { min-height: 0; }
+body.game-overlay #chat > .msg { flex: none; }
 body.popout #bar { display: flex; height: 40px; padding: 0 10px 0 14px; }
 body.popout #bar .crumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .popout-tools { margin-left: auto; display: flex; align-items: center; gap: 12px; flex: none; }
@@ -556,3 +569,10 @@ body.game-overlay #mod-tools, body.game-overlay #mod-result { display: none !imp
 /* With a panel open the header is narrow: the line under the title gives way, not the buttons. */
 #bar .crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #add-chat { flex: none; white-space: nowrap; }
+
+#channel-accounts .ctl-acct { padding: 8px; border-radius: 6px; }
+#channel-accounts[data-platform="twitch"] .twitch,
+#channel-accounts[data-platform="youtube"] .youtube {
+  background: var(--active);
+  box-shadow: inset 3px 0 var(--primary);
+}

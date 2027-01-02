@@ -1,9 +1,9 @@
 :root { color-scheme:dark; --size:15px; --gap:8px; --font:inherit; }
 body { margin:0; background:#0c0c0e; color:#f5f5f6; display:flex; flex-direction:column; height:100vh; font:14px/1.5 system-ui,sans-serif; }
-header { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:9px 12px; border-bottom:1px solid #303036; }
+header { overflow-wrap:anywhere; display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:9px 12px; border-bottom:1px solid #303036; }
 #status { color:#afb1bd; font-size:12px; }
 button { margin-left:auto; font:inherit; border:0; border-radius:6px; padding:3px 8px; color:white; background:#2545ab; cursor:pointer; }
-main { flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; font-size:var(--size); font-family:var(--font); }
+main { min-width:0; flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; font-size:var(--size); font-family:var(--font); }
 main:empty::after { content:'Waiting for messages'; display:block; color:#afb1bd; text-align:center; margin:16px; }
 body.events main:empty::after { content:'Waiting for live events'; }
 article { overflow-wrap:anywhere; padding:var(--gap) 12px; border-bottom:1px solid #202023; }
@@ -16,3 +16,8 @@ p { margin:0; white-space:pre-wrap; }
 .compact p { display:inline; }
 .compact p::before { content:'  '; }
 .hide-badges .badges { display:none; }
+@media (max-width:320px) {
+  header { padding:5px 8px; gap:4px 8px; }
+  article { padding-inline:8px; }
+  button { font-size:12px; }
+}

@@ -97,6 +97,36 @@ test('anything but a whole number from 1 to the limit changes nothing', () => {
 });
 
 // ---------- counting ----------
+test('numeric additions are opt-in and do not grant other changes', async () => {
+  say('!death 3', []);
+  assert.deepEqual(numbers(), [12, 340]);
+  await upsertCounter({ id: deaths().id, changeRoles: ['mods'], viewerAdds: true });
+  await reloadCounters();
+  assert.equal(say('!death 3', []).reply, 'Deaths: 15 this stream, 343 total');
+  say('!death 2', []);
+  for (const suffix of ['', '0', '-1', '1.5', '11', '2 more', 'remove 1', 'set 5', 'new', 'add 2']) say('!death ' + suffix, []);
+  assert.deepEqual(numbers(), [17, 345]);
+  await upsertCounter({ id: deaths().id, viewRoles: ['subs'] });
+  say('!death 2', []);
+  assert.deepEqual(numbers(), [17, 345]);
+});
+
+test('anyone with change permission can add and subtract signed amounts', async () => {
+  await upsertCounter({ id: deaths().id, changeRoles: ['anyone'], viewerAdds: true });
+  await reloadCounters();
+  assert.equal(say('!death -5', []).reply, 'Deaths: 7 this stream, 335 total');
+  say('!death +2', []);
+  say('!death 3', []);
+  say('!death add 1', []);
+  say('!death remove 1', []);
+  assert.deepEqual(numbers(), [12, 340]);
+  for (const arg of ['-11', '-', '-0', '-5 more', '--1', '-1.5', 'set 0', 'new']) say('!death ' + arg, []);
+  assert.deepEqual(numbers(), [12, 340]);
+  say('!death -10', []);
+  say('!death -5', []);
+  assert.deepEqual(numbers(), [0, 325]);
+});
+
 test('one change moves both numbers, set only the total, new only this stream', () => {
   say('!deaths add 3');
   assert.deepEqual(numbers(), [15, 343]);

@@ -137,6 +137,7 @@ export interface VoiceLog {
 }
 
 let rules: VoiceRule[] = [];
+export const voiceCommandPhrases = () => rules.filter(rule => rule.enabled).flatMap(rule => rule.phrases);
 let on = true;
 let log: VoiceLog[] = [];
 let recent: number[] = [];

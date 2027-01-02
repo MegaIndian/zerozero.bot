@@ -1,0 +1,12 @@
+#tw-access {width:min(560px,94vw);max-height:90vh;overflow:auto}
+#tw-access .tw-body {padding:0 20px 16px;line-height:1.45}
+#tw-access h3 {margin:16px 0 4px}
+#tw-access p {margin:8px 0}
+#tw-access label {display:flex;align-items:center;gap:10px;padding:6px 0}
+#tw-access input {width:auto;margin:0}
+#tw-access button {margin:4px 4px 4px 0}
+#tw-code {user-select:all;font:600 1.65rem monospace;letter-spacing:.08em}
+#tw-access [hidden] {display:none!important}
+#tw-access a {color:inherit;text-decoration:underline}
+#tw-note {min-height:1.45em}
+body.ct-private #tw-access {visibility:hidden}

@@ -996,20 +996,33 @@
     };
     modal.append(node('h3','Import a chat setup'),file,review);
   }
+  const docks = $('open-obs-docks');
+  docks.hidden = false;
+  docks.onclick = () => {
+    if (concealed) return;
+    openModal('OBS docks');
+    dockLinks();
+  };
   function dockLinks() {
-    modal.append(node('h3','OBS browser docks'),node('p','In OBS, add a Custom Browser Dock on this computer. These local feeds are read-only. Use them off stream, separate from your overlays.'));
-    for (const [feed,title] of [['chat','Chat and events'],['events','Events only']]) {
+    if (!enabled) {
+      modal.append(node('p','Turn on Advanced chat tools in Profile > Features for this profile, then reopen OBS docks.'));
+      return;
+    }
+    modal.append(node('p','In OBS on this computer, open Docks > Custom Browser Docks. Add a name and paste one URL per row. Click Apply, then drag each dock into place.'),
+      node('p','Keep zerozero.bot running. These read-only docks follow your active profile. Keep them off stream. Events appear as they happen.'));
+    for (const [feed,title] of [['chat-only','Chat only'],['events','Events only'],['chat','Chat and events'],['arrivals','Follows and raids']]) {
       const url = node('input','');
       url.readOnly = true;
       url.value = location.origin+'/dock.html?feed='+feed;
       url.setAttribute('aria-label',title+' URL');
       url.onclick = () => url.select();
-      const copy = button('Copy',async () => {
+      const copy = button('Copy OBS dock URL',async () => {
         try { await navigator.clipboard.writeText(url.value); copy.textContent = 'Copied'; }
         catch { url.select(); copy.textContent = 'Select and copy'; }
       });
       const row = node('div','','ct-actions');
-      row.append(node('span',title),url,copy);
+      copy.setAttribute('aria-label','Copy OBS dock URL for '+title);
+      row.append(node('strong',title),url,copy);
       modal.append(row);
     }
     const status = node('p','Sends the main chat font, size, spacing, badges and compact mode for this session. No personal rules or notes.');
@@ -1120,6 +1133,7 @@
     };
     theme.append(channel,size,color,button('Apply',()=>applyTheme(false)),button('Reset',()=>applyTheme(true)));
     modal.append(node('h3','Chat themes'),presets,node('h3','Channel appearance'),node('p','Text size and highlight color follow this channel across layouts.'),theme,node('h3','Search examples'),node('p',queryHint));
+    modal.append(node('h3','OBS docks'));
     dockLinks();
   };
   $('ct-split').onclick = () => columns.length ? addColumn() : toggleSplit(true);
@@ -1130,7 +1144,7 @@
     annotate(d);
     attach(d);
     applyFilter(d);
-    if (live && !concealed && available(d) && (d.mention || d.alert)) {
+    if (!d.restored && live && !concealed && available(d) && (d.mention || d.alert)) {
       unread.add(d.row);
       if (unread.size > 500) unread.delete(unread.values().next().value);
       if (d.alert) { chime(); notifyDesktop(); }

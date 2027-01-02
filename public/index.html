@@ -4,8 +4,10 @@
   <meta charset="utf-8">
   <script src="/external-links.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>zerozero.bot · Chat</title>
+  <title>zerozero.bot · Dashboard</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/channel-points.css">
+  <link rel="stylesheet" href="/migration.css">
   <link rel="stylesheet" href="/controls.css">
   <link rel="stylesheet" href="/moderation.css">
   <link rel="stylesheet" href="/panels.css">
@@ -30,6 +32,7 @@
   <link rel="stylesheet" href="/kick-tools.css">
   <link rel="stylesheet" href="/tip-feeds.css">
   <link rel="stylesheet" href="/decks.css">
+  <link rel="stylesheet" href="/twitch-access.css">
 </head>
 <body>
   <div id="shell">
@@ -60,9 +63,12 @@
         <button type="button" class="nav-item" id="open-plugins" hidden>Plugins</button>
         <button type="button" class="nav-item" id="open-counters" hidden>Counters</button>
         <button type="button" class="nav-item" id="open-moderation" hidden>Moderation</button>
+        <button type="button" class="nav-item" id="open-obs-docks" hidden>OBS docks</button>
         <button type="button" class="nav-item" id="open-popouts" hidden>Pop-outs</button>
         <button type="button" class="nav-item active" aria-current="page"><span class="ico" aria-hidden="true">#</span>Chat</button>
+        <button id="open-channel-points" type="button" class="nav-item"><span class="ico" aria-hidden="true">◇</span>Channel Points</button>
         <button id="open-predictions" type="button" class="nav-item"><span class="ico" aria-hidden="true">%</span>Predictions <span id="prediction-live" class="live-tag" hidden>LIVE</span></button>
+        <button type="button" class="nav-item" id="open-viewer-list" data-private hidden>Viewer list</button>
         <button id="open-graph" type="button" class="nav-item"><span class="ico" aria-hidden="true">~</span>Viewer graph</button>
         <button id="open-overlays" type="button" class="nav-item"><span class="ico" aria-hidden="true">▣</span>Overlays</button>
         <button id="open-settings" type="button" class="nav-item"><span class="ico" aria-hidden="true">⚙</span>Channels</button>
@@ -70,8 +76,8 @@
 
       <div class="section-label">Connections</div>
       <div class="pills">
-        <span class="pill twitch" id="status-twitch" data-state="off"><i class="dot"></i><span class="pname">Twitch</span> <b class="viewers" hidden></b> <small>off</small></span>
-        <span class="pill youtube" id="status-youtube" data-state="off"><i class="dot"></i><span class="pname">YouTube</span> <b class="viewers" hidden></b> <small>off</small></span>
+        <button type="button" aria-haspopup="dialog" class="pill twitch" id="status-twitch" data-state="off"><i class="dot"></i><span class="pname">Twitch</span> <b class="viewers" hidden></b> <small>off</small></button>
+        <button type="button" aria-haspopup="dialog" class="pill youtube" id="status-youtube" data-state="off"><i class="dot"></i><span class="pname">YouTube</span> <b class="viewers" hidden></b> <small>off</small></button>
         <span class="pill total" id="viewers-total" hidden title="Live viewers on both platforms"><span class="pname">Total</span> <b class="viewers"></b></span>
       </div>
 
@@ -135,9 +141,15 @@
   <dialog id="settings" class="wide">
     <form method="dialog" id="settings-form">
       <div class="dlg-head">
-        <h2>Channels to read</h2>
+        <h2>Channels</h2>
         <button type="button" data-close aria-label="Close">✕</button>
       </div>
+      <section aria-label="Accounts">
+        <div id="channel-accounts" class="ctl-accounts" aria-live="polite"></div>
+        <p id="channel-account-error" class="error" role="alert" hidden></p>
+      </section>
+      <button type="button" id="open-setup">Setup &amp; import</button>
+      <h3>Channels to read</h3>
       <label>Twitch channel
         <input name="twitchChannel" placeholder="channel name or twitch.tv link" autocomplete="off">
       </label>
@@ -207,6 +219,33 @@
       <button type="button" data-close aria-label="Close">✕</button>
     </div>
     <iframe id="overlays-frame" title="Overlays"></iframe>
+  </dialog>
+
+  <dialog id="channel-points" class="wide">
+    <div class="dlg-head"><h2>Channel Points</h2><button type="button" aria-label="Close">✕</button></div>
+    <section>
+      <button type="button" id="cp-refresh">Refresh</button>
+      <strong id="cp-owner"></strong>
+      <p id="cp-state"></p>
+      <p class="hint">Only the broadcaster can manage rewards. Twitch lets this app change only rewards it created.</p>
+      <button type="button" id="cp-connect" hidden>Review Twitch permissions</button>
+      <p id="cp-feedback" role="status"></p>
+    </section>
+    <section id="cp-new" hidden>
+      <h3>New custom reward</h3>
+      <form id="cp-create">
+        <label>Title<input name="title" maxlength="45" required></label>
+        <label>Starting cost<input name="cost" type="number" min="1" max="1000000000" required></label>
+        <label>Instructions (optional)<input name="prompt" maxlength="200"></label>
+        <label><input name="input" type="checkbox"> Require viewer text</label>
+        <button class="primary">Create on Twitch</button>
+      </form>
+    </section>
+    <section>
+      <h3>Custom rewards</h3>
+      <p class="hint">Each full window on a live, connected stream can change cost by one step. Counts between the thresholds keep the same cost. Refresh to see the latest counts and results.</p>
+      <div id="cp-list"></div>
+    </section>
   </dialog>
 
   <dialog id="predictions" class="wide">
@@ -366,6 +405,44 @@
     </form>
   </dialog>
 
+  <dialog class="wide" id="viewer-list" aria-labelledby="vl-title">
+    <div class="dlg-head">
+      <h2 id="vl-title">Viewer list</h2>
+      <button type="button" id="vl-close" data-close aria-label="Close">&#10005;</button>
+    </div>
+    <p class="hint">Private &middot; Twitch chat connections can be delayed and include silent accounts and bots. They don’t tell you who’s watching.</p>
+    <div class="vl-tabs" role="group" aria-label="Chat participation">
+      <button type="button" id="vl-now" aria-pressed="true">In chat now</button>
+      <button type="button" id="vl-seen" aria-pressed="false">Seen this stream</button>
+      <button type="button" id="vl-all" aria-pressed="false">All time</button>
+    </div>
+    <div id="vl-tools" hidden>
+      <select id="vl-sort" aria-label="Sort accounts">
+        <option value="last">Most recent first</option>
+        <option value="first">First seen, oldest first</option>
+        <option value="messages">Most messages</option>
+        <option value="name">Name A&ndash;Z</option>
+      </select>
+      <button type="button" id="vl-refresh">Refresh</button>
+      <label><input type="checkbox" id="vl-unassigned"> Unassigned history &middot; Show older shared Twitch records instead</label>
+    </div>
+    <p id="vl-status" role="status"></p>
+    <input type="search" id="vl-search" aria-label="Search by display name or login" placeholder="Search by display name or login" autocomplete="off" spellcheck="false">
+    <div class="vl-filters">
+      <label><input type="checkbox" id="vl-hide-bots"> Hide bots</label>
+      <details id="vl-bot-editor">
+        <summary>Bot logins</summary>
+        <label>Exact Twitch logins, separated by commas
+          <textarea id="vl-bots" rows="3" autocomplete="off" spellcheck="false"></textarea>
+        </label>
+        <button type="button" id="vl-reset-bots">Restore default logins</button>
+      </details>
+    </div>
+    <p id="vl-summary" class="hint"></p>
+    <ul id="vl-rows" aria-label="Twitch accounts"></ul>
+    <button type="button" id="vl-more" hidden>Show more</button>
+  </dialog>
+
   <dialog id="pf-features-dlg" aria-labelledby="pf-features-title">
     <div class="dlg-head">
       <h2 id="pf-features-title">Features</h2>
@@ -398,12 +475,14 @@
   <script src="/chat-emotes.js"></script>
   <script src="/moderation.js"></script>
   <script src="/viewers.js"></script>
+  <script src="/channel-points.js"></script>
   <script src="/predictions.js"></script>
   <script src="/voice-triggers.js"></script>
   <script src="/voice.js"></script>
   <script src="/forbidden.js"></script>
   <script src="/auto-predictions.js"></script>
   <script src="/commands.js"></script>
+  <script src="/viewer-list.js"></script>
   <script src="/people.js"></script>
   <script src="/controls.js"></script>
   <script src="/ask.js"></script>
@@ -420,5 +499,33 @@
   <script src="/twitch-desk.js"></script>
   <script src="/kick-tools.js"></script>
   <script src="/tip-feeds.js"></script>
+<dialog id="tw-access" aria-labelledby="tw-heading" class="wide">
+  <div class="dlg-head"><h2 id="tw-heading">Twitch account &amp; permissions</h2><button type="button" aria-label="Close" id="tw-close">✕</button></div>
+  <div class="tw-body">
+    <p id="tw-account"></p>
+    <p class="hint">Use your broadcaster account. Manage a separate bot in Commands.</p>
+    <section id="tw-options" hidden>
+      <h3>Standard Twitch access</h3>
+      <p>Post chat replies, manage predictions, titles, categories and polls, moderate chat and bans, read follows and view rewards.</p>
+      <h3>Optional permissions</h3>
+      <p class="hint">Choose what to add in one approval. Existing permissions stay connected.</p>
+      <div id="tw-choices"></div>
+      <p id="tw-retained"></p>
+      <button class="primary" id="tw-start" type="button">Connect Twitch</button>
+      <button id="tw-reconnect" type="button" hidden>Reconnect same account</button>
+    </section>
+    <section id="tw-pending" hidden>
+      <p>Paste this code at Twitch, check the account and review the permissions before approving.</p>
+      <p><strong id="tw-code"></strong></p>
+      <button class="primary" id="tw-copy-open" type="button">Copy &amp; open Twitch</button>
+      <button id="tw-copy" type="button">Copy code</button>
+      <a id="tw-link" href="https://www.twitch.tv/activate" rel="noopener noreferrer" target="_blank">twitch.tv/activate ↗</a>
+      <p class="hint">Clear your clipboard after use. Closing this window hides the code.</p>
+      <button type="button" id="tw-cancel">Cancel sign-in</button>
+    </section>
+    <p id="tw-note" role="status"></p>
+  </div>
+</dialog>
+<script src="/twitch-access.js"></script>
 </body>
 </html>

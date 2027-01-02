@@ -270,6 +270,9 @@ async function osascript(script: string, args: string[] = []): Promise<string> {
 }
 
 async function xdotool(args: string[]): Promise<string> {
+  if (process.env.XDG_SESSION_TYPE === 'wayland' || process.env.WAYLAND_DISPLAY) {
+    throw new Error('The key press failed. On Linux it works with X11, not Wayland.');
+  }
   try {
     return await exec('xdotool', args);
   } catch (err) {
@@ -338,8 +341,20 @@ end run`, [command]);
   await xdotool(['key', 'Return']);
 }
 
-/** Titles of the windows that are open, for the "only when this is in front" box (Windows only). */
+// List app names on macOS without prompting for Accessibility access.
+export function windowChoices(raw: string): string[] {
+  return [...new Set(raw.split(/\r?\n/).map(s => s.trim()).filter(s => s && !/zerozero\.bot/i.test(s)))].sort();
+}
+
+export const macWindowScript = String.raw`ObjC.import('AppKit');
+  $.NSWorkspace.sharedWorkspace.runningApplications.js
+    .filter(app => Number(app.activationPolicy) === 0)
+    .map(app => ObjC.unwrap(app.localizedName)).join('\n')`;
+
 export async function openWindows(): Promise<string[]> {
-  if (process.platform !== 'win32') return [];
-  return [...new Set((await ask('windows', [])).split('\n').map((s) => s.trim()).filter(Boolean))].sort();
+  if (process.platform === 'win32') return windowChoices(await ask('windows', []));
+  if (process.platform === 'darwin') {
+    return windowChoices(await exec('/usr/bin/osascript', ['-l', 'JavaScript', '-e', macWindowScript]));
+  }
+  return windowChoices(await xdotool(['search', '--onlyvisible', '--name', '.', 'getwindowname', '%@']));
 }

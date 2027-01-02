@@ -6,3 +6,4 @@ import { join } from 'node:path';
 
 process.env.ZEROZERO_BOT_DATA = mkdtempSync(join(tmpdir(), 'zzb-test-'));
 process.env.ZZB_SECRET_SERVICE = 'ZeroZeroBotTest';
+process.env.ZZB_OBS_CONFIG = join(process.env.ZEROZERO_BOT_DATA, 'obs-fixture');

@@ -1,6 +1,8 @@
 // The chat screen. Gets chat from the local server and shows both platforms in one list.
 const params = new URLSearchParams(location.search);
 const overlay = params.has('overlay');
+// A copied OBS link filters its own rows, including previews and replayed chat.
+const overlayPlatforms = overlay && params.has('platforms') ? new Set(params.get('platforms').split(',')) : null;
 if (overlay) document.body.classList.add('overlay');
 // ?popout=chat or ?popout=activity: just that panel, in its own window (popout.js).
 const popout = !overlay && ['chat', 'activity'].includes(params.get('popout')) ? params.get('popout') : null;
@@ -12,7 +14,7 @@ if (popout) {
 }
 // ?overlay=1&viewers=1 also shows the viewer counts above the chat on stream.
 if (params.has('viewers')) document.body.classList.add('show-viewers');
-// Look settings from the Overlays page: bg=transparent|RRGGBB, text=RRGGBB, size=10-48 (px), shadow=0.
+// Look settings from the Overlays page: bg=transparent|RRGGBB, text=RRGGBB, size=10-64 (px), shadow=0.
 if (overlay) {
   const hex = (v) => (/^[0-9a-f]{6}$/i.test(v || '') ? `#${v}` : null);
   if (hex(params.get('bg'))) document.body.style.background = hex(params.get('bg'));
@@ -22,7 +24,7 @@ if (overlay) {
     document.body.classList.toggle('dark-text', contrast(textColor, '#312108') < 4.5); // --highlight
   }
   const size = Number(params.get('size'));
-  if (size >= 10 && size <= 48) document.documentElement.style.setProperty('--font-size', `${size}px`);
+  if (size >= 10 && size <= 64) document.documentElement.style.setProperty('--font-size', `${size}px`);
   if (params.get('shadow') === '0') document.body.classList.add('no-shadow');
 }
 
@@ -35,7 +37,24 @@ const MAX_MESSAGES = 500;
 let stickToBottom = true;
 let followPosition = null;
 let scrollRemainder = 0;
+// Removing a moderated message, loading an emote or resizing a virtual row can
+// fire scroll without any reader input. Only navigation can pause following.
+let navigatingUntil = 0;
+function chatNavigation() {
+  navigatingUntil = performance.now() + 350;
+}
+chat.addEventListener('wheel', e => { if (e.deltaY < 0 && !e.ctrlKey) chatNavigation(); }, { passive: true });
+chat.addEventListener('touchmove', chatNavigation, { passive: true });
+chat.addEventListener('pointerdown', e => {
+  if (e.target === chat || e.button === 1) chatNavigation();
+});
+chat.addEventListener('pointermove', e => { if (e.buttons) chatNavigation(); });
+chat.addEventListener('keydown', e => {
+  if (['ArrowUp', 'PageUp', 'Home', 'Tab'].includes(e.key) || (e.shiftKey && e.key === ' ')) chatNavigation();
+});
+chat.addEventListener('focusin', chatNavigation);
 function followLatest() {
+  navigatingUntil = 0;
   chat.scrollTop = chat.scrollHeight;
   followPosition = chat.scrollTop;
   stickToBottom = true;
@@ -58,13 +77,32 @@ timeBox.addEventListener('change', () => {
   savePrefs();
 });
 
+const chatStatus = new Map();
 function showEmpty() {
-  if (!chat.querySelector(':scope > :not([data-chat])')) {
-    const p = document.createElement('p');
-    p.className = 'empty';
-    p.textContent = 'Waiting for chat… Set your channels with the Channels button.';
-    chat.appendChild(p);
+  if (chat.querySelector(':scope > :not([data-chat], .empty)')) return;
+  const p = chat.querySelector('.empty') || document.createElement('p');
+  p.className = 'empty';
+  const twitch = chatStatus.get('twitch');
+  if (twitch?.state === 'connected') p.textContent = 'Connected to Twitch ' + twitch.detail + '. Waiting for messages. Chat works offline too.';
+  else if (twitch?.state === 'error') p.textContent = 'Twitch chat unavailable. ' + twitch.detail;
+  else if (twitch?.state === 'connecting') p.textContent = 'Connecting to Twitch chat ' + twitch.detail + '...';
+  else if (twitch && [...chatStatus.values()].every(s => s.state === 'off')) p.textContent = 'Choose a channel in Channels to read chat.';
+  else p.textContent = 'Waiting for chat...';
+  if (!p.parentNode) chat.appendChild(p);
+}
+
+let chatSettings;
+function updateChannels(settings) {
+  if (chatSettings) {
+    chatPace.flush();
+    for (const row of chat.querySelectorAll('.msg[data-platform]:not([data-chat])')) {
+      const key = row.dataset.platform + 'Channel';
+      if (chatSettings[key] !== settings[key]) row.remove();
+    }
   }
+  chatSettings = settings;
+  showEmpty();
+  window.dispatchEvent(new CustomEvent('chat-settings', { detail: settings }));
 }
 
 // Readable on the dark background even when a Twitch name color is very dark.
@@ -311,9 +349,11 @@ const fitNames = () => {
 };
 let lastChatWidth = 0;
 new ResizeObserver(() => {
-  if (chat.clientWidth === lastChatWidth) return;
-  lastChatWidth = chat.clientWidth;
-  fitNames();
+  if (chat.clientWidth !== lastChatWidth) {
+    lastChatWidth = chat.clientWidth;
+    fitNames();
+  }
+  if (popout === 'chat' && stickToBottom) followIncoming();
 }).observe(chat);
 document.fonts?.ready.then(fitNames);
 
@@ -395,25 +435,35 @@ function layoutMessages() {
 // Chat, commands, activity and Ask all respect the same scroll position.
 function followIncoming() {
   // Keep the controls under the pointer while the moderator is choosing an action.
-  if (overlay || (stickToBottom && !window.chatScrollPaused && !chat.querySelector('#mod-tools:hover'))) followLatest();
+  if (overlay || document.body.classList.contains('game-overlay') || (stickToBottom && !window.chatScrollPaused && !chat.querySelector('#mod-tools:hover'))) followLatest();
   else resume.hidden = false;
 }
 
 /** `from`: whose chat it is, when it isn't yours (chats.js). */
-function addMessage(msg, from = null) {
+function addMessage(msg, from = null, restored = false) {
+  if (!from && msg.id && chat.querySelector('.msg:not([data-chat])[data-platform="' + CSS.escape(msg.platform) +
+      '"][data-id="' + CSS.escape(msg.id) + '"]')) return;
+  // Event rows arrive on the same feed as chat. Keep the desk and alert feeds intact.
+  if (overlay && (msg.event || msg.kind === 'highlight' || msg.rewardId)) return;
+  if (overlayPlatforms && !overlayPlatforms.has(msg.platform)) return;
   if (msg.hidden && onStream) return;
   const row = msg.hidden ? renderHidden(msg, from) : renderMessage(msg);
   if (!from) chat.querySelector('.empty')?.remove();
   else if (msg.hidden) row.dataset.chat = from.id;
   else from.mark(row);
-  chat.appendChild(row);
+  // Sign-in may finish after fresh messages have arrived.
+  row.dataset.chatTime = msg.time;
+  const newer = restored && liveChat &&
+    [...chat.children].find(other => Number(other.dataset.chatTime) > msg.time);
+  if (newer) chat.insertBefore(row, newer);
+  else chat.appendChild(row);
   if (!overlay && !popout && !params.has('chat') && !msg.hidden) {
-    const detail = { row, msg, from };
+    const detail = { row, msg, from, restored };
     window.chatRowData?.set(row, detail);
     window.dispatchEvent(new CustomEvent('chat-row', { detail }));
   }
-  if (!from && !msg.hidden) window.pluginChatRow?.(row, msg);
-  if (liveChat && !onStream) chatPace.add(row);
+  if (!restored && !from && !msg.hidden) window.pluginChatRow?.(row, msg);
+  if (!restored && liveChat && !onStream) chatPace.add(row);
   else revealRows([row]);
 }
 
@@ -456,6 +506,8 @@ function applyModeration(ev, chatId = '') {
 }
 
 function setStatus(ev) {
+  chatStatus.set(ev.platform, ev);
+  showEmpty();
   if (['kick', 'tiktok'].includes(ev.platform)) {
     const filter = document.querySelector('#desk-filter [data-platform="' + ev.platform + '"]');
     filter.hidden = ev.state === 'off';
@@ -465,7 +517,7 @@ function setStatus(ev) {
   if (!pill) return;
   pill.dataset.state = ev.state;
   pill.querySelector('small').textContent = ev.detail;
-  pill.title = ev.detail;
+  pill.title = pill.matches('button') ? ev.detail + ' - Open channel and sign-in settings' : ev.detail;
 }
 
 chat.addEventListener('scroll', () => {
@@ -475,7 +527,12 @@ chat.addEventListener('scroll', () => {
   followPosition = null;
   if (following) return;
   // Allow fractional pixel rounding only. A single line back means reading.
-  stickToBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight <= 1;
+  const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight <= 1;
+  if (!atBottom && stickToBottom && performance.now() >= navigatingUntil) {
+    followIncoming();
+    return;
+  }
+  stickToBottom = atBottom;
   chat.classList.toggle('reading', !stickToBottom);
   if (stickToBottom) resume.hidden = true;
 });
@@ -488,6 +545,7 @@ const viewers = { twitch: null, youtube: null };
 const fmt = (n) => n.toLocaleString();
 
 function setViewers(ev) {
+  if (overlayPlatforms && !overlayPlatforms.has(ev.platform)) return;
   viewers[ev.platform] = ev.count;
   const pill = document.getElementById(`status-${ev.platform}`);
   const b = pill?.querySelector('.viewers');
@@ -514,10 +572,19 @@ function setViewers(ev) {
 }
 
 function connect() {
-  const events = new EventSource('/events');
+  const restore = !onStream && !params.has('game') && popout !== 'activity';
+  const events = new EventSource(restore ? '/events?recent=1' : '/events');
   events.onopen = () => window.dispatchEvent(new Event('chat-replay'));
   events.onmessage = (e) => {
     const ev = JSON.parse(e.data);
+    if (ev.type === 'chat-settings') {
+      if (restore) updateChannels(ev.settings);
+      return;
+    }
+    if (ev.type === 'recent-chat') {
+      if (restore) addMessage(ev.message, null, true);
+      return;
+    }
     if (ev.type === 'chat-live') liveChat = true;
     else if (ev.type === 'chat') addMessage(ev);
     else if (ev.type === 'status') setStatus(ev);
@@ -537,7 +604,9 @@ function connect() {
 
 async function openSettings() {
   const s = await fetch('/api/settings').then((r) => r.json());
-  form.twitchChannel.value = s.twitchChannel || '';
+  form.twitchChannel.value = s.automaticTwitch ? '' : s.twitchChannel || '';
+  form.twitchChannel.placeholder = s.automaticTwitch && s.twitchChannel
+    ? 'Connected account: ' + s.twitchChannel : 'Channel name or twitch.tv link';
   form.youtubeChannel.value = s.youtubeChannel || '';
   if (form.kickChannel) form.kickChannel.value = s.kickChannel || '';
   if (form.tiktokChannel) form.tiktokChannel.checked = s.tiktokChannel === 'tikfinity';
@@ -545,10 +614,29 @@ async function openSettings() {
 }
 
 document.getElementById('open-settings').addEventListener('click', openSettings);
+async function showSetup(first) {
+  try {
+    const { openSetup } = await import('./setup-wizard.js');
+    await openSetup(first);
+  } catch {
+    if (first) openSettings();
+    else window.alert('Could not open setup. Reload the desk and try again.');
+  }
+}
+document.getElementById('open-setup')?.addEventListener('click', () => showSetup(false));
+// These same buttons move between the overview and sidebar as the window resizes.
+if (!onStream && !popout) {
+  for (const platform of ['twitch', 'youtube']) {
+    document.getElementById('status-' + platform).addEventListener('click', () => {
+      if (window.openChannelAccount) window.openChannelAccount(platform);
+      else openSettings();
+    });
+  }
+}
 for (const b of dialog.querySelectorAll('#cancel-settings, [data-close]')) b.addEventListener('click', () => dialog.close());
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
-  await fetch('/api/settings', {
+  const saved = await fetch('/api/settings', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -558,10 +646,8 @@ form.addEventListener('submit', async (e) => {
       tiktokChannel: form.tiktokChannel?.checked ? 'tikfinity' : '',
     }),
   });
-  chatPace.flush();
-  for (const row of chat.querySelectorAll(':scope > :not([data-chat])')) row.remove();
-  showEmpty();
-  window.dispatchEvent(new CustomEvent('chat-settings', { detail: await fetch('/api/settings').then(r => r.json()) }));
+  if (!saved.ok) return window.alert('Could not save channels. Try again.');
+  updateChannels(await saved.json());
   dialog.close();
 });
 
@@ -573,6 +659,8 @@ if (params.has('demo')) {
   [
     { platform: 'twitch', user: 'NightOwl', color: '#9ad0ff', badges: ['Sub'], parts: text('that cop came out of nowhere') },
     { platform: 'youtube', user: 'Priya', badges: [], parts: text('that jump was clean') },
+    { platform: 'tiktok', user: 'Sky', badges: [], parts: text('one more try!') },
+    { platform: 'kick', user: 'Maple', badges: [], parts: text('nice dodge') },
     { platform: 'twitch', user: 'modbot', color: '#3ccf7a', badges: ['Mod'], parts: text('!discord for the server link') },
     { platform: 'youtube', user: 'Marcus', badges: ['Member'], kind: 'highlight', amount: '$5.00', parts: text('get milk ready') },
   ].forEach((m, i) => addMessage({ type: 'chat', id: `demo${i}`, kind: 'message', time: now, ...m }));
@@ -581,8 +669,9 @@ if (params.has('demo')) {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', connect, { once: true });
 else connect();
 if (!overlay && !popout && !params.has('chat')) {
-  fetch('/api/settings').then((r) => r.json()).then((s) => {
-    window.dispatchEvent(new CustomEvent('chat-settings', { detail: s }));
-    if (!s.twitchChannel && !s.youtubeChannel && !s.kickChannel && !s.tiktokChannel) openSettings();
+  fetch('/api/settings?startup=1').then((r) => r.json()).then((s) => {
+    if (!chatSettings) updateChannels(s);
+    if (!chatSettings.twitchChannel && !s.twitchChannel && !s.youtubeChannel && !s.kickChannel && !s.tiktokChannel &&
+        !params.has('game') && !params.has('popout')) showSetup(true);
   });
 }

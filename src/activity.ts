@@ -70,7 +70,11 @@ const dayKey = (t: number) => new Date(t).toISOString().slice(0, 10);
 const fileFor = (key: string) => join(activityDir(), `${key}.jsonl`);
 
 let emit: Emit = () => {};
-export function initActivity(emitter: Emit) {
+type Origin = { channel: string; uid?: string; recipientId?: string; login?: string };
+let profileFor: (channel: string) => string | undefined = () => undefined;
+const provenance = new WeakMap<Activity, Origin & { profile: string }>();
+export function initActivity(emitter: Emit, profile = profileFor) {
+  profileFor = profile;
   emit = emitter;
 }
 
@@ -80,8 +84,9 @@ const recent: Activity[] = [];
 const MERGE_MS = 20_000;
 let queue: Promise<void> = Promise.resolve();
 
+export const flushActivity = () => queue;
 function save(a: Activity) {
-  const line = JSON.stringify(a) + '\n';
+  const line = JSON.stringify({ ...a, directory: provenance.get(a) }) + '\n';
   const file = fileFor(dayKey(a.time));
   queue = queue
     .then(async () => {
@@ -96,7 +101,7 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const sameUser = (a: Activity, b: Activity) => (a.userId && b.userId ? a.userId === b.userId : sameName(a.user, b.user));
 
 /** Records one event, shows it in the app, and returns it (or the row it was merged into). */
-export function addActivity(input: NewActivity): Activity {
+export function addActivity(input: NewActivity, origin?: Origin): Activity {
   const a: Activity = {
     ...input,
     type: 'activity',
@@ -124,6 +129,9 @@ export function addActivity(input: NewActivity): Activity {
     }
     return twin;
   }
+  const source = origin ?? (a.channel ? { channel: a.channel } : undefined);
+  const profile = source && a.platform === 'twitch' && profileFor(source.channel);
+  if (source && profile) provenance.set(a, { ...source, profile });
   recent.push(a);
   if (recent.length > 300) recent.shift();
   save(a);
@@ -145,7 +153,7 @@ export async function loadActivity(from: number, to: number): Promise<Activity[]
     for (const line of text.split('\n')) {
       if (!line) continue;
       try {
-        const a = JSON.parse(line) as Activity;
+        const a = JSON.parse(line) as Activity & { directory?: unknown }; delete a.directory;
         if (typeof a.time === 'number' && a.time >= from && a.time <= to && a.id) byId.set(a.id, a);
       } catch {
         /* half-written line after a crash */

@@ -68,11 +68,17 @@ test('delayed follow events keep chat pinned during a burst but a manual scroll 
     code.slice(code.indexOf('let stickToBottom'), code.indexOf('const prefs =')),
     code.slice(code.indexOf("chat.addEventListener('scroll'"), code.indexOf('const viewers =')),
     '({ followLatest, following: () => stickToBottom })',
-  ].join('\n'), { chat, resume });
+  ].join('\n'), { chat, resume, performance, followIncoming: () => { chat.scrollTop = chat.scrollHeight - chat.clientHeight; } });
   followLatest();
   chat.scrollHeight += 400;
   chat.dispatchEvent(new Event('scroll'));
   assert.equal(following(), true);
+  // A layout shift without input must stay live, even well away from the bottom.
+  chat.scrollTop -= 80;
+  chat.dispatchEvent(new Event('scroll'));
+  assert.equal(following(), true);
+  assert.equal(chat.scrollTop, chat.scrollHeight - chat.clientHeight);
+  chat.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: -24 }));
   chat.scrollTop = chat.scrollHeight - chat.clientHeight - 24;
   chat.dispatchEvent(new Event('scroll'));
   assert.equal(following(), false);

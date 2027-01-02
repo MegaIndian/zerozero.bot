@@ -6,6 +6,7 @@
 // your main Twitch account (either needs the user:write:chat permission). Twitch turns links into clickable links by itself.
 // YouTube viewers can use commands too, but posting into YouTube chat needs a Google
 // sign-in that isn't built yet, so their commands are shown in the app only.
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { profileList } from './profile-list.ts';
 import { bot, hasScope, helix, onAuthChange, signedInUser } from './twitch-auth.ts';
@@ -80,7 +81,7 @@ const lastRun = new Map<string, number>();
 const recentReplies = new Map<string, number>();
 const broadcasterIds = new Map<string, string>();
 
-const { load: readList, save, saveSoon, flush } = profileList('commands', () => commands);
+const { load: readList, save, saveSoon, flush, prepareImport } = profileList('commands', () => commands);
 
 /** "link", "!Link " -> "!link". Words with no symbol in front get "!". */
 export function normalizeTrigger(input: string): string {
@@ -121,7 +122,9 @@ export function cleanCommand(raw: any, existing?: Command, checkNative = true): 
   };
 }
 
+let importReady = false;
 async function load(): Promise<void> {
+  importReady = false;
   try {
     const raw = await readList();
     const list: Command[] = [];
@@ -134,6 +137,8 @@ async function load(): Promise<void> {
       }
     }
     commands = list;
+    // Never replace a file that required dropping or repairing entries on load.
+    importReady = raw?.version === 1 && isDeepStrictEqual(raw.commands, list);
   } catch {
     commands = [];
   }
@@ -142,6 +147,12 @@ async function load(): Promise<void> {
 // ---------- what the Commands window calls ----------
 
 export const listCommands = () => commands;
+
+export function prepareCommandImport(additions: Command[]) {
+  if (!importReady) throw new Error('Check commands.json and restart the bot before importing.');
+  const next = [...commands, ...additions];
+  return prepareImport(next, () => { commands = next; });
+}
 
 /** The command that uses one of these words, if any. */
 export const commandUsing = (words: string[]) => commands.find((c) => [c.trigger, ...c.aliases].some((w) => words.includes(w)));

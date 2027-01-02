@@ -96,9 +96,18 @@ test('profile isolation, local access and live-only, text-free forbidden events'
   await request(api, start, 400);
   const mic = (body: object) => request('/api/voice/heard', { clientId: 'testmic', ...body });
   await mic({});
+  const triggers = '/api/voice/triggers';
+  await request('/api/voice/actions/switch', { on: true });
+  const { plan, revision } = await request(triggers + '?edit');
+  plan.lists = [{ id: 'pool', name: 'Seeds', entries: ['red', 'green', 'blue', 'white', 'gold'] }];
+  plan.challenge.pool = 'pool';
+  await request(triggers, { op: 'save', plan, revision });
+  const control = async (op: string, status = 200) =>
+    request(triggers, { op, revision: (await request(triggers)).revision }, status);
   const playing = await request(api, start);
   assert.equal('list' in playing || 'word' in playing || 'trigger' in playing, false);
   assert.deepEqual((await live('forbidden-state')).at(-1), state(true));
+  assert.match((await control('start', 400)).error, /Stop Forbidden words/);
   const view = await request(overlay);
   assert(list.some(entry => entry === view.word + ' | ' + view.trigger));
   await delay(5);
@@ -139,6 +148,10 @@ test('profile isolation, local access and live-only, text-free forbidden events'
   assert.equal((await request(api)).running, false);
   await request('/api/voice/settings', { on: true });
   await mic({});
+  await control('start');
+  assert.match((await request(api, start, 400)).error, /Voice triggers/);
+  assert.equal((await request(api)).running, false);
+  await control('end');
   await request(api, start);
   await request('/api/profiles/switch', { id: 'stream' });
   await request(api, undefined, 404);

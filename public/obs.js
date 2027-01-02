@@ -36,6 +36,12 @@
     <details class="conn" data-conn>
       <summary><span class="obs-status" data-status>Not connected</span> <span class="obs-live" data-live hidden></span></summary>
       <p class="error" data-error hidden></p>
+      <p class="hint">Connect once to control OBS on this computer. Zero Zero uses the local OBS WebSocket settings and reconnects until you disconnect.</p>
+      <div class="buttons">
+        <button type="button" class="primary" data-local-connect>Connect to local OBS</button>
+        <button type="button" data-disconnect>Disconnect</button>
+      </div>
+      <details data-manual><summary>Manual connection or another computer</summary>
       <form data-connect>
         <div class="row">
           <label>Address <input name="host" autocomplete="off" placeholder="127.0.0.1"></label>
@@ -45,10 +51,10 @@
         <p class="hint">In OBS: <b>Tools → WebSocket Server Settings</b>. Tick <b>Enable WebSocket server</b>, then <b>Show Connect Info</b> shows the Server IP, Server Port and Server Password to copy here. On the same computer the address is 127.0.0.1. The password goes in your computer's password store and is never shown here again.</p>
         <div class="buttons">
           <button class="primary" data-connect-btn>Connect</button>
-          <button type="button" data-disconnect>Disconnect</button>
           <button type="button" data-forget hidden>Forget password</button>
         </div>
       </form>
+      </details>
     </details>
 
     <div data-body>
@@ -82,11 +88,14 @@
 
       <h3>Stream Deck</h3>
       <p class="hint">Use the Stream Deck's <b>Website</b> action, tick <b>GET request in background</b>, and paste a link. Anyone with a link can press that button, so keep them private; <button type="button" class="linkish" data-new-link>make new links</button> if one gets out.</p>
+      <div class="deck-row" data-explosion><b class="what">Explosion</b></div>
+      <p class="hint">Use your full On stream source or add a Browser Source above gameplay at 1920 × 1080 with <code>${location.origin}/stage.html?only=explosion</code>. Add <code>&amp;boom=30</code> for sound (0–100). Resume alerts before pressing.</p>
       <div data-deck></div>
     </div>`;
   document.body.append(dlg);
   const $ = (s) => dlg.querySelector(s);
 
+  $('[data-explosion]').append(copyButton({ action: 'explosion' }));
   let state = null;
   let hk = { hotkeys: [], status: { note: '', failed: [], last: null } };
   let pickedScene = null; // null = follow the live scene
@@ -135,7 +144,7 @@
     live.textContent = [s.streaming && 'LIVE', s.recording && 'REC'].filter(Boolean).join(' · ');
     const errorText = $('[data-error]');
     if (s.status === 'error') { errorText.textContent = s.error; errorText.hidden = false; }
-    else if (connected) errorText.hidden = true;
+    else errorText.hidden = true;
     const f = $('[data-connect]');
     if (document.activeElement?.form !== f) {
       f.host.value = s.host;
@@ -143,6 +152,7 @@
     }
     f.password.placeholder = s.hasPassword ? 'Saved (type a new one to change it)' : 'Paste the OBS WebSocket password';
     $('[data-forget]').hidden = !s.hasPassword;
+    $('[data-local-connect]').hidden = connected && s.useLocalSettings;
     $('[data-disconnect]').hidden = !s.enabled;
     $('[data-connect-btn]').textContent = s.enabled ? 'Save and reconnect' : 'Connect';
     if (!connected && !$('[data-conn]').open && !s.enabled) $('[data-conn]').open = true;
@@ -342,6 +352,16 @@
       render();
     } catch (err) { flash(err.message); }
   });
+  $('[data-local-connect]').onclick = async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      flash('');
+      state = await post('/api/obs/connect-local');
+      render();
+    } catch (err) { flash(err.message); }
+    finally { button.disabled = false; }
+  };
   $('[data-disconnect]').onclick = () => act(post('/api/obs/disconnect').then((s) => { state = s; render(); }));
   $('[data-forget]').onclick = () => act(post('/api/obs/connect', { password: '' }).then((s) => { state = s; render(); }));
   $('[data-scene-pick]').onchange = (e) => { pickedScene = e.target.value === state.current ? null : e.target.value; render(); };
@@ -367,8 +387,9 @@
   openBtn.onclick = async () => {
     dlg.showModal();
     try {
-      const s = await (await fetch('/api/obs')).json();
-      if (s.error) throw new Error(s.error);
+      const response = await fetch('/api/obs');
+      const s = await response.json();
+      if (!response.ok) throw new Error(s.error || 'Cannot load OBS settings.');
       state = s;
       hk = { hotkeys: s.hotkeys, status: s.hotkeyStatus };
       $('[data-conn]').open = s.status !== 'connected';

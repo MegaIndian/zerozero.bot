@@ -17,11 +17,13 @@ import { AI_TOOLS, runTool } from './ai-tools.ts';
 import { handleMcp } from './mcp.ts';
 import { listChanges, undoChange } from './ai-build.ts';
 import { featureOn } from './settings.ts';
+import { openLogin } from './chatgpt-login.ts';
 import { codex } from './codex.ts';
 import { askSpeech, aiSettings, aiStatus, ask, removeApiKey, restoreCodex, saveAiSettings, saveApiKey } from './ask.ts';
 import { cleanLocalUrl, listLocalModels, LOCAL_PRESETS } from './local-llm.ts';
 
 interface Helpers {
+  historyChanged?: () => void;
   allowedChange: boolean;
   sameOrigin: boolean;
   readBody: () => Promise<string>;
@@ -113,7 +115,8 @@ export async function handleAiRoutes(req: IncomingMessage, res: ServerResponse, 
           else if (body.action === 'logout') await codex.logout();
           else if (body.action === 'status') await codex.status();
           else throw new Error('Unknown sign-in action.');
-          h.sendJson(res, 200, { ...aiStatus(), authUrl });
+          const opened = authUrl ? await openLogin(authUrl) : false;
+          h.sendJson(res, 200, { ...aiStatus(), authUrl, opened });
           return true;
         }
         case '/api/ai/ask':
@@ -123,7 +126,10 @@ export async function handleAiRoutes(req: IncomingMessage, res: ServerResponse, 
           h.sendJson(res, 200, { change: await undoChange(String(body.id ?? '')) });
           return true;
         case '/api/ai/settings':
+          const before = aiSettings().saveChat;
           await saveAiSettings(body);
+          if (before !== aiSettings().saveChat) h.historyChanged?.();
+
           if (body.provider === 'codex' && !codex.ready) await restoreCodex();
           h.sendJson(res, 200, aiStatus());
           return true;

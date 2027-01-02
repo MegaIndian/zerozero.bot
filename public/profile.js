@@ -25,11 +25,13 @@
   const FEATURE_SELECTORS = {
     workspaces: '#open-workspaces',
     controls: '#open-controls',
+    channelPoints: '#open-channel-points',
     predictions: '#open-predictions, #open-auto-predictions, #desk-predictions-card',
     commands: '#open-commands, #open-counters',
     counters: '#open-counters',
     people: '#open-people',
     chats: '#add-chat, #chats',
+    viewerList: '#open-viewer-list',
     viewerGraph: '#open-graph',
     ai: '#open-ask',
     onstream: '#open-onstream',
@@ -48,8 +50,8 @@
       state.newFeaturesOn === s.newFeaturesOn && JSON.stringify(state.features) === JSON.stringify(s.features);
     // The embedded editor stays loaded when its panel closes.
     const editor = $('overlays-frame');
-    const multiple = profile => profile.features.some(f => f.id === 'overlayPresets' && f.on);
-    if (editor?.getAttribute('src') && state && multiple(state) !== multiple(s)) {
+    const overlayModes = profile => profile.features.filter(f => ['overlayPresets', 'rotatingWords'].includes(f.id) && f.on).map(f => f.id).join(',');
+    if (editor?.getAttribute('src') && state && overlayModes(state) !== overlayModes(s)) {
       editor.contentWindow.location.reload();
     }
     state = s;

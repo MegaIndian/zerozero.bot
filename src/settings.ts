@@ -86,15 +86,23 @@ export async function loadFeatureChoices(): Promise<void> {
 export const onBeta = () => process.env.ZZB_BETA === '1';
 
 export function featureOn(id: FeatureId): boolean {
+  // Voice overrides and external channel changes require an explicit profile choice.
+  if (id === 'rotatingWords' || id === 'aiSetup' || id === 'titleLink') return featureChoices[id] === true;
   return featureChoices[id] ?? (FEATURES[id].stage === 'ready' || onBeta() || activeProfile().newFeaturesOn);
 }
 
 export async function setFeature(id: FeatureId, on: boolean): Promise<void> {
+  // Do not start publishing titles until the profile choice has been saved.
+  if (id === 'titleLink' && on) {
+    await saveChoices({ ...featureChoices, titleLink: true });
+    featureChoices.titleLink = true;
+    return;
+  }
   featureChoices[id] = on;
   await saveChoices();
 }
 
-async function saveChoices() {
+async function saveChoices(choices = featureChoices) {
   await mkdir(profileDataDir(), { recursive: true });
-  await writeFile(featuresFile(), JSON.stringify({ ...featureChoices, chatRate }, null, 2), 'utf8');
+  await writeFile(featuresFile(), JSON.stringify({ ...choices, chatRate }, null, 2), 'utf8');
 }

@@ -10,6 +10,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { localObsConnection } from './obs-bindings.ts';
 import { baseDir } from './profiles.ts';
 import { deleteSecret, loadSecret, saveSecret } from './secrets.ts';
 import type { Emit } from './types.ts';
@@ -28,6 +29,7 @@ export interface ObsConfig {
   port: number;
   /** Connect whenever the app runs (and OBS is open). */
   enabled: boolean;
+  useLocalSettings?: boolean;
 }
 
 export interface ObsSource {
@@ -56,6 +58,7 @@ export interface ObsState {
   host: string;
   port: number;
   enabled: boolean;
+  useLocalSettings?: boolean;
   hasPassword: boolean;
   obsVersion: string;
   /** In OBS's own order, top of the Scenes list first. */
@@ -106,6 +109,7 @@ export function obsState(): ObsState {
     host: config.host,
     port: config.port,
     enabled: config.enabled,
+    useLocalSettings: !!config.useLocalSettings,
     hasPassword: Boolean(password),
     obsVersion,
     scenes,
@@ -190,11 +194,28 @@ function closeSocket() {
   }
 }
 
-function connect() {
+// Local pairing is opt-in. The OBS credential belongs only to this connection,
+// never to a manually entered host or the browser's state.
+async function connect() {
   if (socket || !wanted()) return;
+  const owner = config;
+  let sessionPassword = password;
+  if (owner.useLocalSettings) {
+    const local = await localObsConnection();
+    if (config !== owner || socket || !wanted()) return;
+    if (!local) {
+      const message = 'In OBS, open Tools → WebSocket Server Settings. Enable the server and authentication, then click Apply. Zero Zero will retry automatically.';
+      if (lastError !== message) setStatus('error', message);
+      scheduleRetry();
+      return;
+    }
+    owner.port = local.port;
+    sessionPassword = local.password;
+  }
+  const host = owner.useLocalSettings ? '127.0.0.1' : owner.host;
   let ws: WebSocket;
   try {
-    ws = new WebSocket(`ws://${config.host.includes(':') ? `[${config.host}]` : config.host}:${config.port}`, 'obswebsocket.json');
+    ws = new WebSocket(`ws://${host.includes(':') ? `[${host}]` : host}:${owner.port}`, 'obswebsocket.json');
   } catch {
     setStatus('error', `"${config.host}" is not an address OBS can be reached at.`);
     return;
@@ -218,13 +239,18 @@ function connect() {
         // Hello
         obsVersion = String(d.obsWebSocketVersion ?? '');
         const identify: Record<string, unknown> = { rpcVersion: 1, eventSubscriptions: EVENTS };
+        if (owner.useLocalSettings && !d.authentication) {
+          closeReason = 'Enable authentication in OBS WebSocket Server Settings, then reconnect.';
+          ws.close();
+          return;
+        }
         if (d.authentication) {
-          if (!password) {
+          if (!sessionPassword) {
             closeReason = 'OBS asks for a password. Paste it from OBS: Tools > WebSocket Server Settings > Show Connect Info.';
             ws.close();
             return;
           }
-          identify.authentication = authString(password, d.authentication.salt, d.authentication.challenge);
+          identify.authentication = authString(sessionPassword, d.authentication.salt, d.authentication.challenge);
         }
         ws.send(JSON.stringify({ op: 1, d: identify }));
         return;
@@ -256,7 +282,9 @@ function connect() {
     // 4009 = wrong password (obs-websocket's AuthenticationFailed).
     const why =
       closeReason ||
-      (code === 4009
+      (code === 4009 && owner.useLocalSettings
+        ? 'OBS rejected the connection. Apply your WebSocket settings in OBS and click Connect to local OBS again.'
+        : code === 4009
         ? 'Wrong OBS password. Copy it again from OBS: Tools > WebSocket Server Settings > Show Connect Info.'
         : identified
           ? 'OBS closed the connection (OBS was closed or its WebSocket server was turned off). Trying again…'
@@ -526,9 +554,9 @@ export async function setSourceText(inputName: string, text: string): Promise<vo
 
 // ---------- settings ----------
 
-async function saveConfig() {
+async function saveConfig(next = config) {
   await mkdir(baseDir(), { recursive: true });
-  await writeFile(configFile(), JSON.stringify(config, null, 2), 'utf8');
+  await writeFile(configFile(), JSON.stringify(next, null, 2), 'utf8');
 }
 
 function cleanHost(h: unknown): string {
@@ -537,6 +565,14 @@ function cleanHost(h: unknown): string {
   const bare = /^[^:]+:\d+$/.test(host) ? host.split(':')[0] : host.replace(/^\[|\]$/g, '');
   if (!bare || bare.length > 253 || !/^[A-Za-z0-9.\-:]+$/.test(bare)) throw new Error('Type the address of the computer running OBS, e.g. 127.0.0.1.');
   return bare;
+}
+
+export async function connectLocalObs(): Promise<ObsState> {
+  const next = { ...DEFAULT_CONFIG, enabled: true, useLocalSettings: true };
+  await saveConfig(next);
+  config = next;
+  reconnect();
+  return obsState();
 }
 
 /**
@@ -589,7 +625,8 @@ export async function initObs(e: Emit, featureAllowed: () => boolean): Promise<v
   try {
     const raw = JSON.parse(await readFile(configFile(), 'utf8'));
     config = {
-      host: typeof raw.host === 'string' && raw.host ? raw.host : DEFAULT_CONFIG.host,
+      useLocalSettings: raw.useLocalSettings === true,
+      host: raw.useLocalSettings === true ? DEFAULT_CONFIG.host : typeof raw.host === 'string' && raw.host ? raw.host : DEFAULT_CONFIG.host,
       port: Number.isInteger(raw.port) ? raw.port : DEFAULT_CONFIG.port,
       enabled: Boolean(raw.enabled),
     };

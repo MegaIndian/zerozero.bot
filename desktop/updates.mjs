@@ -1,10 +1,10 @@
 // Finding and installing new versions of the desktop app. main.mjs owns the
 // window and tray; this file has no Electron in it, so test/updates.test.ts can run it.
 //
-// Windows and Linux: new versions download in the background from GitHub
+// Windows and Linux AppImages: new versions download in the background from GitHub
 // Releases and install when the app quits (never in the middle of a stream).
 // Mac: the app isn't signed, so macOS won't let it replace itself; installing
-// opens the .dmg download instead.
+// opens the .dmg download instead. Other Linux builds offer the AppImage.
 //
 // Two channels, picked at the bottom of the sidebar:
 //   stable  the newest normal release. Coming from a beta, that can be an older
@@ -69,7 +69,7 @@ const NO_RELEASE_CODES = new Set(['ERR_UPDATER_NO_PUBLISHED_VERSIONS', 'ERR_UPDA
  */
 export function createUpdates({
   current, packaged, savedChannel, saveChannel, loadUpdater, openLink, testFeed,
-  platform = process.platform, arch = process.arch, fetch = globalThis.fetch, onChange = () => {},
+  platform = process.platform, arch = process.arch, appImage = process.env.APPIMAGE, fetch = globalThis.fetch, onChange = () => {},
 }) {
   let channel = savedChannel;
   if (!['stable', 'beta'].includes(channel)) {
@@ -112,13 +112,13 @@ export function createUpdates({
     return diff > 0 || (diff < 0 && channel === 'stable' && isBeta(current));
   }
 
-  async function checkMac() {
-    const isDmg = (name) => name.endsWith(`-mac-${arch}.dmg`);
-    const release = channel === 'beta' ? await newestBeta(isDmg) : await github('/latest');
-    if (!release || !VERSION.test(release.tag_name) || !wanted(release.tag_name)) return set({ state: 'none' });
-    // The .dmg for this Mac's chip, so Update downloads it straight away.
-    const dmg = (release.assets ?? []).find((a) => isDmg(a.name ?? ''))?.browser_download_url;
-    set({ state: 'available', version: release.tag_name.replace(/^v/, ''), url: dmg || release.html_url });
+  async function checkDownload() {
+    const suffix = platform === 'darwin' ? '-mac-' + arch + '.dmg' : '-linux-' + arch + '.AppImage';
+    const matches = name => name.endsWith(suffix);
+    const release = channel === 'beta' ? await newestBeta(matches) : await github('/latest');
+    const asset = release?.assets?.find(a => matches(a.name ?? ''));
+    if (!asset || !VERSION.test(release.tag_name) || !wanted(release.tag_name)) return set({ state: 'none' });
+    set({ state: 'available', version: release.tag_name.replace(/^v/, ''), url: asset.browser_download_url || release.html_url });
   }
 
   async function prepareUpdater() {
@@ -146,7 +146,8 @@ export function createUpdates({
     if (testFeed) {
       updater.setFeedURL({ provider: 'generic', url: testFeed });
     } else if (channel === 'beta') {
-      const file = platform === 'linux' ? 'latest-linux.yml' : 'latest.yml';
+      const suffix = arch === 'x64' ? '' : '-' + arch;
+      const file = platform === 'linux' ? 'latest-linux' + suffix + '.yml' : 'latest.yml';
       const release = await newestBeta((name) => name === file);
       if (!release) return set({ state: 'none' });
       // GitHub's file store doesn't do several ranges in one request.
@@ -173,7 +174,8 @@ export function createUpdates({
     if (checking) return checking;
     if (['downloading', 'ready'].includes(update.state)) return; // already on it
     set({ state: 'checking' });
-    checking = (platform === 'darwin' ? checkMac() : checkUpdater()).catch(setError);
+    const manual = platform === 'darwin' || (platform === 'linux' && !appImage && !testFeed);
+    checking = (manual ? checkDownload() : checkUpdater()).catch(setError);
     try {
       await checking;
     } finally {

@@ -1,3 +1,46 @@
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { posix } from 'node:path';
+
+// Exec is a desktop-entry field with its own escaping and field codes.
+export function autostartEntry(executable) {
+  if (!posix.isAbsolute(executable) || /[\x00-\x1f\x7f%"'`$\\]/.test(executable))
+    throw Error('Move the app to a folder without special characters and try again.');
+  return '[Desktop Entry]\nType=Application\nName=zerozero.bot\nExec="' + executable + '" --hidden\n';
+}
+
+export function loginSettings(app, platform = process.platform, env = process.env, executable = process.execPath) {
+  if (platform === 'linux') {
+    const base = posix.isAbsolute(env.XDG_CONFIG_HOME || '') ? env.XDG_CONFIG_HOME : posix.join(app.getPath('home'), '.config');
+    const dir = posix.join(base, 'autostart');
+    const path = posix.join(dir, 'bot.zerozero.desktop');
+    function enabled() {
+      try { return readFileSync(path, 'utf8') === autostartEntry(env.APPIMAGE || executable); }
+      catch { return false; }
+    }
+    return {
+      enabled, hidden: false,
+      set(on) {
+        if (on === enabled()) return;
+        if (!on) return unlinkSync(path);
+        const entry = autostartEntry(env.APPIMAGE || executable);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path, entry, { mode: 0o600, flag: 'wx' });
+      },
+    };
+  }
+  const options = platform === 'win32' ? { args: ['--hidden'] } : {};
+  const settings = () => app.getLoginItemSettings(options);
+  return {
+    enabled: () => settings().openAtLogin,
+    get hidden() {
+      if (platform !== 'darwin') return false;
+      const item = settings();
+      return item.wasOpenedAtLogin || item.wasOpenedAsHidden;
+    },
+    set: openAtLogin => app.setLoginItemSettings({ ...options, openAtLogin }),
+  };
+}
+
 // Keep the Electron permission preflight and the final request in sync.
 export function installPermissions(session, base, main) {
   function ours(raw) {

@@ -77,6 +77,7 @@ function setState(next: Omit<YouTubeAuthState, 'type' | 'platform'>) {
 }
 
 export const youtubeAuthState = () => state;
+export const signedInYouTubeId = () => state.status === 'signed-in' ? token?.channelId : undefined;
 export const youtubeSignedIn = () => !!token;
 
 async function loadClient(): Promise<ClientConfig | null> {
@@ -124,16 +125,19 @@ async function accessToken(): Promise<string> {
 }
 
 /** Calls the YouTube API as the signed-in channel. */
-export async function youtube(method: string, path: string, body?: unknown): Promise<any> {
-  const call = async () =>
-    fetch(`${YT_API}${path}`, {
+export async function youtube(method: string, path: string, body?: unknown, current?: () => boolean): Promise<any> {
+  const call = async () => {
+    const bearer = await accessToken();
+    if (current && !current()) throw new Error('Channel changed. Reopen Stream.');
+    return fetch(`${YT_API}${path}`, {
       method,
       headers: {
-        Authorization: `Bearer ${await accessToken()}`,
+        Authorization: `Bearer ${bearer}`,
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
+  };
   let res = await call();
   if (res.status === 401) {
     access = null;

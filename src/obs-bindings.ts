@@ -4,9 +4,10 @@
 //     JSON, basic/scenes/<collection>.json, a "hotkeys" block on each source.
 //   Everything else (Start Streaming, Save Replay…): the OBS profile's basic.ini, [Hotkeys].
 // OBS saves these files when it changes them, so a key set a moment ago is seen once OBS saved.
+import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { comboText, fromObs, sameCombo, type Combo } from './keys.ts';
 
 export interface ObsBinding {
@@ -15,11 +16,32 @@ export interface ObsBinding {
   what: string;
 }
 
-export function obsConfigDir(): string {
-  if (process.env.ZZB_OBS_CONFIG) return process.env.ZZB_OBS_CONFIG;
-  if (process.platform === 'win32') return join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'obs-studio');
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'obs-studio');
-  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'obs-studio');
+export function obsConfigDir(platform = process.platform, env = process.env, home = homedir()): string {
+  if (env.ZZB_OBS_CONFIG) return env.ZZB_OBS_CONFIG;
+  if (platform === 'win32') return join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'obs-studio');
+  if (platform === 'darwin') return join(home, 'Library', 'Application Support', 'obs-studio');
+  const xdg = env.XDG_CONFIG_HOME;
+  const native = join(xdg && isAbsolute(xdg) ? xdg : join(home, '.config'), 'obs-studio');
+  // Prefer the native installation. Never mix hotkeys and credentials from different installations.
+  const dirs = [native, join(home, '.var', 'app', 'com.obsproject.Studio', 'config', 'obs-studio'),
+    join(home, 'snap', 'obs-studio', 'current', '.config', 'obs-studio')];
+  return dirs.find(existsSync) ?? native;
+}
+
+export function obsWebsocketFile(dir = obsConfigDir()) {
+  return join(dir, 'plugin_config', 'obs-websocket', 'config.json');
+}
+
+export async function localObsConnection() {
+  try {
+    const local = JSON.parse(await readFile(obsWebsocketFile(), 'utf8'));
+    if (local?.server_enabled === true && Number.isInteger(local.server_port) &&
+        local.server_port >= 1 && local.server_port <= 65535 && local.auth_required === true &&
+        typeof local.server_password === 'string' && local.server_password) {
+      return { port: local.server_port as number, password: local.server_password as string };
+    }
+  } catch { /* OBS may not have saved its settings yet. */ }
+  return null;
 }
 
 const ACTION_NAMES: Record<string, string> = {

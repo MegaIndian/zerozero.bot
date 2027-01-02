@@ -47,9 +47,8 @@ test('desk permissions are optional and ordinary sign-in cannot read whispers or
   const d = await setup([]);
   assert.equal(d.subscriptions.length, 0);
   for (const name of ['modes', 'queue', 'whispers', 'clip']) await assert.rejects(d.request(name), /Reconnect/);
-  await d.request('connect');
-  await d.request('connect', { whispers: true, clips: true });
-  assert.deepEqual(d.calls, [{ whispers: false, clips: false }, { whispers: true, clips: true }]);
+  await assert.rejects(d.request('connect'), /Twitch permissions/);
+  assert.deepEqual(d.calls, []);
 });
 
 test('Twitch modes update only the selected setting for the resolved channel and signed-in moderator', async () => {

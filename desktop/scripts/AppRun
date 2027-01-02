@@ -1,0 +1,12 @@
+#!/bin/sh
+# Keep Electron's sandbox defaults even when the host restricts user namespaces.
+set -eu
+: "${APPDIR:?Run the installed AppImage}"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+bin="$APPDIR/zerozero-bot-desktop"
+if [ "${ELECTRON_RUN_AS_NODE:-}" = 1 ] && [ "${1:-}" = --zerozero-cli ]; then
+  shift
+  exec "$bin" "$APPDIR/resources/app.asar.unpacked/build/server/zerozero.mjs" "$@"
+fi
+exec "$bin" "$@"

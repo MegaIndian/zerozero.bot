@@ -1,7 +1,7 @@
 {
   "name": "zerozero-bot-desktop",
   "productName": "zerozero.bot",
-  "version": "0.1.4-beta.9",
+  "version": "0.1.4-beta.10",
   "description": "zerozero.bot as a desktop app for Windows, macOS and Linux.",
   "license": "GPL-3.0-or-later",
   "author": "zerozero.bot contributors",
@@ -48,7 +48,7 @@
       "category": "public.app-category.entertainment",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "zerozero.bot listens to your microphone only when you turn on Voice. Speech is turned into text on this computer.",
-        "NSAppleEventsUsageDescription": "zerozero.bot presses a key for you only when you say a phrase you set up in Voice."
+        "NSAppleEventsUsageDescription": "zerozero.bot uses System Events to capture, move and minimize windows in Stream Workspaces and to press keys for Voice actions you set up."
       },
       "target": [
         {
@@ -79,7 +79,15 @@
     },
     "linux": {
       "target": [
-        "AppImage"
+        {
+          "target": "AppImage",
+          "arch": ["x64"]
+        }
+      ],
+      "executableName": "zerozero-bot-desktop",
+      "executableArgs": [],
+      "extraFiles": [
+        { "from": "build/AppRun", "to": "AppRun" }
       ],
       "category": "AudioVideo",
       "icon": "build/icons/icon.png"
@@ -93,7 +101,8 @@
       }
     ],
     "asarUnpack": [
-      "build/server/mcp-stdio.mjs"
+      "build/server/mcp-stdio.mjs",
+      "build/server/zerozero.mjs"
     ]
   },
   "devDependencies": {

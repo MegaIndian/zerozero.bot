@@ -26,6 +26,9 @@ export class FakeObs {
   writes: any[] = [];
   /** Answer SetInputSettings with an error. */
   refuse = false;
+  // Optional synthetic login for the local connection tests.
+  expectedAuth?: string;
+  identified = 0;
   onWrite: (data: any) => void = () => {};
   #server: Server | null = null;
   #sockets = new Set<Duplex>();
@@ -63,7 +66,8 @@ export class FakeObs {
           if (op === 1) this.#message(socket, JSON.parse(Buffer.from(body).toString()));
         }
       });
-      socket.write(frame(JSON.stringify({ op: 0, d: { obsWebSocketVersion: '5.0.0-fake', rpcVersion: 1 } })));
+      const authentication = this.expectedAuth ? { challenge: 'fixture', salt: 'test' } : undefined;
+      socket.write(frame(JSON.stringify({ op: 0, d: { obsWebSocketVersion: '5.0.0-fake', rpcVersion: 1, authentication } })));
     });
     await new Promise<void>((done) => server.listen(port, '127.0.0.1', done));
     this.#server = server;
@@ -83,7 +87,11 @@ export class FakeObs {
   }
 
   #message(socket: Duplex, msg: any) {
-    if (msg.op === 1) return void socket.write(frame(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } })));
+    if (msg.op === 1) {
+      if (this.expectedAuth && msg.d.authentication !== this.expectedAuth) return void socket.end();
+      this.identified++;
+      return void socket.write(frame(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } })));
+    }
     if (msg.op !== 6) return;
     const { requestType, requestId, requestData } = msg.d;
     const data = this.#answer(requestType, requestData);

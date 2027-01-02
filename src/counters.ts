@@ -46,6 +46,7 @@ export interface Counter {
   stream: number;
   /** Who may add and remove. The streamer always can. */
   changeRoles: Role[];
+  viewerAdds: boolean;
   /** Who may ask for the number. */
   viewRoles: Role[];
   /** Most one add or remove may move it. */
@@ -171,6 +172,7 @@ export function cleanCounter(raw: any, others: Counter[], existing?: Counter): C
     enabled: raw?.enabled !== false,
     total: number(raw?.total, 'the total'),
     stream: number(raw?.stream, "this stream's number"),
+    viewerAdds: raw?.viewerAdds === true,
     changeRoles: cleanRoles(raw?.changeRoles, ['subs', 'vips', 'members', 'mods']),
     viewRoles: cleanRoles(raw?.viewRoles, ['anyone']),
     maxStep: clampInt(raw?.maxStep, 1, COUNTER_LIMITS.maxStep, 10),
@@ -286,6 +288,8 @@ function publish() {
 
 // ---------- the numbers ----------
 
+// Reserve existing words even while counters are switched off.
+export const counterTriggers = () => counters.map(({ trigger, aliases }) => ({ trigger, aliases }));
 export const countersState = () => ({ counters: allowed() ? counters : [] });
 
 /** {deaths: "340", deaths_stream: "12", ...} for every counter, or nothing while the feature is off. */
@@ -478,7 +482,12 @@ export function runCounter(msg: ChatMessage, allWords: string[]): CounterAnswer 
   const streamer = msg.badges.includes('Streamer');
   const mod = streamer || msg.badges.includes('Mod');
   const waitLeft = (last: Map<string, number>, seconds: number) => Math.ceil(((last.get(c.id) ?? 0) + seconds * 1000 - now) / 1000);
-  const request = parseRequest(args, c.maxStep);
+  // Parse a bare number like add N. Only positive changes get viewer permissions.
+  const shortcut = c.viewerAdds && /^[-+.0-9]/.test(args[0] ?? '');
+  const signed = shortcut && /^[+-]\d+$/.test(args[0] ?? '');
+  const request = parseRequest(signed
+    ? [args[0].startsWith('-') ? 'remove' : 'add', args[0].slice(1), ...args.slice(1)]
+    : shortcut ? ['add', ...args] : args, c.maxStep);
 
   if (request.kind === 'check') {
     if (!roleAllows(c.viewRoles, msg.badges)) return answer('not-allowed', 'not in the "who can check it" boxes');
@@ -490,7 +499,8 @@ export function runCounter(msg: ChatMessage, allWords: string[]): CounterAnswer 
 
   const modsOnly = request.kind === 'total' || request.kind === 'stream';
   if (modsOnly && !mod) return answer('not-allowed', 'only mods and you can use set and new');
-  if (!modsOnly && !roleAllows(c.changeRoles, msg.badges)) return answer('not-allowed', 'not in the "who can change it" boxes');
+  const viewerAdd = shortcut && request.kind === 'add' && request.amount > 0 && roleAllows(c.viewRoles, msg.badges);
+  if (!modsOnly && !viewerAdd && !roleAllows(c.changeRoles, msg.badges)) return answer('not-allowed', 'not in the "who can change it" boxes');
   if (request.kind === 'bad') return answer('error', `nothing changed: ${request.why}`);
   const left = waitLeft(lastChange, c.waitSeconds);
   if (left > 0 && !streamer) return answer('cooldown', `changed a moment ago, ready in ${left} s`);

@@ -314,7 +314,7 @@ export function applyHotkeys() {
         ok = false;
       }
       if (ok) electronKeys.push(accel);
-      else status.failed.push({ id: h.id, combo: h.combo, reason: 'Another program already uses this key combo.' });
+      else status.failed.push({ id: h.id, combo: h.combo, reason: 'The desktop could not register this shortcut. Check your system shortcuts and try another combination.' });
     }
     const n = electronKeys.length;
     status.note = on ? `${n} hotkey${n === 1 ? '' : 's'} on: they work in any program, games included.` : 'OBS is switched off in this profile.';
@@ -330,7 +330,7 @@ export function applyHotkeys() {
     status.method = 'none';
     status.failed = [];
     status.note =
-      'Global hotkeys on Mac and Linux need the zerozero.bot desktop app. Started with npm start, they are saved but not active.';
+      'Global hotkeys need the desktop app on macOS and Linux. Your shortcuts are saved.';
   }
   publish();
 }

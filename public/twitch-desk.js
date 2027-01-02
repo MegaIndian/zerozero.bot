@@ -23,13 +23,9 @@
     <p id="td-note" role="status"></p>
     <section id="td-list"></section>
     <section id="td-access" hidden>
-      <h3>Connect your Twitch account</h3>
-      <p>Use the broadcaster or a moderator account. Twitch will ask to change chat settings and review held messages.</p>
-      <label><input id="td-whispers" type="checkbox"> Also read incoming whispers on this account</label>
-      <label><input id="td-clips" type="checkbox"> Also allow creating public Twitch clips</label>
+      <h3>Twitch permissions</h3><p>Choose access for chat modes, AutoMod, whispers, clips and the Viewer list in one place.</p>
       <p>Only new messages are available. The desk holds up to 100 per inbox in memory until you switch profiles or reconnect. Whispers never go to overlays, chat history or AI.</p>
-      <button id="td-connect" class="primary">Connect Twitch</button>
-      <p id="td-code" hidden>Approve <strong></strong> at <a href="https://www.twitch.tv/activate" rel="noopener noreferrer" target="_blank">twitch.tv/activate</a>.</p>
+      <button id="td-connect" class="primary">Review Twitch permissions</button>
     </section>
     <div class="td-actions"><button id="td-refresh">Refresh</button>
       <button id="td-clear" hidden>Clear local inbox</button></div>`;
@@ -47,8 +43,6 @@
     clearTimeout(timer);
     fingerprint = '';
     list.replaceChildren();
-    find('#td-code').hidden = true;
-    find('#td-code strong').textContent = '';
     find('#td-clear').hidden = true;
     note.textContent = '';
     connect.disabled = false;
@@ -144,14 +138,6 @@
       connect.disabled = true;
     }
     try {
-      if (action === 'connect') {
-        const data = await request('connect', fields);
-        if (!valid(id)) return;
-        find('#td-code strong').textContent = data.code || '';
-        find('#td-code').hidden = !data.code;
-        note.textContent = data.code ? 'Waiting for Twitch approval.' : 'Try connecting again.';
-        return;
-      }
       const state = await request('status');
       if (!valid(id)) return;
       const changed = session && session !== state.session;
@@ -163,8 +149,6 @@
         return;
       }
       if (tab === 'access') {
-        find('#td-whispers').checked = state.connection.whispers !== 'off';
-        find('#td-clips').checked = state.canClip;
         note.textContent = 'AutoMod · ' + state.connection.review + '   /   Whispers · ' + state.connection.whispers;
         return;
       }
@@ -226,7 +210,7 @@
   dialog.onclose = reset;
   find('#td-refresh').onclick = () => select(tab);
   find('#td-clear').onclick = () => run('clear');
-  connect.onclick = () => run('connect', { whispers: find('#td-whispers').checked, clips: find('#td-clips').checked });
+  connect.onclick = () => window.openTwitchAccess?.(['modes', 'review']);
   function configure(state) {
     if (profile !== state.active) hide();
     profile = state.active;

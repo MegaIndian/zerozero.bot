@@ -176,16 +176,16 @@ class TwitchAccount {
   startLogin = async (extraScopes: readonly string[] = []): Promise<AuthState> => {
     clearTimeout(this.pendingTimer);
     const generation = this.generation;
-    const scopes = [...this.scopes, ...extraScopes].join(' ');
+    const scopes = [...new Set([...this.scopes, ...(this.token?.scopes ?? []), ...extraScopes])].join(' ');
     const { status, data } = await form('/oauth2/device', { client_id: CLIENT_ID, scopes });
     if (generation !== this.generation) return this.state;
     if (status !== 200) {
-      this.setState({ status: 'signed-out', error: data.message || `Twitch answered ${status}` });
+      this.setState({ status: this.token ? 'signed-in' : 'signed-out', login: this.token?.login, error: 'Could not start Twitch sign-in. Try again.' });
       return this.state;
     }
     const deadline = Date.now() + Number(data.expires_in ?? 1800) * 1000;
     let interval = Math.max(Number(data.interval) || 5, 1) * 1000;
-    this.setState({ status: 'pending', userCode: data.user_code, verificationUri: data.verification_uri });
+    this.setState({ status: 'pending' });
 
     const back = (error: string) =>
       this.setState({ status: this.token ? 'signed-in' : 'signed-out', login: this.token?.login, error });
@@ -213,7 +213,9 @@ class TwitchAccount {
       if (r.status === 200 && r.data.access_token) {
         const info = await validate(r.data.access_token);
         if (generation !== this.generation || this.state.status !== 'pending') return;
-        const refusal = info ? this.accept(info.login) : 'Twitch did not accept the sign-in.';
+        const refusal = info ? this.accept(info.login) ||
+          ((this.token?.scopes ?? []).some(scope => !info.scopes?.includes(scope))
+            ? 'Twitch did not return your previous permissions. Your existing connection was kept.' : null) : 'Twitch did not accept the sign-in.';
         if (refusal) {
           await form('/oauth2/revoke', { client_id: CLIENT_ID, token: r.data.access_token }).catch(() => {});
           return back(refusal);
@@ -228,12 +230,13 @@ class TwitchAccount {
       const msg = String(r.data.message ?? '');
       if (msg === 'slow_down') interval += 5000;
       else if (msg && msg !== 'authorization_pending') {
-        return back(msg === 'access_denied' ? 'Sign-in was declined.' : msg);
+        return back(msg === 'access_denied' ? 'Sign-in was declined.' : 'The code expired or could not be approved. Try again.');
       }
       schedule();
     };
     schedule();
-    return this.state;
+    // Only the initiating request receives the activation code. Events and replay stay public.
+    return { ...this.state, userCode: data.user_code, verificationUri: 'https://www.twitch.tv/activate' };
   };
 
   cancelLogin = () => {
@@ -291,19 +294,29 @@ export const signedInUser = main.signedInUser;
 export const onAuthChange = main.onAuthChange;
 export const hasScope = main.hasScope;
 export const initAuth = main.init;
-export const startLogin = () => main.startLogin();
+export const startLogin = (extra: readonly string[] = []) => main.startLogin(extra);
 // Private messages and review permissions are requested only from the explicit
 // Twitch desk connection, never during ordinary login or bot authorization.
 export const DESK_SCOPES = {
   modes: 'moderator:manage:chat_settings',
   review: 'moderator:manage:automod',
   whispers: 'user:read:whispers',
+  chatters: 'moderator:read:chatters',
   clips: 'clips:edit',
 };
-export const startDeskLogin = (whispers: boolean, clips: boolean) => main.startLogin([
+export const MANAGE_REWARDS = 'channel:manage:redemptions';
+export const startPointsLogin = () => main.startLogin([
+  MANAGE_REWARDS, ...Object.values(DESK_SCOPES).filter(hasScope),
+]);
+export const startDeskLogin = (whispers: boolean, clips: boolean, _reserved = false, chatters = false) => main.startLogin([
+  ...(hasScope(MANAGE_REWARDS) ? [MANAGE_REWARDS] : []),
   DESK_SCOPES.modes, DESK_SCOPES.review, ...(whispers ? [DESK_SCOPES.whispers] : []),
   ...(clips ? [DESK_SCOPES.clips] : []),
+  ...(chatters ? [DESK_SCOPES.chatters] : []),
 ]);
 export const cancelLogin = main.cancelLogin;
 export const signOut = main.signOut;
 export const helix = main.helix;
+
+main.accept = login => login === bot.signedInUser()?.login ? 'Use the broadcaster account, not the separate bot.' :
+  signedInUser() && login !== signedInUser().login ? 'Reconnect with the same broadcaster account. Disconnect first to switch accounts.' : null;

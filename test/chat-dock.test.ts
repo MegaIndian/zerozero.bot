@@ -57,6 +57,23 @@ test('read-only dock filters private events, respects moderation, syncs appearan
   assert.equal(rows.length,0);
   assert.equal(reloads(),1);
 });
+test('chat-only and arrivals docks filter mixed live traffic and handle removals', () => {
+  const chat = mount('?feed=chat-only'), arrivals = mount('?feed=arrivals');
+  for (const dock of [chat,arrivals]) {
+    dock.send(msg);
+    dock.send(event);
+    dock.send({...event,id:'2',kind:'raid'});
+    dock.send({...event,id:'3',kind:'timeout'});
+  }
+  assert.equal(chat.rows.length,1);
+  assert.equal(chat.rows[0].dataset.id,'1');
+  assert.deepEqual(arrivals.rows.map((row:any)=>row.children.at(-1).textContent),['Followed','Raid']);
+  arrivals.send({...event,offStream:true});
+  assert.equal(arrivals.rows.length,1);
+  chat.send({type:'moderation',platform:'twitch',action:'delete',messageId:'1'});
+  assert.equal(chat.rows.length,0);
+});
+
 test('events-only dock never renders chat, recipient details or private ban reasons', () => {
   const {send,rows} = mount('?feed=events');
   send(msg);

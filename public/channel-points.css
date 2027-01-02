@@ -1,0 +1,7 @@
+#channel-points form { display: grid; gap: 12px; margin: 12px 0; }
+#channel-points input:not([type=checkbox]) { display: block; width: 100%; margin-top: 4px; box-sizing: border-box; }
+#channel-points .cp-fields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); }
+#channel-points details { padding: 12px 0; border-top: 1px solid var(--line, #8885); }
+#channel-points summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+#cp-owner { margin-left: 8px; }
+#cp-feedback:empty { display: none; }

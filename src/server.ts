@@ -1,3 +1,5 @@
+import { viewerList } from './viewer-list.ts';
+import { allTime } from './all-time.ts';
 import { superviseListener } from './listener-supervisor.ts';
 // Local server: serves the chat screen and streams chat to it.
 // Listens on 127.0.0.1 only, so nothing outside this computer can reach it.
@@ -31,6 +33,7 @@ import {
   deleteProfile,
   isFeatureId,
   listProfiles,
+  profileDir,
   setActive,
   startProfileFromArgs,
   updateProfile,
@@ -39,13 +42,15 @@ import {
 import { resetChangeLog } from './ai-build.ts';
 import { pluginStore } from './plugins.ts';
 import { twitchAvatars } from './twitch-badges.ts';
-import { liveStream, normalizeTwitchChannel, startTwitch } from './twitch.ts';
+import { chatChannel, liveStream, normalizeTwitchChannel, startTwitch } from './twitch.ts';
 import { startYouTube } from './youtube.ts';
 import type { BotEvent, ChatSource, Platform, StatusEvent, ViewersEvent } from './types.ts';
-import { authState, bot, cancelLogin, hasScope, initAuth, onAuthChange, signedInUser, signOut, startLogin } from './twitch-auth.ts';
+import { channelPoints } from './channel-points.ts';
+import { MANAGE_REWARDS, DESK_SCOPES, SCOPES, authState, bot, cancelLogin, hasScope, initAuth, onAuthChange, signedInUser, signOut, startLogin } from './twitch-auth.ts';
 import { handleAiRoutes } from './ai-routes.ts';
 import { aiSettings, speechScope, initAi, loadAiSettings, restoreCodex, onChat } from './ask.ts';
-import { logChat, recentByUser } from './chat-log.ts';
+import { openRecent } from './recent-chat.ts';
+import { logChat, flushChat, recentByUser } from './chat-log.ts';
 import { chatSend } from './chat-send.ts';
 import { chatEmotes } from './chat-emotes.ts';
 import { startExtraChat } from './extra-chat.ts';
@@ -57,8 +62,11 @@ import { bridgeMessage, dockEvent, eventHub, soundBank, templates } from './stud
 import { createTipFeeds } from './tip-feeds.ts';
 import { stageBroadcast, alertsPaused, controlAlerts } from './onstream.ts';
 import { obsHealth } from './obs.ts';
+import { checkRecovery, recoverImport } from './migration-store.ts';
+import { migration } from './migration.ts';
 import { createAutomations, automationSchema } from './automations.ts';
 import { creatorStatus, createWithAI } from './chat-creator.ts';
+import { setupStatus, channelPlan, manage } from './ai-setup.ts';
 import { setAutomationApi } from './mcp.ts';
 import { findBanned } from './banned-words.ts';
 import { setLiveSource, liveNow } from './stats.ts';
@@ -87,11 +95,11 @@ import {
   reloadCommands,
 } from './commands.ts';
 import { handleControls } from './controls-routes.ts';
-import { initYouTubeAuth, youtubeAuthState } from './google-auth.ts';
+import { initYouTubeAuth, youtubeAuthState, signedInYouTubeId } from './google-auth.ts';
 import { currentPolls, initStreamControls } from './stream-controls.ts';
 import { deleteTimer, flushTimers, initTimers, noteChat, listTimers, postNow, reloadTimers, TIMER_LIMITS, timerState, upsertTimer } from './timers.ts';
 import { initModeration, moderate, moderationState } from './moderation.ts';
-import { ACTIVITY_KINDS, initActivity, loadActivity, summarize } from './activity.ts';
+import { ACTIVITY_KINDS, flushActivity, initActivity, loadActivity, summarize } from './activity.ts';
 import { FEED_SCOPES, feedState, startTwitchEvents } from './twitch-eventsub.ts';
 import {
   handleChatForTts,
@@ -128,9 +136,10 @@ import {
 import { setSpeechChannels } from './speech-source.ts';
 import { streamGate, watchOutput } from './stream-gate.ts';
 import { codex } from './codex.ts';
+import { rotatingWords } from './rotating-words.ts';
 import { forbiddenChallenge, type ForbiddenEvent } from './forbidden.ts';
 import { restrictVoice, voiceArmed, listenerSettings, confirmSpeech, setSpeechScope, initVoice, listening, onVoice, speechHidden, reloadVoice, voiceState, voiceSwitched } from './voice.ts';
-import { stopAttempt, actionsState, hearForActions, initVoiceActions, reloadVoiceActions, voiceActionsSwitched } from './voice-actions.ts';
+import { voiceCommandPhrases, stopAttempt, actionsState, hearForActions, initVoiceActions, reloadVoiceActions, voiceActionsSwitched } from './voice-actions.ts';
 import { initMinecraft, reloadMinecraft } from './minecraft.ts';
 import { handleVoiceRoutes } from './voice-routes.ts';
 import {
@@ -151,8 +160,9 @@ import { addChat, chatsState, initChats, inOrder, reloadChats, removeChat, remov
 import { PEOPLE_LIMITS, buttonAudio, addNote, deleteButton, initPeople, pastRemovals, peopleState, pressButton, reloadButtons, removeNote, upsertButton } from './people.ts';
 import { BANNED_LIMITS, activityBanned, bannedSettings, handleListCommand, initBanned, maskText, reloadBanned, saveBanned, screen, tryText } from './banned-words.ts';
 import { historyCsv, historyInfo, historyMonth, historyRange, type ExportKind } from './history.ts';
+import { titleLink } from './title-link.ts';
 import { startTitleRecorder } from './stream-info-log.ts';
-import { KEEP_OPTIONS, previewPrune, removeRange, setRetention, startRetention, type Keep } from './retention.ts';
+import { KEEP_OPTIONS, cutoffFor, currentRetention, locked, previewPrune, removeRange, setRetention, startRetention, type Keep } from './retention.ts';
 
 /** Set by the desktop app (desktop/main.mjs) so the chat screen can offer updates. */
 type UpdateHook = {
@@ -181,11 +191,45 @@ const lastStatus: Partial<Record<Platform, StatusEvent>> = {};
 const lastViewers: Partial<Record<Platform, ViewersEvent>> = {};
 let sources: ChatSource[] = [];
 await moveOldDataDir();
+for (const { id } of listProfiles()) {
+  try { recoverImport(profileDir(id), id); }
+  catch (err) { console.error((err as Error).message); }
+}
 await migrateStreamDeck();
 // Before anything below reads or changes the settings.
 if (process.versions.electron) backupBeforeBeta(onBeta());
 startProfileFromArgs();
+checkRecovery(profileDataDir());
 let settings: Settings = await loadSettings();
+let twitchChoice = settings.twitchChannel;
+let recentChat = await openRecent(profileDataDir(), { root: dataDir(), profile: activeProfile().id });
+let checkingTwitch: Promise<void> | undefined;
+const chatClients = new Set<ServerResponse>();
+function effectiveTwitch() {
+  const auth = authState();
+  return chatChannel(twitchChoice, auth.status === 'signed-in' ? auth.login : undefined);
+}
+
+// A sign-in can finish after the initial event stream has opened. Only the
+// interactive desk and chat pop-out receive retained rows, never the overlay.
+async function refreshChatClients() {
+  if (!chatClients.size) return;
+  const config = settings, owner = recentChat, recipients = [...chatClients];
+  for (const res of recipients) res.write('data: ' + JSON.stringify({type:'chat-settings', settings:config}) + '\n\n');
+  if (!aiSettings().saveChat) return;
+  const rows = await owner.restore(config);
+  if (changingProfile || !loadedProfile || settings !== config || owner !== recentChat || !aiSettings().saveChat) return;
+  for (const res of recipients) if (chatClients.has(res)) writeRecent(res, rows);
+}
+
+function writeRecent(res:ServerResponse, rows:Awaited<ReturnType<typeof recentChat.restore>>) {
+  const present = new Set(history.flatMap(e => e.type === 'chat' ? [e.platform + ':' + e.id] : []));
+  for (const row of rows) {
+    if (present.has(row.platform + ':' + row.id)) continue;
+    const checked = screen(row, row.platform === 'twitch' || row.platform === 'youtube');
+    if (!checked.quiet) res.write('data: ' + JSON.stringify({type:'recent-chat', message:checked.message}) + '\n\n');
+  }
+}
 await loadFeatureChoices();
 let lastPredictionEvent: BotEvent | null = null;
 
@@ -204,15 +248,54 @@ function sendToPages(event: BotEvent) {
 }
 
 let changingProfile = false;
+const twitchChoices: Record<string, string> = {...DESK_SCOPES, rewards: MANAGE_REWARDS};
+function availableTwitchChoices() {
+  return Object.keys(twitchChoices).filter(k => k === 'rewards' ? featureOn('channelPoints') :
+    featureOn('twitchDesk') && (k !== 'chatters' || featureOn('viewerList')));
+}
+function twitchAccess() {
+  const account = signedInUser()?.login || '';
+  return {account, profile:loadedProfile, channel:normalizeTwitchChannel(settings.twitchChannel),
+    status:authState().status, error:authState().error, base:SCOPES.every(hasScope),
+    allowed:availableTwitchChoices(), granted:Object.keys(twitchChoices).filter(k=>hasScope(twitchChoices[k]))};
+}
+let twitchStarting = false;
+async function chooseTwitchAccess(body: {profile:string; account:string; channel:string; choices:string[]; reconnect?:boolean}) {
+  const now = twitchAccess();
+  if (!loadedProfile || changingProfile || body.profile !== now.profile || body.account !== now.account ||
+      body.channel !== now.channel) throw Error('Account or profile changed. Reopen Twitch permissions.');
+  if (!Array.isArray(body.choices) || body.choices.some(k=>!now.allowed.includes(k)))
+    throw Error('Check the enabled features before connecting.');
+  if (twitchStarting || now.status==='pending') throw Error('A sign-in is already in progress. Finish it or cancel first.');
+  if (now.account && now.base && body.choices.every(k=>now.granted.includes(k)) && body.reconnect!==true)
+    return {status:'signed-in',login:now.account};
+  twitchStarting=true;
+  try { return await startLogin(body.choices.map(k=>twitchChoices[k])); }
+  finally { twitchStarting=false; }
+}
 let loadedProfile: string | null = activeProfile().id;
+let sourceSettings: Settings | undefined;
+const linkTitles = titleLink(() => ({
+  profile: changingProfile ? null : loadedProfile,
+  enabled: !changingProfile && !!loadedProfile && featureOn('controls') && featureOn('titleLink'),
+  settings, chat: sourceSettings === settings ? lastStatus.youtube : undefined,
+}));
 // Live desktop clients only. Never put challenge hits in history, the dock or the event API.
 function publishForbidden(event: ForbiddenEvent) {
   const data = 'data: ' + JSON.stringify(event) + '\n\n';
   for (const client of clients) client.write(data);
 }
 const loadForbidden = () => forbiddenChallenge(profileDataDir(),
-  () => !changingProfile && !!loadedProfile && featureOn('forbidden') && listening(), publishForbidden);
+  () => !changingProfile && !!loadedProfile && featureOn('forbidden') && !speechHidden() && listening(), publishForbidden);
 let forbidden = loadForbidden();
+const loadRotation = () => rotatingWords(profileDataDir(),
+  () => !changingProfile && !!loadedProfile && featureOn('rotatingWords') && featureOn('voice') &&
+    !speechHidden() && listening() && !forbidden.state().running, publishForbidden, voiceCommandPhrases);
+let rotation = loadRotation();
+function challengeState() {
+  rotation.check();
+  return rotation.state().running ? rotation.state() : forbidden.state();
+}
 let plugins = pluginStore(profileDataDir(), loadedProfile);
 setPluginCommands(() => featureOn('plugins') ? plugins.commands() : []);
 const hub = eventHub();
@@ -245,6 +328,7 @@ function loadActions() {
     cue => { if (id === loadedProfile && featureOn('automations')) cueStage(cue); });
 }
 let actions = loadActions();
+
 const feeds = createTipFeeds((event,profile) => {
   if (!changingProfile && profile === loadedProfile && featureOn('tipFeeds') && featureOn('automations'))
     actions.trigger({...event,user:maskText(event.user),message:maskText(event.message)});
@@ -303,7 +387,7 @@ const decks = createDecks(deckControls, async key => {
     const record = await actions.run(id);
     if (record.status !== 'completed') throw new Error('Action did not complete.');
   }
-},pairedControls);
+},pairedControls,undefined,profileDataDir);
 process.once('exit', () => { feeds.stop(); decks.stop(); actions.stop(); });
 async function automationApi(op:string, input:any) {
   if (!loadedProfile || changingProfile || !featureOn('automations')) throw new Error('Enable Automations in this profile.');
@@ -328,15 +412,47 @@ export function workspaceDirectory() {
   return !changingProfile && loadedProfile && featureOn('workspaces') ? profileDataDir() : null;
 }
 
-function emit(event: BotEvent) {
-  if (event.type === 'voice') forbidden.check();
+let savingChannels = false;
+const pendingAccounts = new Set<'auth' | 'youtube-auth'>();
+function connectSignedInChannel(platform: 'auth' | 'youtube-auth') {
+  if (savingChannels) { pendingAccounts.add(platform); return; }
+  if (changingProfile || !loadedProfile) return;
+  if (platform === 'auth') {
+    const twitchChannel = effectiveTwitch();
+    if (settings.twitchChannel === twitchChannel) return;
+    settings = { ...settings, twitchChannel };
+    resetSpotlight();
+    for (let i = history.length - 1; i >= 0; i--) {
+      const event = history[i];
+      if ('platform' in event && event.platform === 'twitch') history.splice(i, 1);
+    }
+  } else {
+    const channel = signedInYouTubeId();
+    if (!channel || settings.youtubeChannel?.trim()) return;
+    settings = { ...settings, youtubeChannel: 'https://www.youtube.com/channel/' + channel };
+  }
+  gate.reset();
+  restartSources();
+  void refreshChatClients();
+  if (platform === 'youtube-auth') saveSettings({ ...settings, twitchChannel: twitchChoice }).catch(() => console.error('Could not persist connected channel.'));
+}
+
+function emit(event: BotEvent, login?: string) {
+  if ((event.type === 'auth' && event.status !== 'pending') || (event.type === 'youtube-auth' && event.status === 'signed-in'))
+    connectSignedInChannel(event.type);
+  if (event.type === 'voice') { forbidden.check(); rotation.check(); }
   if (event.type === 'chat' && !loadedProfile) return;
   // Banned words (banned-words.ts): saved chat keeps the original; everything shown, read out
   // or acted on gets the screened copy. `quiet` = it must not set off anything in the app.
   let quiet = false;
   let screenedOut = false;
   if (event.type === 'chat') {
-    if (!event.otherChannel && aiSettings().saveChat) logChat(event);
+    if (!changingProfile && !event.otherChannel && aiSettings().saveChat) {
+      const channel = normalizeTwitchChannel(settings.twitchChannel);
+      logChat(event, event.platform === 'twitch' && channel && loadedProfile
+        ? { profile: loadedProfile, channel, login } : undefined);
+    }
+
     const readOnly = event.otherChannel || event.platform === 'kick' || event.platform === 'tiktok';
     if (!readOnly) handleListCommand(event).catch((err) => console.error('Banned words:', (err as Error).message));
     const screened = screen(event, !readOnly);
@@ -356,7 +472,13 @@ function emit(event: BotEvent) {
     screenedOut = true;
     event = { ...event, offStream: true } as BotEvent; // the app still shows who it was
   }
-  if (event.type === 'chat' || event.type === 'moderation') trackSpotlight(event);
+  if (event.type === 'chat' || event.type === 'moderation') {
+    trackSpotlight(event);
+    if (!changingProfile && loadedProfile && (event.type === 'moderation' || aiSettings().saveChat))
+      recentChat.track(event, settings);
+  }
+  if (event.type === 'auth' || event.type === 'youtube-auth' || (event.type === 'status' && event.platform === 'youtube'))
+    linkTitles.reset();
   if (event.type === 'status') lastStatus[event.platform] = event;
   else if (event.type === 'viewers') lastViewers[event.platform] = event;
   else if (event.type === 'prediction') lastPredictionEvent = event;
@@ -429,33 +551,72 @@ function emit(event: BotEvent) {
   if (event.type === 'chat' && !quiet && featureOn('tts')) handleChatForTts(event);
 }
 
+let audience: ReturnType<typeof viewerList> | undefined;
+let audienceChannel = '';
+function historyChanged() {
+  resetAudience();
+  sendToPages({ type: 'history-changed' } as unknown as BotEvent);
+}
+function resetAudience() {
+  audience?.stop();
+  audience = undefined;
+}
+function currentAudience() {
+  if (changingProfile || !loadedProfile || !featureOn('viewerList')) return;
+  const config = settings, index = recentChat;
+  const channel = normalizeTwitchChannel(config.twitchChannel);
+  if (audienceChannel !== channel) resetAudience();
+  audienceChannel = channel;
+  return audience ??= viewerList(dataDir(), loadedProfile, audienceChannel,
+    () => aiSettings().saveChat, async () => (await index.restore(config))
+      .filter(m => m.platform === 'twitch')
+      .map(m => ({ login: m.user.toLowerCase(), name: m.user, id: m.id, t: m.time })));
+}
+let points: ReturnType<typeof channelPoints> | undefined;
 function restartSources() {
   for (const s of sources) s.stop();
   for (const p of ['twitch', 'youtube'] as const) emit({ type: 'viewers', platform: p, count: null });
   // A delayed message from the previous channel must not query the new one.
   const current = settings;
-  const fromSource = (event: BotEvent) => { if (current === settings) emit(event); };
-  sources = [startTwitch(settings.twitchChannel, fromSource, {}, confirmSpeech), startYouTube(settings.youtubeChannel, fromSource), ...startExtraChat(settings, fromSource)];
+  sourceSettings = current;
+  const fromSource = (event: BotEvent, login?: string) => { if (current === settings) emit(event, login); };
+  sources = [startTwitch(settings.twitchChannel, fromSource, {}, (stream, checked) => {
+    confirmSpeech(stream, checked);
+    if (current === settings) void points?.observe(stream, checked);
+  }, {
+    confirm(b, at) { if (current === settings) void currentAudience()?.confirm(b, at); },
+    message(m) { if (current === settings) currentAudience()?.message(m); },
+  }), startYouTube(settings.youtubeChannel, fromSource), ...startExtraChat(settings, fromSource)];
   refreshTwitchEvents();
 }
 function refreshTwitchEvents() {
+  const profile = activeProfile().id;
+  const me = signedInUser();
+  const login = normalizeTwitchChannel(settings.twitchChannel);
+  const manager: ReturnType<typeof channelPoints> | undefined = featureOn('channelPoints') && me && me.login === login
+    ? channelPoints(profileDataDir(), me.userId, () => points === manager && !changingProfile &&
+        loadedProfile === profile && featureOn('channelPoints') && signedInUser()?.userId === me.userId &&
+        normalizeTwitchChannel(settings.twitchChannel) === login && hasScope(MANAGE_REWARDS))
+    : undefined;
+  points = manager;
   startTwitchEvents(settings.twitchChannel, emit, featureOn('twitchDesk') ? activeProfile().id : null,
     featureOn('automations') ? reward => {
       if (changingProfile || !loadedProfile || !featureOn('automations')) return;
       actions.trigger(reward,normalizeTwitchChannel(settings.twitchChannel));
       hub.publish(reward);
-    } : undefined);
+    } : undefined, hasScope(MANAGE_REWARDS) ? points : undefined);
 }
-initActivity(emit);
+initActivity(emit, channel => !changingProfile && loadedProfile && channel === normalizeTwitchChannel(settings.twitchChannel) ? loadedProfile : undefined);
 // Follows and ban details need the Twitch sign-in: restart that feed when it changes.
 let lastSignIn = '';
 onAuthChange(() => {
   emit(ttsState() as BotEvent); // the TTS window's reward list needs the sign-in
   const key = [signedInUser()?.login,hasScope(FEED_SCOPES.follows),hasScope(FEED_SCOPES.bans),
     hasScope('moderator:manage:automod'),hasScope('user:read:whispers'),hasScope('moderator:manage:chat_settings'),
-    hasScope('channel:read:redemptions'),hasScope('clips:edit')].join('|');
+    hasScope('channel:read:redemptions'),hasScope(MANAGE_REWARDS),signedInUser()?.userId,hasScope('clips:edit'),hasScope('moderator:read:chatters')].join('|');
   if (key === lastSignIn) return;
   lastSignIn = key;
+  resetAudience();
   refreshTwitchEvents();
 });
 
@@ -510,7 +671,11 @@ setSpeechScope(t => {
 });
 await initMinecraft();
 await initVoiceActions(emit, featureOn);
-onVoice((line, timedMic) => { if (timedMic && !speechHidden()) forbidden.hear(line); });
+onVoice((line, timedMic) => {
+  if (!timedMic || speechHidden()) return;
+  if (forbidden.state().running) forbidden.hear(line);
+  else rotation.hear(line);
+});
 onVoice(hearForActions);
 onVoice(line => { if (!speechHidden()) onVoiceForAuto(line); });
 setLiveSource(() => ({ twitch: lastViewers.twitch?.count ?? null, youtube: lastViewers.youtube?.count ?? null }));
@@ -595,17 +760,22 @@ let profileMutation = false;
 async function switchProfile(target: string | (() => string)): Promise<void> {
     if (loadedProfile === target && activeProfile().id === target) return;
     changingProfile = true;
+    resetAudience();
+    linkTitles.reset();
     stopAttempt();
     gate.reset();
     try {
       await flushTimers();
       await flushCommands();
       const id = typeof target === 'string' ? target : target();
+      checkRecovery(profileDir(id));
       // Validate and persist the switch before tearing down a working session.
       resetSpotlight();
       forbidden.stop();
+      rotation.stop();
       setActive(id);
       forbidden = loadForbidden();
+      rotation = loadRotation();
       feeds.stop();
       decks.stop();
       hub.close();
@@ -614,7 +784,10 @@ async function switchProfile(target: string | (() => string)): Promise<void> {
       actions.stop();
       codex.close();
       loadedProfile = null; // A partial reload must remain retryable, even for the same ID.
+      await recentChat.flush();
+      recentChat = await openRecent(profileDataDir(), { root: dataDir(), profile: activeProfile().id });
       settings = await loadSettings();
+      twitchChoice = settings.twitchChannel;
       await loadFeatureChoices();
       const results = await Promise.allSettled([reloadCommands(), reloadTimers(), loadAiSettings(), reloadOnStream(), reloadTts(), reloadHotkeys(), reloadMicBox(), reloadCounters(), reloadAutoPredictions(), reloadVoice(), reloadVoiceActions(), reloadMinecraft(), reloadButtons(), reloadChats(), reloadBanned()]);
       const failure = results.find((result) => result.status === 'rejected');
@@ -624,6 +797,7 @@ async function switchProfile(target: string | (() => string)): Promise<void> {
       obsProfileChanged();
       resetChangeLog();
       history.length = 0;
+      settings.twitchChannel = effectiveTwitch();
       restartSources();
       loadedProfile = id;
       await syncFeeds();
@@ -632,6 +806,7 @@ async function switchProfile(target: string | (() => string)): Promise<void> {
       publishForbidden(forbidden.state());
     } finally {
       changingProfile = false;
+      if (authState().status !== 'pending') connectSignedInChannel('auth');
     }
 }
 
@@ -643,6 +818,10 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
     return sendJson(res,409,{error:'Wait for the current profile change to finish.'});
   if (path === '/api/profiles/feature' && body?.profile !== undefined && body.profile !== loadedProfile)
     return sendJson(res,409,{error:'Reopen the active profile before changing its features.'});
+  if (path !== '/api/profiles/switch') {
+    try { checkRecovery(profileDataDir()); }
+    catch (err) { return sendJson(res, 409, { error: (err as Error).message }); }
+  }
   profileMutation = true;
   const hadAutomations = featureOn('automations');
   try {
@@ -651,6 +830,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         await switchProfile(String(body.id ?? ''));
         break;
       case '/api/profiles/create': {
+        if (body.copyFrom) checkRecovery(profileDir(String(body.copyFrom)));
         const create = () => createProfile({
           label: String(body.label ?? ''),
           copyFrom: body.copyFrom ? String(body.copyFrom) : undefined,
@@ -674,6 +854,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
         }
         break;
       case '/api/profiles/delete':
+        checkRecovery(profileDir(String(body.id ?? '')));
         return sendJson(res, 200, { keptAt: deleteProfile(String(body.id ?? '')), ...profileState() });
       case '/api/profiles/chat-rate':
         await setChatRate(body.rate);
@@ -681,10 +862,16 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
       case '/api/profiles/feature': {
         const f = String(body.feature ?? '');
         if (!isFeatureId(f) || typeof body.on !== 'boolean') throw new Error('Unknown feature.');
+        if (f === 'titleLink' && body.profile !== loadedProfile) throw new Error('Reopen Stream in this profile.');
         await setFeature(f, body.on);
-        if (f === 'forbidden' || f === 'voice') forbidden.check();
+        if (f === 'viewerList') resetAudience();
+        if (f === 'titleLink' || f === 'controls') {
+          linkTitles.reset();
+          void linkTitles.check();
+        }
+        if (f === 'forbidden' || f === 'voice' || f === 'rotatingWords') challengeState();
         if (f === 'tipFeeds' || f === 'automations') await syncFeeds();
-        if (f === 'twitchDesk' || f === 'automations') refreshTwitchEvents();
+        if (f === 'channelPoints' || f === 'twitchDesk' || f === 'automations') refreshTwitchEvents();
         if (f === 'codex' || f === 'ai') {
           if (body.on) await restoreCodex();
           else codex.close();
@@ -712,6 +899,7 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
       default:
         return sendJson(res, 404, { error: 'Unknown request.' });
     }
+    if (!featureOn('viewerList')) resetAudience();
     if (!featureOn('decks')) decks.stop();
     if (!featureOn('developerEvents')) { hub.close(); bridgeIds.clear(); }
     if (!featureOn('developerEvents') || !featureOn('chatTools')) {
@@ -735,8 +923,10 @@ async function profilesApi(req: IncomingMessage, res: ServerResponse, path: stri
 // Which feature each part of the API belongs to; switched-off features answer 404.
 const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/controls', 'controls'],
+  ['/api/channel-points', 'channelPoints'],
   ['/api/predictions', 'predictions'],
   ['/api/autopredict', 'autoPredictions'],
+  ['/api/rotating-words', 'rotatingWords'],
   ['/api/forbidden', 'forbidden'],
   ['/api/voice', 'voice'],
   ['/api/commands', 'commands'],
@@ -745,6 +935,7 @@ const FEATURE_ROUTES: [string, FeatureId][] = [
   ['/api/people', 'people'],
   ['/api/chats', 'chats'],
   ['/api/banned-words', 'bannedWords'],
+  ['/api/viewer-list', 'viewerList'],
   ['/api/viewers/history', 'viewerGraph'],
   ['/api/ai/', 'ai'],
   ['/api/onstream/', 'onstream'],
@@ -805,6 +996,23 @@ const server = createServer(async (req, res) => {
         context:()=>({profile:!changingProfile && featureOn('kickTools') ? loadedProfile : null,
           channel:settings.kickChannel || '', messages:history.filter(e=>e.type==='chat' && e.platform==='kick'),
           send:featureOn('chatTools')})});
+    }
+    if (url.pathname === '/api/migration') {
+      const read = req.method === 'GET';
+      if (!read && !allowedChange(req)) return sendJson(res, 403, { error: 'Use a local JSON request.' });
+      const owner = actions;
+      let body;
+      if (!read) {
+        try { body = JSON.parse(await readBody(req, 2_000_000)); }
+        catch { return sendJson(res, 400, { error: 'Invalid selection. Preview the export again.' }); }
+      }
+      if (profileMutation || changingProfile || !loadedProfile || owner !== actions || loadedProfile !== activeProfile().id)
+        return sendJson(res, 409, { error: 'The profile changed. Reopen setup.' });
+      try {
+        return sendJson(res, 200, migration(loadedProfile, actions, plugins, body));
+      } catch (err) {
+        return sendJson(res, 409, { error: (err as Error).message });
+      }
     }
     if (url.pathname === '/api/tip-feeds') {
       res.setHeader('Cache-Control','no-store');
@@ -890,6 +1098,7 @@ const server = createServer(async (req, res) => {
       try {
         const body = JSON.parse(await readBody(req));
         if (!loadedProfile || changingProfile || !featureOn('twitchDesk')) return sendJson(res,403,{error:'Enable Twitch moderation and whispers in this profile.'});
+        if (!featureOn('viewerList')) delete body.chatters;
         return sendJson(res,200,await twitchDeskRequest(body,loadedProfile));
       } catch(err) { return sendJson(res,400,{error:(err as Error).message}); }
     }
@@ -904,6 +1113,13 @@ const server = createServer(async (req, res) => {
           if (!featureOn('decks')) throw new Error('Enable Moderator decks in this profile.');
           if (!read && body.profile !== loadedProfile) throw new Error('Reopen Moderator decks.');
           const profile = loadedProfile;
+          if (read && url.searchParams.get('approvals') === '1')
+            return sendJson(res,200,{profile,approvals:decks.pendingApprovals()});
+          if (!read && (body.action === 'history' || body.action === 'retention')) {
+            const history = decks.history();
+            const result = body.action === 'history' ? history.query(body) : history.setRetention(body);
+            return sendJson(res,200,{profile,...result});
+          }
           const save = !read && ['saveTemplate','removeTemplate'].includes(body.action);
           // A broken optional catalog must never prevent revocation or stopping the relay.
           const state = read || save ? decks.state() : await decks.update(body);
@@ -1011,7 +1227,16 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (url.pathname === '/events') {
-      if (changingProfile || !loadedProfile) {
+      // Only interactive chat asks for disk history. Never route restored messages
+      // through emit(), commands, speech, game events or OBS browser sources.
+      const owner = recentChat, config = settings;
+      const cursor = req.headers['last-event-id'];
+      const resume = typeof cursor === 'string' && cursor.startsWith(streamPrefix);
+      const restore = url.searchParams.get('recent') === '1' && !resume &&
+        !changingProfile && loadedProfile && aiSettings().saveChat;
+      const savedRows = restore ? await owner.restore(config) : [];
+      if (res.destroyed) return res.end();
+      if (owner !== recentChat || config !== settings || changingProfile || !loadedProfile) {
         res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
         return res.end(': switching profiles\n\n');
       }
@@ -1021,7 +1246,7 @@ const server = createServer(async (req, res) => {
         Connection: 'keep-alive',
       });
       res.write(deskEvent({type:'profile',...profileState(),quiet:true}));
-      res.write('data: ' + JSON.stringify(forbidden.state()) + '\n\n');
+      res.write('data: ' + JSON.stringify(challengeState()) + '\n\n');
       for (const s of Object.values(lastStatus)) res.write(`data: ${JSON.stringify(s)}\n\n`);
       if (loadedProfile && featureOn('chatTools') && dockStyles.has(loadedProfile))
         res.write(`data: ${JSON.stringify(dockStyles.get(loadedProfile))}\n\n`);
@@ -1038,8 +1263,12 @@ const server = createServer(async (req, res) => {
       if (autoOn()) res.write(`data: ${JSON.stringify(autoState())}\n\n`);
       if (lastPredictionEvent) res.write(`data: ${JSON.stringify(lastPredictionEvent)}\n\n`);
       res.write(`data: ${JSON.stringify(chatsState())}\n\n`);
-      const cursor = req.headers['last-event-id'];
-      const after = typeof cursor === 'string' && cursor.startsWith(streamPrefix) ? Number(cursor.slice(streamPrefix.length)) : 0;
+      if (url.searchParams.get('recent') === '1') {
+        chatClients.add(res);
+        res.write('data: ' + JSON.stringify({type:'chat-settings', settings:config}) + '\n\n');
+        if (savedRows.length && aiSettings().saveChat) writeRecent(res, savedRows);
+      }
+      const after = resume ? Number(cursor.slice(streamPrefix.length)) : 0;
       for (const e of inOrder(history)) {
         if ((sequenceOf(e) ?? 0) > (Number.isSafeInteger(after) ? after : 0)) res.write(deskEvent(e));
       }
@@ -1050,6 +1279,7 @@ const server = createServer(async (req, res) => {
       req.on('close', () => {
         clearInterval(ping);
         clients.delete(res);
+        chatClients.delete(res);
       });
       return;
     }
@@ -1070,9 +1300,29 @@ const server = createServer(async (req, res) => {
       }
     }
 
-    const gate = FEATURE_ROUTES.find(([prefix]) => url.pathname.startsWith(prefix));
-    if (gate && !featureOn(gate[1])) {
-      return sendJson(res, 404, { error: `${FEATURES[gate[1]].label} is switched off in the ${activeProfile().label} profile.` });
+    const routeGate = FEATURE_ROUTES.find(([prefix]) => url.pathname.startsWith(prefix));
+    if (routeGate && !featureOn(routeGate[1])) {
+      return sendJson(res, 404, { error: `${FEATURES[routeGate[1]].label} is switched off in the ${activeProfile().label} profile.` });
+    }
+
+    if (url.pathname === '/api/viewer-list' && req.method === 'GET') {
+      res.setHeader('Cache-Control','no-store');
+      if (!loadedProfile || req.headers['x-desk-profile'] !== encodeURIComponent(loadedProfile))
+        return sendJson(res,409,{error:'Reopen the active profile.'});
+      const list = currentAudience();
+      if (list && url.searchParams.get('all') === '1') {
+        const config = settings, profile = loadedProfile, dir = profileDataDir(), channel = audienceChannel;
+        const save = aiSettings().saveChat, keep = currentRetention();
+        await Promise.all([flushChat(), flushActivity(), recentChat.flush(), locked(async () => {})]);
+        const now = Date.now();
+        const result = await allTime({ dir: dataDir(), profileDir: dir, profile, channel, now, save,
+          cutoff: cutoffFor(keep, now) ?? 0, unassigned: url.searchParams.get('unassigned') === '1' });
+        if (changingProfile || profile !== loadedProfile || config !== settings || list !== audience ||
+            !featureOn('viewerList') || keep !== currentRetention() || save !== aiSettings().saveChat)
+          return sendJson(res, 409, { error: 'History changed. Reopen the viewer list.' });
+        return sendJson(res, 200, result);
+      }
+      return list ? sendJson(res, 200, list.read()) : sendJson(res, 409, { error: 'Profile changing.' });
     }
 
     if (url.pathname === '/api/activity' && req.method === 'GET') {
@@ -1104,7 +1354,7 @@ const server = createServer(async (req, res) => {
         if (req.method === 'POST') {
           if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
           const body = JSON.parse((await readBody(req)) || '{}');
-          return sendJson(res, 200, await setRetention(body.keep));
+          try { return sendJson(res, 200, await setRetention(body.keep)); } finally { historyChanged(); }
         }
       } catch (err) {
         return sendJson(res, 400, { error: (err as Error).message });
@@ -1121,7 +1371,7 @@ const server = createServer(async (req, res) => {
         if (req.method === 'POST') {
           if (!allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
           const body = JSON.parse((await readBody(req)) || '{}');
-          return sendJson(res, 200, await removeRange(Number(body.from), Number(body.to)));
+          try { return sendJson(res, 200, await removeRange(Number(body.from), Number(body.to))); } finally { historyChanged(); }
         }
       } catch (err) {
         return sendJson(res, 400, { error: (err as Error).message });
@@ -1164,8 +1414,12 @@ const server = createServer(async (req, res) => {
       const body = JSON.parse((await readBody(req)) || '{}');
       try {
         switch (url.pathname) {
+          case '/api/twitch/access':
+            return sendJson(res, 200, twitchAccess());
+          case '/api/twitch/authorize':
+            return sendJson(res, 200, await chooseTwitchAccess(body));
           case '/api/twitch/login':
-            return sendJson(res, 200, await startLogin());
+            return sendJson(res, 409, { error: 'Open Channels → Twitch permissions.' });
           case '/api/twitch/cancel':
             cancelLogin();
             return sendJson(res, 200, authState());
@@ -1204,6 +1458,14 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Unknown request.' });
     }
 
+
+    if (url.pathname === '/api/rotating-words') {
+      if (changingProfile || !loadedProfile) return sendJson(res, 409, { error: 'Profile changing.' });
+      if (req.method !== 'GET') return sendJson(res, 405, { error: 'Use GET.' });
+      res.setHeader('Cache-Control', 'no-store');
+      return sendJson(res, 200, rotation.snapshot());
+    }
+
     if (url.pathname === '/api/forbidden' || url.pathname === '/api/forbidden/overlay') {
       const owner = forbidden;
       if (changingProfile || !loadedProfile) return sendJson(res, 409, { error: 'Wait for the profile change to finish.' });
@@ -1218,8 +1480,14 @@ const server = createServer(async (req, res) => {
       if (changingProfile || !loadedProfile || owner !== forbidden || !featureOn('forbidden') ||
           (body?.profile !== undefined && body.profile !== loadedProfile))
         return sendJson(res, 409, { error: 'Reopen the challenge in the active profile.' });
-      try { return sendJson(res, 200, owner.change(body)); }
+      if (body?.action === 'start' && speechHidden())
+        return sendJson(res, 400, { error: 'End the challenge in Voice triggers first.' });
+      try {
+        if (body?.action === 'start') rotation.stop();
+        return sendJson(res, 200, owner.change(body));
+      }
       catch (err) { return sendJson(res, 400, { error: (err as Error).message }); }
+      finally { rotation.check(); }
     }
 
     if (url.pathname.startsWith('/api/voice')) {
@@ -1230,7 +1498,41 @@ const server = createServer(async (req, res) => {
         if (changingProfile || activeProfile().id !== profile || !featureOn('voice')) throw new Error('Profile changed.');
         return body;
       };
-      if (await handleVoiceRoutes(req, res, url, { allowedChange: allowedChange(req), readBody: readVoiceBody, sendJson })) return;
+      if (await handleVoiceRoutes(req, res, url, {
+        allowedChange: allowedChange(req), readBody: readVoiceBody, sendJson,
+        forbiddenRunning: () => forbidden.state().running,
+      })) return;
+    }
+
+    if (url.pathname === '/api/channel-points') {
+      const read = req.method === 'GET';
+      if (!read && !allowedChange(req)) return sendJson(res, 403, { error: 'Not allowed.' });
+      try {
+        const body = read ? null : JSON.parse(await readBody(req));
+        if (!loadedProfile || changingProfile || !featureOn('channelPoints')) throw new Error('Enable Channel Points in this profile.');
+        const channel = normalizeTwitchChannel(settings.twitchChannel);
+        const owner = signedInUser()?.userId;
+        const manage = !!points && hasScope(MANAGE_REWARDS);
+        const info = { channel, profile: loadedProfile, owner, manage };
+        if (read) {
+          if (!channel) return sendJson(res, 200, { ...info, status: 'Set your Twitch channel in Channels first.' });
+          if (!points || (!manage && !hasScope('channel:read:redemptions')))
+            return sendJson(res, 200, { ...info, status: !signedInUser() ? 'Sign in as the channel owner to see rewards.'
+              : signedInUser()?.login !== channel ? 'Switch to the broadcaster account to manage rewards.'
+              : !manage && !hasScope('channel:read:redemptions') ? 'Signed in, but permission to read rewards is missing.'
+              : 'Reward service unavailable. Refresh to try again.' });
+          try { return sendJson(res, 200, { ...info, ...await points.list(manage) }); }
+          catch (err) { return sendJson(res, 200, { ...info, status: 'Could not load rewards. ' + (err as Error).message }); }
+        }
+        if (!channel || body.profile !== loadedProfile || body.channel !== channel || body.owner !== owner)
+          throw new Error('Profile or channel changed. Refresh Channel Points.');
+        if (body.action === 'connect') throw new Error('Open Channels → Twitch permissions.');
+        if (!points || !manage) throw new Error('Connect as the broadcaster with permission to manage rewards.');
+        if (body.action === 'create') await points.create(body);
+        else if (body.action === 'save') await points.save(body.id, body.rule);
+        else throw new Error('Unknown reward action.');
+        return sendJson(res, 200, { ok: true });
+      } catch (err) { return sendJson(res, 400, { error: (err as Error).message }); }
     }
 
     // AI auto-Predictions: the window's settings and buttons.
@@ -1354,7 +1656,7 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, { ...done, ...peopleState() });
     }
 
-    if (await handleControls(req, res, url, { allowedChange, readBody, sendJson })) return;
+    if (await handleControls(req, res, url, { link: linkTitles, allowedChange, readBody, sendJson })) return;
 
     if (url.pathname === '/api/viewers/history' && req.method === 'GET') {
       const clamp = (v: string | null, min: number, fallback: number) => {
@@ -1458,6 +1760,8 @@ const server = createServer(async (req, res) => {
         if (changingProfile || !loadedProfile) throw new Error('Finish switching profiles first.');
         switch (url.pathname) {
           case '/api/commands/save':
+            if (body.profile !== undefined && body.profile !== loadedProfile)
+              return sendJson(res, 409, { error: 'Profile changed. Reopen Commands and try again.' });
             return sendJson(res, 200, { command: await upsertCommand(body), commands: listCommands() });
           case '/api/commands/delete':
             await deleteCommand(String(body.id ?? ''));
@@ -1526,10 +1830,51 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, await status());
     }
 
+    if (url.pathname === '/api/ai-setup') {
+      const read = req.method === 'GET';
+      if (!read && !allowedChange(req)) return sendJson(res, 403, { error: 'Use a local JSON request.' });
+      const body = read ? null : JSON.parse(await readBody(req));
+      if (profileMutation || changingProfile || !loadedProfile || (!read && body?.profile !== loadedProfile))
+        return sendJson(res, 409, { error: 'Run doctor and check the active profile.' });
+      const profile = loadedProfile;
+      const status = () => setupStatus(profile, settings, lastStatus);
+      if (read) return sendJson(res, 200, status());
+      profileMutation = true;
+      try {
+        if (body.action !== 'setup') return sendJson(res, 200, { profile, ...await manage(body) });
+        if (!featureOn('aiSetup')) return sendJson(res, 403, { error: 'Enable Let local AI tools set up channels in Profile > Features.' });
+        const { next, changed } = channelPlan(settings, body);
+        if (changed.length) {
+          savingChannels = true;
+          try {
+            const choice = changed.includes('twitch') ? next.twitchChannel : twitchChoice;
+            await saveSettings({ ...next, twitchChannel: choice });
+            twitchChoice = choice;
+            settings = next;
+            gate.reset();
+            resetSpotlight();
+            history.length = 0;
+            restartSources();
+            void refreshChatClients();
+          } finally {
+            savingChannels = false;
+            for (const platform of pendingAccounts) connectSignedInChannel(platform);
+            pendingAccounts.clear();
+          }
+        }
+        return sendJson(res, 200, { ...status(), changed });
+      } catch (err) {
+        return sendJson(res, 400, { error: (err as NodeJS.ErrnoException).code ? 'Could not save. Check the app and run doctor.' : (err as Error).message });
+      } finally { profileMutation = false; }
+    }
+
     if (url.pathname === '/api/settings') {
       if (req.method === 'GET') {
+        // Don't prompt for setup while the saved sign-in is still loading.
+        if (url.searchParams.has('startup') && !settings.twitchChannel && checkingTwitch)
+          await Promise.race([checkingTwitch, new Promise(resolve => setTimeout(resolve, 5000))]);
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(settings));
+        res.end(JSON.stringify({ ...settings, automaticTwitch: !twitchChoice.trim() }));
         return;
       }
       if (req.method === 'POST') {
@@ -1538,17 +1883,28 @@ const server = createServer(async (req, res) => {
           return;
         }
         const body = JSON.parse(await readBody(req));
-        settings = {
-          twitchChannel: String(body.twitchChannel ?? '').trim().slice(0, 200),
+        if (profileMutation) return sendJson(res, 409, { error: 'Wait for the current profile change to finish.' });
+        const next = {
+          twitchChannel: String(body.twitchChannel ?? twitchChoice).trim().slice(0, 200),
           youtubeChannel: String(body.youtubeChannel ?? '').trim().slice(0, 300),
           kickChannel: String(body.kickChannel ?? settings.kickChannel ?? '').trim().slice(0, 200),
           tiktokChannel: (body.tiktokChannel ?? settings.tiktokChannel) === 'tikfinity' ? 'tikfinity' : '',
         };
-        gate.reset();
-        await saveSettings(settings);
-        resetSpotlight();
-        history.length = 0;
-        restartSources();
+        profileMutation = savingChannels = true;
+        try {
+          await saveSettings(next);
+          twitchChoice = next.twitchChannel;
+          settings = { ...next, twitchChannel: effectiveTwitch() };
+          gate.reset();
+          resetSpotlight();
+          history.length = 0;
+          restartSources();
+          void refreshChatClients();
+        } finally {
+          profileMutation = savingChannels = false;
+          for (const platform of pendingAccounts) connectSignedInChannel(platform);
+          pendingAccounts.clear();
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(settings));
         return;
@@ -1557,7 +1913,7 @@ const server = createServer(async (req, res) => {
 
     if (await handleObsRoutes(req, res, url, { allowedChange: allowedChange(req), readBody: () => readBody(req), sendJson })) return;
     if (await handleOnStreamRoutes(req, res, url, { allowedChange: allowedChange(req), readBody: () => readBody(req), sendJson })) return;
-    if (await handleAiRoutes(req, res, url, { allowedChange: allowedChange(req), sameOrigin: sameOrigin(req), readBody: () => readBody(req), sendJson })) return;
+    if (await handleAiRoutes(req, res, url, { historyChanged, allowedChange: allowedChange(req), sameOrigin: sameOrigin(req), readBody: () => readBody(req), sendJson })) return;
 
     // Static files from public/
     const file = normalize(join(PUBLIC_DIR, url.pathname === '/' ? 'index.html' : url.pathname));
@@ -1605,6 +1961,7 @@ server.on('error', (err: NodeJS.ErrnoException) => {
   throw err;
 });
 
+await initCommands(emit, () => settings.twitchChannel);
 server.listen(PORT, HOST, () => {
   const link = `http://${HOST}:${PORT}`;
   console.log(`zerozero.bot is running: ${link} (profile: ${activeProfile().label})`);
@@ -1624,14 +1981,15 @@ server.listen(PORT, HOST, () => {
       ? { twitch: lastViewers.twitch?.count, youtube: lastViewers.youtube?.count }
       : null,
   );
+  setInterval(() => void linkTitles.check(), 30_000).unref();
   startTitleRecorder(() => featureOn('history') && lastViewers.twitch?.count != null);
   startRetention().catch((err) => console.error('Could not load the history setting:', (err as Error).message));
-  initCommands(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load commands:', (err as Error).message));
+
   initTts(emit, () => settings.twitchChannel).catch((err) => console.error('Could not load TTS settings:', (err as Error).message));
   initTimers(emit, () => lastViewers.twitch?.count != null, () => !changingProfile && !!loadedProfile && featureOn('commands')).catch((err) =>
     console.error('Could not load timed messages:', (err as Error).message),
   );
-  initAuth(emit).catch((err) => console.error('Twitch sign-in check failed:', (err as Error).message));
+  checkingTwitch = initAuth(emit).catch((err) => console.error('Twitch sign-in check failed:', (err as Error).message));
   bot.init(emit).catch((err) => console.error('Twitch bot sign-in check failed:', (err as Error).message));
   openBrowser(link);
 });

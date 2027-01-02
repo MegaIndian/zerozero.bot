@@ -1,0 +1,27 @@
+#migration { width: min(540px, 94vw); max-height: 90dvh; line-height: 1.5; }
+#migration h2 { font-size: 20px; letter-spacing: -.02em; outline: none; }
+#migration small { color: var(--muted-foreground); display: block; }
+#migration .migration-choice {
+  display: block; width: 100%; height: auto; text-align: left; padding: 16px;
+  margin: 12px 0; border: 1px solid var(--input); white-space: normal;
+  background: var(--background); font-weight: 600; font-size: 15px;
+}
+#migration .migration-choice:hover, #migration .migration-choice:focus-visible {
+  background: var(--hover); border-color: var(--ring);
+}
+#migration span { display: block; font-size: 13px; margin-top: 4px; font-weight: 400; }
+#migration textarea {
+  display: block; resize: vertical; width: 100%; margin-top: 6px; padding: 10px;
+  font: 13px var(--font-mono); color: var(--foreground); background: var(--background);
+  border: 1px solid var(--input); border-radius: 8px;
+}
+#migration .migration-list { max-height: 42dvh; overflow: auto; }
+#migration .migration-item {
+  display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 12px 4px;
+  border-top: 1px solid var(--border); overflow-wrap: anywhere; font-size: 13px;
+}
+#migration label.migration-item { cursor: pointer; color: var(--foreground); }
+#migration .migration-item input { width: auto; margin-top: 3px; accent-color: var(--primary); }
+#migration .migration-item div { min-width: 0; }
+#migration .row { flex-wrap: wrap; margin-top: 16px; }
+#migration p:empty { display: none; }

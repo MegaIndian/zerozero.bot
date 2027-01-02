@@ -91,13 +91,10 @@ export function createTwitchDesk(api = permissions) {
     async function request(body: any, profileId: string) {
       check();
       if (profileId !== profile || body?.profile !== profile) throw new Error('Reopen the Twitch desk for this profile.');
-      if (body.action === 'connect') {
-        const state = await api.startDeskLogin(body.whispers === true, body.clips === true);
-        return { code: state.userCode, error: state.error };
-      }
+      if (body.action === 'connect') throw new Error('Open Channels → Twitch permissions.');
       if (body.action === 'status') return {
         session, account: user?.login, channel, connection: { ...connection },
-        canManage: allowed('modes'), canClip: allowed('clips'), ready: Boolean(broadcaster),
+        canManage: allowed('modes'), canReadChatters: allowed('chatters'), canClip: allowed('clips'), ready: Boolean(broadcaster),
       };
       if (!user || !channel || body.session !== session) throw new Error('Twitch changed. Reopen the Twitch desk.');
       if (body.action === 'whispers' || body.action === 'clear') {

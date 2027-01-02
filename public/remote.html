@@ -1,5 +1,8 @@
 ﻿<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Zero Zero · Moderator deck</title><link rel="stylesheet" href="/remote.css"></head>
-<body><main><small>ZERO ZERO · MODERATOR DECK</small><h1>Pair this device</h1>
+<title>Zero Zero · Shared deck</title><link rel="stylesheet" href="/remote.css"></head>
+<body><main><small>ZERO ZERO · SHARED DECK</small><h1>Pair this device</h1>
 <form><label>One-time code<input inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" required></label>
-<button>Connect</button></form><section></section><p role="status"></p><aside aria-live="polite"></aside></main><script src="/remote.js"></script></body></html>
+<label class="remember"><input type="checkbox" id="remember" autocomplete="off">Remember this device</label>
+<p>Leave this unchecked to use a browser session cookie. Remember this device only on a private browser. Anyone using it can reopen this link while access lasts. Forgetting this device ends this invite for all tabs.</p>
+<button>Connect</button></form><button id="forget" hidden>Forget this device</button><p role="status"></p><section aria-label="Shared controls"></section><aside aria-live="polite"></aside>
+<p>Access ends when the owner revokes it, switches profiles or quits. Internet access also ends if the tunnel stops. Restarting the bot requires a new link.</p></main><script src="/remote.js"></script></body></html>

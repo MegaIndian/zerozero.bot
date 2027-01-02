@@ -32,6 +32,24 @@ public static class WorkspaceWindows {
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr mode);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
 
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int size);
+
+    // These launcher processes exit after handing off. Never use a generic
+    // Chrome window as a fallback, even if it is the only one left.
+    static bool LiveCenter(IntPtr hwnd) {
+        var text = new System.Text.StringBuilder(256);
+        GetWindowText(hwnd, text, text.Capacity);
+        return MatchesCenterTitle(text.ToString());
+    }
+
+    public static bool MatchesCenterTitle(string title) {
+        return System.Text.RegularExpressions.Regex.IsMatch(title,
+            @"\A(?:TikTok )?LIVE Center(?: - Google Chrome)?\z",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
+
     static object Area(Screen s) {
         var a = s.WorkingArea;
         return new { id=s.DeviceName, x=a.X, y=a.Y, width=a.Width, height=a.Height, primary=s.Primary };
@@ -40,26 +58,37 @@ public static class WorkspaceWindows {
     public static object Run(string file, string action, string expected, int x, int y, int width, int height, string state, string display) {
         SetThreadDpiAwarenessContext(new IntPtr(-4));
         var processes = new Dictionary<int,string>();
-        foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(file))) {
+        var name = Path.GetFileNameWithoutExtension(file);
+        bool wave = name.Equals("Elgato Wave Link", StringComparison.OrdinalIgnoreCase);
+        bool center = name.Equals("TikTok LIVE Center", StringComparison.OrdinalIgnoreCase);
+        if ((wave || center) && action=="close") return new { status="blocked" };
+        bool inaccessible = false;
+        foreach (var p in Process.GetProcessesByName(wave ? "Elgato.WaveLink" : center ? "chrome" : name)) {
             using (p) {
                 try {
-                    if (String.Equals(p.MainModule.FileName, file, StringComparison.OrdinalIgnoreCase))
+                    var path = p.MainModule.FileName;
+                    bool matches = wave ? path.EndsWith(@"\Elgato.WaveLink.exe", StringComparison.OrdinalIgnoreCase)
+                        : center ? path.EndsWith(@"\Google\Chrome\Application\chrome.exe", StringComparison.OrdinalIgnoreCase)
+                        : String.Equals(path, file, StringComparison.OrdinalIgnoreCase);
+                    if (matches)
                         processes[p.Id] = p.StartTime.ToFileTimeUtc().ToString();
                 } catch {
-                    if (!p.HasExited) return new { status="blocked" };
+                    if (!p.HasExited) inaccessible = true;
                 }
             }
         }
-        if (processes.Count == 0) return new { status="absent" };
+        if (inaccessible && !center) return new { status="blocked" };
+        if (processes.Count == 0) return new { status=inaccessible?"blocked":"absent" };
         var windows = new List<IntPtr>();
         if (!EnumWindows(delegate(IntPtr h, IntPtr unused) {
             int pid;
             GetWindowThreadProcessId(h, out pid);
-            if (processes.ContainsKey(pid) && IsWindowVisible(h) && GetWindow(h, 4)==IntPtr.Zero &&
-                (GetWindowLong(h,-20) & 0x80)==0) windows.Add(h);
+            if (!processes.ContainsKey(pid) || GetWindow(h, 4)!=IntPtr.Zero || (GetWindowLong(h,-20) & 0x80)!=0 ||
+                !(IsWindowVisible(h) || IsIconic(h))) return true;
+            if (!center || LiveCenter(h)) windows.Add(h);
             return true;
         }, IntPtr.Zero)) throw new Exception();
-        if (windows.Count == 0) return new { status="background" };
+        if (windows.Count == 0) return new { status=center?"noCenter":"background" };
         if (windows.Count != 1) return new { status="ambiguous" };
         var hwnd = windows[0];
         int owner, cloaked;
@@ -70,18 +99,19 @@ public static class WorkspaceWindows {
             if (p.StartTime.ToFileTimeUtc().ToString()!=processes[owner]) throw new Exception();
         }
         var wp = new Placement { length=Marshal.SizeOf(typeof(Placement)) };
-        if (!GetWindowPlacement(hwnd,ref wp)) throw new Exception();
+        if (!GetWindowPlacement(hwnd,ref wp)) return new { status="noBounds" };
         if (action=="inspect") {
             var r = wp.normal;
-            if (r.right<=r.left || r.bottom<=r.top) return new { status="blocked" };
+            if (r.right<=r.left || r.bottom<=r.top || (r.left==-32000 && r.top==-32000))
+                return new { status="noBounds" };
             var s = Screen.FromHandle(hwnd);
             var displays = Array.ConvertAll(Screen.AllScreens, a => Area(a));
             // WINDOWPLACEMENT uses workspace coordinates for non-tool windows.
             var layout = new { area=Area(s), x=r.left+s.WorkingArea.X-s.Bounds.X, y=r.top+s.WorkingArea.Y-s.Bounds.Y,
-                width=r.right-r.left, height=r.bottom-r.top, state=wp.show==3?"maximized":wp.show==2?"minimized":"normal" };
+                width=r.right-r.left, height=r.bottom-r.top, state=IsIconic(hwnd)?"minimized":wp.show==3?"maximized":"normal" };
             return new { status="found", token, pid=owner, layout, displays };
         }
-        if (expected!=token) return new { status="changed" };
+        if (expected!=token || (center && !LiveCenter(hwnd))) return new { status="changed" };
         bool ok;
         if (action=="close") {
             ok = PostMessage(hwnd,0x10,IntPtr.Zero,IntPtr.Zero); // WM_CLOSE, never terminate

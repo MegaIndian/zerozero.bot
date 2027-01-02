@@ -181,3 +181,33 @@ test('a copy that cannot update itself says so instead of checking forever', asy
   await updates.check();
   assert.equal(updates.status().state, 'error');
 });
+
+test('manual downloads require a matching platform and architecture on both channels', async () => {
+  const latest = release('v1.2.0', ['a-linux-x64.AppImage', 'a-mac-x64.dmg']);
+  const beta = release('v1.3.0-beta.1', ['a-linux-arm64.AppImage', 'a-mac-arm64.dmg']);
+  for (const [platform, asset] of [['linux', 'a-linux-arm64.AppImage'], ['darwin', 'a-mac-arm64.dmg']]) {
+    const opened: string[] = [];
+    const updates = createUpdates({ current: '1.1.0', platform, packaged: true, arch: 'arm64', appImage: '',
+      saveChannel: () => {}, fetch: github([beta, latest], latest), openLink: (url: string) => opened.push(url),
+      loadUpdater: () => assert.fail('manual download') });
+    await updates.check();
+    assert.equal(updates.status().state, 'none');
+    await updates.setChannel('beta');
+    assert.equal(updates.install(), false);
+    assert.deepEqual(opened, ['https://example.test/v1.3.0-beta.1/' + asset]);
+  }
+});
+
+test('Linux AppImages use the beta feed for their own architecture', async () => {
+  const all = [release('v1.4.0', ['latest.yml']), release('v1.3.0', ['latest-linux-arm64.yml']),
+    release('v1.2.0', ['latest-linux.yml'])];
+  for (const [arch, version] of [['arm64', '1.3.0'], ['x64', '1.2.0']]) {
+    const updater = new FakeUpdater('1.0.0', '1.4.0');
+    const updates = createUpdates({ current: '1.0.0', packaged: true, platform: 'linux', arch,
+      appImage: '/opt/App.AppImage', savedChannel: 'beta', fetch: github(all), loadUpdater: async () => updater });
+    await updates.check();
+    assert.equal(updates.status().version, version);
+    updater.finish!();
+    assert.equal(updates.status().state, 'ready');
+  }
+});

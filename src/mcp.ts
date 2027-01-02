@@ -9,6 +9,7 @@ import { APP_ONLY_TOOLS, buildTools, CHANGING_TOOLS } from './ai-build.ts';
 import { aiSettings } from './ask.ts';
 import { timeZone } from './stats.ts';
 import { obsTools } from './obs-tools.ts';
+import { counterSummary } from './ai-setup.ts';
 import { featureOn } from './settings.ts';
 
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -39,9 +40,21 @@ const automationTools: AiTool[] = ['schema','list','test','draft','rehearse'].ma
     required:['test','draft'].includes(op) ? ['draft'] : op === 'rehearse' ? ['event'] : []},
   run:args => automationApi(op,args),
 }));
+const listCounters: AiTool = {
+  name: 'list_counters',
+  description: 'Read counter totals and current stream counts without change history or OBS bindings.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  run: async () => ({ counters: counterSummary() }),
+};
+
 function tools(): AiTool[] {
   if (!aiSettings().mcpCanBuild) return AI_TOOLS;
-  return [...AI_TOOLS, ...buildTools(() => 'an AI app (MCP)'), ...(aiSettings().mcpCanControlObs && featureOn('obs') ? obsTools() : []),
+  const commands = featureOn('commands');
+  const builders = buildTools(() => 'an AI app (MCP)').filter(tool =>
+    commands || !['list_commands', 'create_command', 'update_command', 'delete_command',
+      'create_timed_message', 'update_timed_message', 'delete_timed_message'].includes(tool.name));
+  return [...AI_TOOLS, ...builders, ...(aiSettings().mcpCanControlObs && featureOn('obs') ? obsTools() : []),
+    ...(commands && featureOn('counters') ? [listCounters] : []),
     ...(featureOn('automations') ? automationTools : [])];
 }
 
@@ -88,7 +101,7 @@ async function handleOne(req: Request, opts: McpOptions): Promise<object | null>
       });
     case 'tools/call': {
       const name = String(req.params?.name ?? '');
-      if ((APP_ONLY_TOOLS.has(name) || automationTools.some(t => t.name === name)) && opts.forward) return opts.forward(req);
+      if ((APP_ONLY_TOOLS.has(name) || name === listCounters.name || automationTools.some(t => t.name === name)) && opts.forward) return opts.forward(req);
       const { ok: success, text } = await runTool(name, req.params?.arguments ?? {}, tools());
       if (!success && text.startsWith('Unknown tool')) return fail(req.id, -32602, text);
       return ok(req.id, { content: [{ type: 'text', text }], isError: !success });

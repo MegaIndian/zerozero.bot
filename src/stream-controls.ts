@@ -73,7 +73,7 @@ async function youtubeBroadcast(): Promise<{ videoId: string; title: string; liv
   return null;
 }
 
-export async function getStreamInfo(): Promise<StreamInfo> {
+export async function getStreamInfo(includeYouTube = true): Promise<StreamInfo> {
   const info: StreamInfo = {};
   const user = signedInUser();
   if (user) {
@@ -85,7 +85,7 @@ export async function getStreamInfo(): Promise<StreamInfo> {
       info.twitch = { error: twitchFriendly(err) };
     }
   }
-  if (youtubeSignedIn()) {
+  if (includeYouTube && youtubeSignedIn()) {
     try {
       const b = await youtubeBroadcast();
       info.youtube = b ? { title: b.title, videoId: b.videoId, live: b.live } : null;
@@ -102,6 +102,21 @@ export async function searchTwitchCategories(query: string): Promise<{ id: strin
   return (d.data ?? []).map((c: any) => ({ id: c.id, name: c.name }));
 }
 
+// videos.update replaces the writable snippet fields, including tags and languages.
+export function videoTitleBody(id: string, v: any, title: string) {
+  return {
+    id,
+    snippet: {
+      title,
+      categoryId: v.categoryId,
+      description: v.description ?? '',
+      tags: v.tags ?? [],
+      ...(v.defaultLanguage ? { defaultLanguage: v.defaultLanguage } : {}),
+      ...(v.defaultAudioLanguage ? { defaultAudioLanguage: v.defaultAudioLanguage } : {}),
+    },
+  };
+}
+
 export interface TitleChange {
   title: string;
   targets: Target[];
@@ -109,7 +124,7 @@ export interface TitleChange {
 }
 
 /** Changes the title on each chosen platform; reports each result separately. */
-export async function setTitle(change: TitleChange): Promise<Record<Target, string | undefined>> {
+export async function setTitle(change: TitleChange, current = () => true): Promise<Record<Target, string | undefined>> {
   const title = String(change.title ?? '').trim();
   if (!title) throw new Error('Type a title.');
   if (!change.targets?.length) throw new Error('Pick Twitch, YouTube or both.');
@@ -138,17 +153,8 @@ export async function setTitle(change: TitleChange): Promise<Record<Target, stri
       // videos.update clears description and tags unless they are sent back, so send the current ones.
       const v = (await youtube('GET', `/videos?part=snippet&id=${b.videoId}`)).items?.[0]?.snippet;
       if (!v) throw new Error('Could not read the YouTube stream.');
-      await youtube('PUT', '/videos?part=snippet', {
-        id: b.videoId,
-        snippet: {
-          title,
-          categoryId: v.categoryId,
-          description: v.description ?? '',
-          tags: v.tags ?? [],
-          ...(v.defaultLanguage ? { defaultLanguage: v.defaultLanguage } : {}),
-          ...(v.defaultAudioLanguage ? { defaultAudioLanguage: v.defaultAudioLanguage } : {}),
-        },
-      });
+      if (!current()) throw new Error('Channel changed. Reopen Stream.');
+      await youtube('PUT', '/videos?part=snippet', videoTitleBody(b.videoId, v, title), current);
       result.youtube = 'Updated';
     } catch (err) {
       result.youtube = `Not changed: ${err instanceof YouTubeApiError ? youtubeFriendly(err) : (err as Error).message}`;

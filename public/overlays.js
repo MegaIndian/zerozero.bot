@@ -1,9 +1,39 @@
 // The editor saves named looks locally. OBS only needs the copied URL.
-import { DEFAULTS, changePreset, current, linkFor, loadPresets } from './overlay-presets.js';
+import { DEFAULTS, changePreset, current, linkFor, loadLook, loadPresets } from './overlay-presets.js';
 if (new URLSearchParams(location.search).has('embed')) document.body.classList.add('embedded');
 
 const $ = (id) => document.getElementById(id);
-const SIZE = [400, 600];
+const wordDefaults = { width: 660, height: 240, size: 29, text: '#ffffff', accent: '#ff8273' };
+let wordsKey, wordLook = { ...wordDefaults };
+const isWords = () => $('preset').value === 'builtin-words';
+const dimensions = () => isWords() ? [wordLook.width, wordLook.height] : [look.width, look.height];
+function wordLink() {
+  const url = new URL('/rotating-words.html', location.origin);
+  for (const key of Object.keys(wordDefaults)) {
+    if (wordLook[key] !== wordDefaults[key]) url.searchParams.set(key, wordLook[key]);
+  }
+  return url.href;
+}
+function fillWords() {
+  for (const key of Object.keys(wordDefaults)) $('words-' + key).value = wordLook[key];
+  $('words-out').textContent = wordLook.size + 'px';
+}
+function saveWords() {
+  try { localStorage.setItem(wordsKey, JSON.stringify(wordLook)); }
+  catch { warn('Could not save the word overlay on this computer.'); }
+  $('words-out').textContent = wordLook.size + 'px';
+  update();
+}
+for (const key of Object.keys(wordDefaults)) {
+  const input = $('words-' + key);
+  input.oninput = () => {
+    if (!input.validity.valid) return;
+    wordLook[key] = input.type === 'color' ? input.value : input.valueAsNumber;
+    saveWords();
+  };
+  input.onblur = () => { if (!input.validity.valid) input.value = wordLook[key]; };
+}
+$('words-reset').onclick = () => { wordLook = { ...wordDefaults }; fillWords(); saveWords(); };
 let look = { ...DEFAULTS };
 let presets, saved;
 let storageKey = 'osb-overlay-look';
@@ -36,6 +66,11 @@ function showSelection() {
     $('preset').value = presets.active;
     $('remove').disabled = presets.items.length === 1;
   }
+  if (wordsKey) {
+    if (!presets) $('preset').replaceChildren(new Option('Chat', 'chat'));
+    $('preset').add(new Option('Forbidden words', 'builtin-words'));
+    $('presets').hidden = false;
+  }
   fillControls();
   update();
 }
@@ -52,6 +87,7 @@ function cancel() {
 $('cancel').onclick = cancel;
 $('preset').onchange = () => {
   cancel();
+  if (isWords() || !presets) { update(); return; }
   presets.active = $('preset').value;
   look = current(presets).look;
   persist();
@@ -90,12 +126,28 @@ form.onsubmit = event => {
 };
 
 // ---- controls <-> look ----
+const platforms = [...document.querySelectorAll('input[name="platform"]')];
+function syncPlatforms() {
+  const selected = platforms.filter(input => input.checked);
+  for (const input of platforms) input.disabled = input.checked && selected.length === 1;
+  $('all-platforms').disabled = selected.length === platforms.length;
+  return selected.length === platforms.length ? '' : selected.map(input => input.value).join(',');
+}
+$('all-platforms').onclick = () => {
+  for (const input of platforms) input.checked = true;
+  readControls();
+};
 function fillControls() {
+  const selected = look.platforms ? look.platforms.split(',') : null;
+  for (const input of platforms) input.checked = !selected || selected.includes(input.value);
+  syncPlatforms();
   for (const r of document.querySelectorAll('input[name="bg"]')) r.checked = r.value === look.bg;
   $('bg-color').value = look.bgColor;
   $('bg-color').hidden = look.bg !== 'custom';
   $('text').value = look.text;
   $('size').value = look.size;
+  $('width').value = look.width;
+  $('height').value = look.height;
   $('shadow').checked = look.shadow;
   $('viewers').checked = look.viewers;
   const chats = $('chat-pick');
@@ -112,7 +164,13 @@ function fillControls() {
   $('size-out').textContent = `${look.size}px`;
 }
 
-function readControls() {
+function readControls(event) {
+  if (event?.target === $('width') || event?.target === $('height')) {
+    if (!event.target.validity.valid) return;
+    look[event.target.id] = event.target.valueAsNumber;
+    look.dimensionsSet = true;
+  }
+  look.platforms = syncPlatforms();
   look.bg = document.querySelector('input[name="bg"]:checked')?.value ?? 'transparent';
   look.bgColor = $('bg-color').value;
   look.text = $('text').value;
@@ -130,11 +188,16 @@ function readControls() {
 let previewTimer;
 let lastPreview = '';
 function update() {
-  const link = linkFor(look, presets?.active, location.origin);
+  const words = isWords();
+  const SIZE = dimensions();
+  for (const id of ['new', 'duplicate', 'rename', 'remove']) $(id).hidden = words || !presets;
+  const link = words ? wordLink() : linkFor(look, presets?.active, location.origin);
+  $('words-info').hidden = !words;
+  document.querySelector('.settings-col').hidden = words;
   $('link').value = link;
-  $('obs-size').innerHTML = `Width <b>${SIZE[0]}</b> · Height <b>${SIZE[1]}</b> (any size works; chat fills it)`;
+  $('obs-size').textContent = 'OBS size: ' + SIZE.join(' \u00d7 ') + ' px';
   // The preview loads the very same link, plus a few sample messages so it is never empty.
-  const src = `${link}&demo=1`;
+  const src = words ? link : `${link}&demo=1`;
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => {
     if (src !== lastPreview) $('preview').src = lastPreview = src;
@@ -143,8 +206,10 @@ function update() {
 }
 
 function fitPreview() {
-  const [w, h] = SIZE;
-  const scale = Math.min(1, ($('stage').clientWidth - 48) / w, 560 / h);
+  const [w, h] = dimensions();
+  const available = $('stage').clientWidth - 48;
+  if (available <= 0) return;
+  const scale = Math.min(1, available / w, 560 / h);
   const f = $('preview');
   f.style.width = `${w}px`;
   f.style.height = `${h}px`;
@@ -153,6 +218,7 @@ function fitPreview() {
   $('frame-box').style.height = `${h * scale}px`;
 }
 window.addEventListener('resize', fitPreview);
+new ResizeObserver(() => requestAnimationFrame(fitPreview)).observe($('stage'));
 // Browsers paint an opaque backdrop behind an iframe whose colour scheme differs from the page around it,
 // which would hide "transparent". Match the frame to the page it loaded (OBS itself is not affected).
 $('preview').addEventListener('load', () => {
@@ -180,7 +246,7 @@ async function copy(text, button) {
 }
 
 // ---- wiring ----
-const controls = document.querySelectorAll('.settings-col input, .settings-col select, #reset-look, #copy');
+const controls = document.querySelectorAll('.settings-col input, .settings-col select, #reset-look, #copy, #all-platforms');
 for (const control of controls) control.disabled = true;
 for (const el of document.querySelectorAll('.settings-col input, .settings-col select')) el.addEventListener('input', readControls);
 $('backdrop').addEventListener('change', (e) => {
@@ -196,7 +262,9 @@ $('reset-look').addEventListener('click', () => {
   persist(); fillControls(); update();
 });
 $('copy').addEventListener('click', (e) => copy($('link').value, e.currentTarget));
-$('link').addEventListener('focus', (e) => e.target.select());
+for (const input of [$('width'), $('height')]) {
+  input.onblur = () => { if (!input.validity.valid) input.value = look[input.id]; };
+}
 
 // Friends' chats and combined ones (chats.js), when there are any. Yours is the default.
 async function loadChats() {
@@ -210,6 +278,24 @@ async function start() {
     fetch('/api/profiles').then(r => r.ok ? r.json() : null).catch(() => null),
     loadChats(),
   ]);
+  if (profile?.features.some(f => f.id === 'rotatingWords' && f.on)) {
+    wordsKey = 'zzb-words-look:' + profile.active;
+    try {
+      const stored = JSON.parse(localStorage.getItem(wordsKey));
+      for (const key of Object.keys(wordDefaults)) {
+        const value = stored?.[key];
+        if (typeof wordDefaults[key] === 'string' ? /^#[0-9a-f]{6}$/i.test(value) :
+            Number.isInteger(value) && (key === 'size' ? value >= 10 && value <= 64 : value >= 64 && value <= 8192))
+          wordLook[key] = value;
+      }
+    } catch { warn('Using default word overlay settings.'); }
+    fillWords();
+    window.addEventListener('message', e => {
+      if (e.origin !== location.origin || e.source !== $('preview').contentWindow || !isWords() ||
+          e.data?.type !== 'words-status') return;
+      $('word-status').textContent = e.data.running ? 'Listening for words' : 'Waiting for the 00 Bot microphone';
+    });
+  }
   try {
     if (profile?.features.some(f => f.id === 'overlayPresets' && f.on)) {
       storageKey = 'osb-overlay-presets:' + profile.active;
@@ -219,14 +305,14 @@ async function start() {
       $('presets').hidden = false;
       if (saved === null) persist();
     } else {
-      Object.assign(look, JSON.parse(localStorage.getItem(storageKey)));
+      look = loadLook(JSON.parse(localStorage.getItem(storageKey)));
     }
   } catch {
     warn('Could not read saved overlays. Reload to try again. Changes here will not be saved.');
     storageKey = null;
   }
-  showSelection();
   for (const control of controls) control.disabled = false;
+  showSelection();
 }
 
 start();

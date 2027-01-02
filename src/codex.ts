@@ -1,4 +1,6 @@
 // Dedicated, profile-specific ChatGPT session. No inherited CLI profile, credentials or project.
+import { loginUrl } from './chatgpt-login.ts';
+import { cliPath } from './cli-path.ts';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -51,7 +53,8 @@ function codexHome() {
 
 export function codexEnvironment(cwd: string) {
   const env: NodeJS.ProcessEnv = { CODEX_HOME: cwd, HOME: cwd, USERPROFILE: cwd };
-  for (const key of ['PATH', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'LANG']) env[key] = process.env[key];
+  for (const key of ['SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'LANG']) env[key] = process.env[key];
+  env.PATH = cliPath();
   // Linux Secret Service uses the desktop session bus.
   if (process.platform === 'linux') env.DBUS_SESSION_BUS_ADDRESS = process.env.DBUS_SESSION_BUS_ADDRESS;
   return env;
@@ -242,8 +245,10 @@ export class Codex {
     if (await this.status()) return null;
     if (profile !== activeDir() || this.signingOut) throw failure();
     const r = await this.call('account/login/start', { type: 'chatgpt' });
-    if (profile !== activeDir() || this.signingOut || r.type !== 'chatgpt' || typeof r.authUrl !== 'string' || !/^https:\/\/auth\.openai\.com\//.test(r.authUrl)) throw failure();
-    return r.authUrl as string;
+    if (profile !== activeDir() || this.signingOut || r.type !== 'chatgpt') throw failure();
+    const url = loginUrl(r.authUrl);
+    if (!url) throw new Error('Codex returned an unexpected sign-in link. Check your Codex CLI version and try again.');
+    return url;
   }
 
   async json(system: string, data: string, outputSchema: object) {

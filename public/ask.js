@@ -163,7 +163,7 @@
         </fieldset>
         <label>Who can have it build commands from chat<select name="chatBuilders"><option value="streamer">Only me</option><option value="mods">Me and my mods</option><option value="nobody">Nobody (only in this window)</option></select></label>
         <p class="hint">Chat questions cannot control OBS. MCP apps can read stream statistics and saved chat by default.</p>
-        <label class="check"><input type="checkbox" name="mcpCanBuild"> Let local MCP clients build commands, timers, overlays and automation drafts</label>
+        <label class="check"><input type="checkbox" name="mcpCanBuild"> Let local MCP clients build commands, timers, overlays and automation drafts, and read counters. The local CLI can also manage commands and read counters.</label>
         <label class="check"><input type="checkbox" name="mcpCanControlObs"> Also let MCP clients control OBS scenes, sources and mute</label>
         <p class="hint">Answers to YouTube questions show here and on the overlay; posting in YouTube chat isn't supported yet.</p>
         <div class="row"><button class="primary">Save settings</button></div>
@@ -348,22 +348,33 @@
 
   for (const button of dlg.querySelectorAll('[data-auth]')) button.onclick = async () => {
     const link = $('[data-login]');
-    link.hidden = true;
-    link.removeAttribute('href');
-    button.disabled = true;
+    const buttons = dlg.querySelectorAll('[data-auth]');
+    for (const b of buttons) b.disabled = true;
+    if (button.dataset.auth !== 'status') {
+      link.hidden = true;
+      link.removeAttribute('href');
+    }
+    $('[data-auth-status]').textContent = button.dataset.auth === 'login' ? 'Opening ChatGPT sign-in…' : 'Checking sign-in…';
     try {
-      const { authUrl, ...state } = await post('/api/ai/codex', { action: button.dataset.auth });
+      const { authUrl, opened, ...state } = await post('/api/ai/codex', { action: button.dataset.auth });
       render({ ...status, ...state });
       providerForm.provider.value = 'codex';
       showProvider();
       $('details[data-key]').open = true;
-      if (authUrl) {
-        $('[data-auth-status]').textContent = 'Finish in your browser, then click Check sign-in.';
+      if (state.codexReady) {
+        link.hidden = true;
+        link.removeAttribute('href');
+      } else if (authUrl) {
+        $('[data-auth-status]').textContent = opened
+          ? 'Finish in your browser, then click Check sign-in. If needed, open the link above.'
+          : 'Could not open your browser. Use the link above, then click Check sign-in.';
         link.href = authUrl;
         link.hidden = false;
+      } else if (!link.hidden && !state.codexProblem) {
+        $('[data-auth-status]').textContent = 'Still signed out. Finish in your browser or start sign-in again.';
       }
     } catch (err) { $('[data-auth-status]').textContent = err.message; }
-    finally { button.disabled = false; }
+    finally { for (const b of buttons) b.disabled = false; }
   };
   $('.speech-form').onsubmit = async e => {
     e.preventDefault();

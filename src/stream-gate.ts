@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { localObsConnection } from './obs-bindings.ts';
 import { authString } from './obs.ts';
 import type { Settings } from './settings.ts';
 
@@ -39,9 +38,9 @@ export async function youtubeLive(handle: string, tab = 'live') {
 
 // Read-only OBS v5 connection. Never enable OBS control or persist the authentication material.
 export async function watchOutput(report: (active: boolean | null) => void) {
-  const config = JSON.parse(await readFile(join(process.env.APPDATA!, 'obs-studio', 'plugin_config', 'obs-websocket', 'config.json'), 'utf8'));
-  if (!config.server_enabled || !config.auth_required || !Number.isInteger(config.server_port)) throw Error('OBS not configured');
-  const ws = new WebSocket('ws://127.0.0.1:' + config.server_port);
+  const config = await localObsConnection();
+  if (!config) throw Error('OBS not configured');
+  const ws = new WebSocket('ws://127.0.0.1:' + config.port, 'obswebsocket.json');
   let pending = true, closed = false, serial = 0, stopping = false;
   const close = () => {
     if (closed) return;
@@ -62,7 +61,7 @@ export async function watchOutput(report: (active: boolean | null) => void) {
       const { op, d } = JSON.parse(data);
       if (op === 0) {
         const { salt, challenge } = d.authentication;
-        ws.send(JSON.stringify({ op: 1, d: { rpcVersion: 1, eventSubscriptions: 64, authentication: authString(config.server_password, salt, challenge) } }));
+        ws.send(JSON.stringify({ op: 1, d: { rpcVersion: 1, eventSubscriptions: 64, authentication: authString(config.password, salt, challenge) } }));
       } else if (op === 2) poll();
       else if (op === 5 && d.eventType === 'StreamStateChanged') {
         stopping = !['OBS_WEBSOCKET_OUTPUT_STARTED', 'OBS_WEBSOCKET_OUTPUT_RECONNECTED'].includes(d.eventData?.outputState);

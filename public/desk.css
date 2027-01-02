@@ -31,6 +31,7 @@
 .stream-desk #bar { min-height: 56px; height: auto; padding: 10px 18px; border-color: var(--desk-line); flex-wrap: wrap; }
 .stream-desk #bar h1 { font-size: 19px; letter-spacing: -.5px; margin-right: auto; }
 .stream-desk #bar .crumb { display: none; }
+.stream-desk.hide-viewer-counts :is(#desk-viewers, #viewers-total, .pill .viewers) { display: none !important; }
 #desk-viewers { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #desk-viewers::before { content: '●'; color: var(--success); margin-right: 7px; }
 .stream-desk #bar button { padding: 6px 10px; font-size: 13px; }
@@ -164,3 +165,28 @@
 }
 .plugin-card { overflow-wrap: anywhere; }
 .plugin-card div { margin-top: 8px; font-size: 18px; }
+
+.ct-private :is(#open-viewer-list, #viewer-list) { display: none !important; }
+#viewer-list .vl-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+#viewer-list .vl-tabs button { flex: 1 0 auto; }
+#viewer-list [aria-pressed=true] { border-color: var(--primary); background: var(--active); }
+#vl-status, #vl-rows small { font-size: 13px; color: var(--desk-secondary); font-variant-numeric: tabular-nums; }
+#vl-status[data-state=stale], #vl-status[data-state=unavailable] { color: var(--warning); }
+#vl-tools:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#vl-tools select { flex: 1; min-width: 0; }
+#vl-tools label { flex-basis: 100%; margin: 4px 0; }
+#vl-tools input { display: inline-block; width: auto; margin: 0 4px 0 0; vertical-align: middle; }
+#vl-rows .vl-source { color: var(--desk-secondary); font-size: 13px; }
+#viewer-list .vl-filters { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; }
+#viewer-list #vl-hide-bots { display: inline-block; width: auto; margin: 0 4px 0 0; }
+#vl-bot-editor { flex: 1; min-width: 0; }
+#vl-bot-editor summary { cursor: pointer; }
+#vl-bots { width: 100%; box-sizing: border-box; resize: vertical; }
+#vl-rows .vl-bot { margin-left: 6px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 6px; font-size: 12px; font-weight: 600; }
+#vl-summary { margin: 10px 0; }
+#dock > #viewer-list > #vl-rows {
+  list-style: none; padding: 0; margin: 0; overflow-y: auto; flex: 1 1 auto; min-height: 96px;
+}
+#vl-rows li { padding: 10px 0; border-top: 1px solid var(--desk-line); overflow-wrap: anywhere; }
+#vl-rows small { display: block; margin-top: 4px; }
+#vl-more { margin-top: 10px; }

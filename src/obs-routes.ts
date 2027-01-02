@@ -19,9 +19,11 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { featureOn } from './settings.ts';
+import { alertsPaused, stageBroadcast } from './onstream.ts';
 import { baseDir } from './profiles.ts';
 import { deleteSecret, loadProtectedSecret, saveSecret } from './secrets.ts';
-import { connectObs, disconnectObs, obsState, setMute, setSourceVisible, switchScene } from './obs.ts';
+import { connectLocalObs, connectObs, disconnectObs, obsState, setMute, setSourceVisible, switchScene } from './obs.ts';
 import { checkCombo, deleteHotkey, hotkeyStatus, listHotkeys, upsertHotkey } from './hotkeys.ts';
 import { micBox, setMicBox } from './obs-stage.ts';
 
@@ -98,6 +100,11 @@ function sendText(res: ServerResponse, status: number, text: string) {
   res.end(text);
 }
 
+function checkExplosion() {
+  if (!featureOn('explosion') || !featureOn('onstream'))
+    throw new Error('Turn on Stream Deck explosion and On-stream text and alerts in Profile → Features.');
+}
+
 async function deck(req: IncomingMessage, res: ServerResponse, url: URL) {
   // A web page open in a browser sends Sec-Fetch-Site (cross-site, same-site); the Stream Deck,
   // curl and typing the address in yourself send none, or "none".
@@ -113,6 +120,11 @@ async function deck(req: IncomingMessage, res: ServerResponse, url: URL) {
   const q = url.searchParams;
   try {
     switch (action) {
+      case 'explosion':
+        checkExplosion();
+        if (alertsPaused()) throw new Error('Resume alerts to play the explosion.');
+        stageBroadcast({ type: 'explosion', time: Date.now() });
+        return sendText(res, 200, 'Explosion triggered.');
       case 'scene':
         return sendText(res, 200, `Switched to ${await switchScene(q.get('name'))}`);
       case 'mute': {
@@ -126,7 +138,7 @@ async function deck(req: IncomingMessage, res: ServerResponse, url: URL) {
         return sendText(res, 200, `${r.source} ${r.visible ? 'shown' : 'hidden'} in ${r.scene}`);
       }
     }
-    return sendText(res, 404, 'Unknown action. Use scene, mute or source.');
+    return sendText(res, 404, 'Unknown action. Use explosion, scene, mute or source.');
   } catch (err) {
     return sendText(res, 400, (err as Error).message);
   }
@@ -164,6 +176,11 @@ export async function handleObsRoutes(req: IncomingMessage, res: ServerResponse,
   }
   try {
     switch (path) {
+      case '/api/obs/connect-local':
+        if (req.headers.origin !== 'http://' + req.headers.host) throw new Error('Connect from the OBS window.');
+        await connectLocalObs();
+        h.sendJson(res, 200, await apiState());
+        return true;
       case '/api/obs/connect':
         await connectObs({ host: body.host, port: body.port, password: body.password });
         h.sendJson(res, 200, await apiState());
@@ -199,6 +216,12 @@ export async function handleObsRoutes(req: IncomingMessage, res: ServerResponse,
         return true;
       case '/api/obs/deck/link': {
         if (req.headers.origin !== 'http://' + req.headers.host) throw new Error('Copy links from the OBS window.');
+        if (body.action === 'explosion') {
+          checkExplosion();
+          const link = req.headers.origin + '/deck/' + await deckToken('copy') + '/explosion';
+          h.sendJson(res, 200, { link });
+          return true;
+        }
         if (!['scene','mute','source'].includes(body.action) || typeof body.name !== 'string' || !body.name ||
             (body.action === 'source' && (typeof body.scene !== 'string' || !body.scene))) throw new Error('Choose an OBS button.');
         const params = new URLSearchParams({[body.action === 'mute' ? 'input' : 'name']:body.name});

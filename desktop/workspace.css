@@ -33,3 +33,4 @@ footer p { flex: 1; margin: 0; font-size: 13px; }
   main { padding: 15px; }
   .item { flex-basis: 100%; }
 }
+footer[hidden] { display: none; }

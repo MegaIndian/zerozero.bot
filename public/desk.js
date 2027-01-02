@@ -21,6 +21,26 @@
   audience.id = 'desk-viewers';
   audience.hidden = true;
   document.querySelector('#bar h1').after(audience);
+  // Local display preference. Counts keep updating for history and OBS.
+  const viewerToggle = document.createElement('button');
+  viewerToggle.id = 'toggle-viewers';
+  viewerToggle.type = 'button';
+  viewerToggle.setAttribute('aria-controls', 'desk-viewers viewers-total status-twitch status-youtube');
+  audience.after(viewerToggle);
+  const viewerKey = 'zzb.desk.hideViewerCounts';
+  function showCounts(hidden) {
+    document.body.classList.toggle('hide-viewer-counts', hidden);
+    viewerToggle.textContent = hidden ? 'Show viewers' : 'Hide viewers';
+    viewerToggle.title = (hidden ? 'Show' : 'Hide') + ' viewer counts in this window';
+  }
+  let hiddenCounts = false;
+  try { hiddenCounts = localStorage.getItem(viewerKey) === '1'; } catch {}
+  showCounts(hiddenCounts);
+  viewerToggle.onclick = () => {
+    const hidden = !document.body.classList.contains('hide-viewer-counts');
+    showCounts(hidden);
+    try { localStorage.setItem(viewerKey, hidden ? '1' : '0'); } catch {}
+  };
   const counts = new Map();
   window.addEventListener('zzb-event', ({ detail: ev }) => {
     if (ev.type !== 'viewers') return;
@@ -108,6 +128,7 @@
     ['controls', 'M3 5h18v13H3z M9 21h6 M10 9l5 3-5 3z'],
     ['predictions', 'M4 20V9m8 11V4m8 16v-7'],
     ['auto-predictions', 'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'],
+    ['viewer-list', 'M3 5h18v14H3z M7 9h1m4 0h5M7 15h1m4 0h5'],
     ['graph', 'M3 3v17h18M6 15l5-6 4 3 6-8'],
     ['history', 'M3 5v6h6 M3 11a9 9 0 1 1 2 7 M12 7v5l4 2'],
     ['commands', 'M5 6l6 6-6 6m8 0h7'],
@@ -125,6 +146,7 @@
     ['onstream', 'M5 17h14l-2-4V9a5 5 0 1 0-10 0v4z M10 20h4'],
     ['overlays', 'M2 4h14v12H2z M16 9h6v12H8v-5'],
     ['rehearsal', 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M10 8l6 4-6 4z'],
+    ['obs-docks', 'M3 4h18v16H3z M3 9h18 M13 9v11'],
     ['popouts', 'M10 4H4v16h16v-6M13 3h8v8M21 3L10 14'],
     ['settings', 'M3 7h18M3 17h18M8 4v6m8 4v6'],
   ];

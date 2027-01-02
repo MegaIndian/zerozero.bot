@@ -70,6 +70,7 @@ export const PROFILE_FILES = [
   'hotkeys.json',
   'obs-stage.json',
   'counters.json',
+  'channel-points.json',
   'auto-predictions.json',
   'chat-buttons.json',
   'chat-sounds',
@@ -77,6 +78,8 @@ export const PROFILE_FILES = [
   'banned-words.json',
   'voice.json',
   'forbidden.json',
+  'rotating-words.json',
+  'protected-commands.json',
   'voice-actions.json',
   'voice-triggers.json',
   'minecraft.json',
@@ -178,15 +181,19 @@ export function createProfile(opts: { label: string; copyFrom?: string; newFeatu
       const src = join(profileDir(from.id), f);
       if (!existsSync(src)) continue;
       const dest = join(dir, f);
-      if (f === 'voice.json') {
-        // A copied profile needs its own performance opt-in.
-        let voice;
-        try { voice = JSON.parse(readFileSync(src, 'utf8')); }
+      // Keep preferences, but require fresh consent in the new profile.
+      const reset = f === 'voice.json' ? { useMoonshineSmall: false }
+        : f === 'features.json' ? { aiSetup: false, titleLink: false }
+        : f === 'ai-settings.json' ? { mcpCanBuild: false, mcpCanControlObs: false }
+        : null;
+      if (reset) {
+        let saved;
+        try { saved = JSON.parse(readFileSync(src, 'utf8')); }
         catch (err) {
-          if (err instanceof SyntaxError) continue; // Voice also defaults to off for unreadable JSON.
+          if (err instanceof SyntaxError) continue;
           throw err;
         }
-        writeFileSync(dest, JSON.stringify({ ...voice, useMoonshineSmall: false }, null, 2));
+        writeFileSync(dest, JSON.stringify({ ...saved, ...reset }, null, 2));
       } else cpSync(src, dest, { recursive: f === 'chat-sounds' });
     }
   }
@@ -311,22 +318,29 @@ export const FEATURES = {
   chatTools: { label: 'Advanced chat tools', stage: 'new' },
   plugins: { label: 'Plugins', stage: 'new' },
   overlayPresets: { label: 'Multiple chat overlays', stage: 'new' },
-  workspaces: { label: 'Stream Workspaces (Windows desktop)', stage: 'new' },
+  workspaces: { label: 'Stream Workspaces (desktop)', stage: 'new' },
+  titleLink: { label: 'Copy Twitch titles to this profile’s live YouTube video (requires Stream)', stage: 'new' },
   controls: { label: 'Stream window (titles and polls)', stage: 'ready' },
+  channelPoints: { label: 'Twitch Channel Points', stage: 'new' },
   predictions: { label: 'Twitch Predictions', stage: 'ready' },
   commands: { label: 'Chat commands and timed messages', stage: 'ready' },
+  viewerList: { label: 'Private Twitch viewer list and All time history', stage: 'new' },
   viewerGraph: { label: 'Viewer graph', stage: 'ready' },
   codex: { label: 'ChatGPT through Codex', stage: 'new' },
   streamQuestions: { label: 'Twitch transcript questions', stage: 'new' },
   speechSearch: { label: 'Ask AI about approved speech', stage: 'new' },
   ai: { label: 'Ask AI and !ask', stage: 'ready' },
+  migration: { label: 'Import commands and automations', stage: 'new' },
+  aiSetup: { label: 'Let local AI tools set up channels', stage: 'new' },
   onstream: { label: 'On-stream text and alerts', stage: 'ready' },
   activity: { label: 'Activity window', stage: 'ready' },
   tts: { label: 'Text to speech (TTS)', stage: 'new' },
-  obs: { label: 'OBS scenes and hotkeys', stage: 'new' },
+  explosion: { label: 'Stream Deck explosion', stage: 'new' },
+  obs: { label: 'OBS scenes and hotkeys', stage: 'ready' },
   counters: { label: 'Counters chat can change', stage: 'new' },
   triggers: { label: 'Triggers & Actions (in Voice)', stage: 'new' },
   voice: { label: 'Voice (live text, transcript and voice actions)', stage: 'new' },
+  rotatingWords: { label: 'Rotating forbidden words overlay (mic and death events)', stage: 'new' },
   forbidden: { label: 'Forbidden words challenge', stage: 'new' },
   autoPredictions: { label: 'AI auto-Predictions', stage: 'new' },
   people: { label: 'Notes on people and your own chat buttons', stage: 'new' },

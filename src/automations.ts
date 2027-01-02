@@ -1,7 +1,8 @@
 ﻿// A small declarative language. Viewer data is substituted once as text and
 // cannot choose operations, variable names, destinations or code to run.
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { checkRecovery, readSaved } from './migration-store.ts';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -226,9 +227,11 @@ export function createAutomations(dir: string, profile: string, notify?: (text: 
   const controller = new AbortController();
   const { signal } = controller;
 
+  let stored: string | null = null;
   try {
-    if (existsSync(path)) {
-      const saved = JSON.parse(readFileSync(path, 'utf8'));
+    stored = readSaved(path);
+    if (stored !== null) {
+      const saved = JSON.parse(stored);
       if (saved.version !== 1 || !Array.isArray(saved.actions) || saved.actions.length > 50) throw new Error();
       const restored = saved.actions.map(({ id, enabled, ...draft }: Action) => {
         if (typeof id !== 'string' || typeof enabled !== 'boolean') throw new Error();
@@ -253,11 +256,31 @@ export function createAutomations(dir: string, profile: string, notify?: (text: 
   }
 
   let rules = chatRules(actions);
+  function serialize(next: Action[], values: Values) {
+    return JSON.stringify({ version: 1, actions: next, variables: values, viewers: Object.fromEntries(byViewer) });
+  }
   function save(next: Action[], values: Values) {
+    checkRecovery(dir);
     if (signal.aborted || damaged) throw new Error('Automations are paused.');
     mkdirSync(dir, { recursive: true });
-    writeFileSync(path + '.tmp', JSON.stringify({ version: 1, actions: next, variables: values, viewers: Object.fromEntries(byViewer) }));
+    const json = serialize(next, values);
+    writeFileSync(path + '.tmp', json);
     renameSync(path + '.tmp', path);
+    publish(next, values, json);
+  }
+  function prepareImport(drafts: Draft[]) {
+    state();
+    const next = [...actions, ...drafts.map(draft => ({ ...validateAutomation(draft), id: randomUUID(), enabled: false }))];
+    if (signal.aborted || next.length > 50) throw new Error('Reopen Automations and check the available space.');
+    const after = serialize(next, variables);
+    const nextRevision = randomUUID();
+    return { name: 'automations.json' as const, before: stored, after, apply() {
+      publish(next, variables, after);
+      revision = nextRevision;
+    } };
+  }
+  function publish(next: Action[], values: Values, json: string) {
+    stored = json;
     if (next !== actions) {
       rules = chatRules(next);
       for (const action of timers.keys()) if (!next.includes(action)) timers.delete(action);
@@ -568,5 +591,5 @@ export function createAutomations(dir: string, profile: string, notify?: (text: 
     revision = randomUUID();
     return state();
   }
-  return { state, update, run, trigger, stop, tick, rehearse, availableActions: () => damaged ? [] : actions };
+  return { state, prepareImport, update, run, trigger, stop, tick, rehearse, availableActions: () => damaged ? [] : actions };
 }
