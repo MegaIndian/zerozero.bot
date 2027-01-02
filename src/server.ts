@@ -1424,6 +1424,9 @@ const server = createServer(async (req, res) => {
             cancelLogin();
             return sendJson(res, 200, authState());
           case '/api/twitch/logout':
+            if (changingProfile || !loadedProfile || body.profile !== loadedProfile || !body.account ||
+                body.account !== signedInUser()?.login || twitchStarting || authState().status === 'pending')
+              return sendJson(res, 409, { error: 'Twitch account or profile changed. Reopen Twitch permissions.' });
             await signOut();
             return sendJson(res, 200, authState());
           case '/api/twitch/bot/login':

@@ -17,6 +17,7 @@
     const enough=state.account && state.base && !selected().length;
     by('start').hidden=!!enough;
     by('reconnect').hidden=!enough;
+    by('disconnect').hidden=!state.account;
     if(state.account&&state.base)note(enough?'Connected. No further approval needed for the selected features.':'Review your selection before approving on Twitch.');
     by('start').textContent=state.account?'Approve additional access':'Connect Twitch';
   }
@@ -85,6 +86,21 @@
   }
   by('copy').onclick=()=>copy(false);by('copy-open').onclick=()=>copy(true);
   by('start').onclick=()=>start(false);by('reconnect').onclick=()=>start(true);
+  by('disconnect').onclick=async()=>{
+    if(!state?.account||busy||waiting||!dlg.open)return;
+    const {account,profile}=state, id=epoch;
+    if(!window.confirm('Disconnect Twitch account '+account+'? Twitch features in all profiles will need a new sign-in. The separate bot stays connected.'))return;
+    if(id!==epoch||!dlg.open)return;
+    busy=true;
+    by('options').hidden=true;
+    note('Disconnecting Twitch...');
+    try{
+      await post('logout',{account,profile});
+      if(id===epoch)await load();
+    }catch(e){
+      if(id===epoch){busy=false;by('options').hidden=false;note(e.message)}
+    }
+  };
   by('cancel').onclick=async()=>{const id=epoch;try{await post('cancel');if(id===epoch)load()}catch(e){if(id===epoch)note(e.message)}};
   by('close').onclick=()=>dlg.close();
   dlg.onclose=()=>{if(!dlg.open){clear();if(document.getElementById('channel-points').open)document.getElementById('cp-refresh').click()}};

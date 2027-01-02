@@ -104,3 +104,17 @@ test('private provenance stays on disk, never in public history, even offline wi
   await removeRange(t - 1, t + 1);
   assert.equal((await allTime(q)).rows.length, 0);
 });
+
+test('EventSub follows belong to the current profile and channel, never Unassigned', async () => {
+  const { recordFollow } = await import('../src/twitch-eventsub.ts');
+  const { flushActivity } = await import('../src/activity.ts');
+  initActivity(() => {}, login => login === channel ? profile : undefined);
+  recordFollow(channel, { user_id: '987', user_login: 'guest', user_name: 'Guest', followed_at: new Date(t).toISOString() }, 'follow');
+  await flushActivity();
+  const { rows } = await allTime(q);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].name, 'Guest');
+  assert.deepEqual(rows[0].sources, ['Follow']);
+  for (const other of [{ profile: 'else' }, { channel: 'else' }, { unassigned: true }])
+    assert.equal((await allTime({ ...q, ...other })).rows.length, 0);
+});

@@ -213,8 +213,8 @@
     if (signedIn) {
       const out = document.createElement('button');
       out.type = 'button';
-      out.textContent = 'Disconnect Twitch';
-      out.onclick = () => post('/api/twitch/logout').catch((e) => showError(e.message));
+      out.textContent = 'Twitch permissions';
+      out.onclick = () => window.openTwitchAccess?.();
       $('pr-account').append(out);
     }
     const live = prediction && (prediction.status === 'ACTIVE' || prediction.status === 'LOCKED');

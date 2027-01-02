@@ -277,6 +277,7 @@ export function startTwitch(channelInput: string, emit: (event: Parameters<Emit>
       let text = body;
       // /me messages arrive wrapped in \x01ACTION ... \x01
       if (text.startsWith('\u0001ACTION ') && text.endsWith('\u0001')) text = text.slice(8, -1);
+      const time = Number(tags['tmi-sent-ts']) || Date.now();
       const bits = Number(tags.bits ?? 0);
       if (bits > 0 && !chatOnly && !fromOtherChannel(tags)) {
         addActivity({
@@ -290,7 +291,6 @@ export function startTwitch(channelInput: string, emit: (event: Parameters<Emit>
         });
       }
       const id = tags.id || `${Date.now()}-${Math.random()}`;
-      const time = Number(tags['tmi-sent-ts']) || Date.now();
       if (!chatOnly && !fromOtherChannel(tags)) {
         audience?.message({ id, t: time, uid: tags['user-id'], login: nick.toLowerCase(), name: tags['display-name'] || nick });
       }

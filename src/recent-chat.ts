@@ -1,4 +1,4 @@
-import { currentRetention, cutoffFor, locked } from './retention.ts';
+import { currentRetention, cutoffFor, locked, registerRecent } from './retention.ts';
 // An index into retained chat, never a second copy of chat text. One per profile.
 import { createHash } from 'node:crypto';
 import { mkdir, appendFile, readFile, rename, writeFile } from 'node:fs/promises';
@@ -48,6 +48,10 @@ async function preserve(entries: Entry[], root: string, profile: string) {
 
 export async function openRecent(dir:string, scope?: { root: string; profile: string }) {
 
+  return locked(() => loadRecent(dir, scope));
+}
+
+async function loadRecent(dir: string, scope?: { root: string; profile: string }) {
   const file = join(dir, 'recent-chat.json');
   let entries:Entry[] = [];
   try {
@@ -71,9 +75,11 @@ export async function openRecent(dir:string, scope?: { root: string; profile: st
           for (const e of entries) e.scoped = true;
         }
         while (dirty) {
-          dirty = false;
-          await writeFile(file+'.tmp', JSON.stringify(entries), {mode:0o600});
-          await rename(file+'.tmp',file);
+          await locked(async () => {
+            dirty = false;
+            await writeFile(file+'.tmp', JSON.stringify(entries), {mode:0o600});
+            await rename(file+'.tmp',file);
+          });
         }
       } catch { console.error('Could not update recent chat index.'); }
       finally { writing = undefined; }
@@ -110,5 +116,13 @@ export async function openRecent(dir:string, scope?: { root: string; profile: st
     }
     return result;
   }
-  return {track,restore,flush:() => writing};
+  const index = {
+    track, restore, flush: () => writing,
+    forget(matches: (time: number) => boolean) {
+      entries = entries.filter(e => !matches(e.t));
+      legacy = legacy.filter(e => !matches(e.t));
+    },
+  };
+  registerRecent(index);
+  return index;
 }

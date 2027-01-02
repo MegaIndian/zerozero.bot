@@ -49,6 +49,16 @@ export function rewardFeed(owner: string, handle: (reward: Reward) => void) {
   };
 }
 
+export function recordFollow(channel: string, e: { user_id?: string; user_login: string; user_name?: string; followed_at: string }, msgId: string) {
+  addActivity({
+    platform: 'twitch',
+    kind: 'follow',
+    id: `twitch-follow-${e.user_id || msgId}-${e.followed_at || ''}`,
+    user: e.user_name || e.user_login,
+    time: Date.parse(e.followed_at) || Date.now(),
+  }, { channel, uid: e.user_id, login: e.user_login });
+}
+
 let stopCurrent: (() => void) | null = null;
 
 /** (Re)starts the feed for a channel; call again when the channel or the sign-in changes. */
@@ -176,13 +186,7 @@ export function startTwitchEvents(channel: string, emitter: Emit, deskProfile: s
         return;
       }
       if (sub === 'channel.follow') {
-        addActivity({
-          platform: 'twitch',
-          kind: 'follow',
-          id: `twitch-follow-${e.user_id || msgId}-${e.followed_at || ''}`,
-          user: e.user_name || e.user_login,
-          time: Date.parse(e.followed_at) || Date.now(),
-        });
+        recordFollow(login, e, msgId);
       } else if (sub === 'channel.ban') {
         const start = Date.parse(e.banned_at) || Date.now();
         const end = Date.parse(e.ends_at);

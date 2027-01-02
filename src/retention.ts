@@ -1,7 +1,7 @@
 // How long saved history is kept: 1 day, 1 week, 1 month, 1 year or forever (the
 // default). Applies to viewer counts, chat, activity and stream titles in the
 // app-data folder. Older lines are deleted for good on start, every hour, and right
-// after the setting changes. Nothing outside those four folders is touched.
+// after the setting changes. Recent chat indexes follow the same deletion rules.
 import { readdir, readFile, rename, unlink, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { whenFree } from './counters.ts';
@@ -22,6 +22,50 @@ export function locked<T>(fn: () => Promise<T>): Promise<T> {
   const run = lock.then(fn, fn);
   lock = run.catch(() => {});
   return run;
+}
+
+// Open indexes can outlive a profile switch while their last write finishes.
+// Weak references let a closed profile release its chat metadata.
+type RecentIndex = { forget: (matches: (time: number) => boolean) => void };
+const indexes = new Set<WeakRef<RecentIndex>>();
+export function registerRecent(index: RecentIndex) {
+  for (const ref of indexes) if (!ref.deref()) indexes.delete(ref);
+  indexes.add(new WeakRef(index));
+}
+
+// Derived references are not additional chat messages in previews or totals.
+async function pruneRecent(matches: (time: number) => boolean) {
+  return locked(async () => {
+    for (const ref of indexes) ref.deref()?.forget(matches);
+    const root = dataDir();
+    const profiles = join(root, 'profiles');
+    let stuck = 0;
+    const dirs = [root];
+    try {
+      for (const entry of await readdir(profiles, { withFileTypes: true })) {
+        if (entry.isDirectory()) dirs.push(join(profiles, entry.name));
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') stuck++;
+    }
+    for (const dir of dirs) {
+      const file = join(dir, 'recent-chat.json');
+      const tmp = file + '.tmp';
+      try {
+        await unlink(tmp).catch(err => { if (err.code !== 'ENOENT') throw err; });
+        const rows = JSON.parse(await whenFree(() => readFile(file, 'utf8')));
+        if (!Array.isArray(rows)) throw new Error('Invalid recent chat index');
+        const kept = rows.filter(row => !Number.isFinite(row?.t) || !matches(row.t));
+        if (kept.length === rows.length) continue;
+        await writeFile(tmp, JSON.stringify(kept), { mode: 0o600, flag: 'wx' });
+        await whenFree(() => rename(tmp, file));
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') stuck++;
+        await unlink(tmp).catch(() => {});
+      }
+    }
+    return stuck;
+  });
 }
 
 // ---------- setting ----------
@@ -201,6 +245,7 @@ export async function prune(now = Date.now()): Promise<number> {
       });
     }
   }
+  stuck += await pruneRecent(t => t < cutoff);
   if (removed) console.log(`History: deleted ${removed.toLocaleString()} saved lines older than the "keep" setting.`);
   if (stuck) throw new Error(`The setting is saved, but ${stuck} old history file${stuck === 1 ? ' is' : 's are'} in use by another program. The app tries again every hour.`);
   return removed;
@@ -262,6 +307,7 @@ export async function removeRange(from: number, to: number, dryRun = false) {
     out.byFolder[folder.name] = n;
     out.lines += n;
   }
+  if (!dryRun) stuck += await pruneRecent(t => t >= from && t <= to);
   if (!dryRun && out.lines) console.log(`History: cleared ${out.lines.toLocaleString()} saved lines (one stream or day).`);
   if (stuck) throw new Error(`Not everything was deleted: ${stuck} file${stuck === 1 ? ' is' : 's are'} in use by another program. Try again in a moment.`);
   return out;

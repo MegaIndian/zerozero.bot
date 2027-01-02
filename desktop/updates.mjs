@@ -114,7 +114,8 @@ export function createUpdates({
 
   async function checkDownload() {
     const suffix = platform === 'darwin' ? '-mac-' + arch + '.dmg' : '-linux-' + arch + '.AppImage';
-    const matches = name => name.endsWith(suffix);
+    const matches = name => name.endsWith(suffix) ||
+      (platform === 'linux' && arch === 'x64' && name.endsWith('-linux-x86_64.AppImage'));
     const release = channel === 'beta' ? await newestBeta(matches) : await github('/latest');
     const asset = release?.assets?.find(a => matches(a.name ?? ''));
     if (!asset || !VERSION.test(release.tag_name) || !wanted(release.tag_name)) return set({ state: 'none' });

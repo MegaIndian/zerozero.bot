@@ -211,3 +211,19 @@ test('Linux AppImages use the beta feed for their own architecture', async () =>
     assert.equal(updates.status().state, 'ready');
   }
 });
+
+test('Linux x64 manual updates accept both builder and legacy AppImage suffixes', async () => {
+  for (const cpu of ['x86_64', 'x64']) {
+    const name = 'zerozero.bot-1.2.0-linux-' + cpu + '.AppImage';
+    const latest = release('v1.2.0', ['a-linux-arm64.AppImage', name]);
+    for (const savedChannel of ['stable', 'beta']) {
+      const opened: string[] = [];
+      const updates = createUpdates({ current: '1.0.0', platform: 'linux', packaged: true, arch: 'x64',
+        savedChannel, appImage: '', fetch: github([latest], latest), openLink: (url: string) => opened.push(url),
+        loadUpdater: () => assert.fail('manual download') });
+      await updates.check();
+      updates.install();
+      assert.deepEqual(opened, ['https://example.test/v1.2.0/' + name]);
+    }
+  }
+});
